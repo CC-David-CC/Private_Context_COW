@@ -43,11 +43,11 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   int64_t chunk, void* stream,
                   const std::function<bool(const float*, float*, std::string&)>& head_rows,
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
-                  int64_t decode_steps, const BranchTokenForward& direct) {
+                  int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract) {
     std::string error;
-    // Images never leave this process; model identity is fixed by its loaded
-    // weights. The API validates the external model/build contract before launch.
-    BranchSession session(state, geometry, "loaded-model-single-process-v1");
+    // Hot handles belong to this process. File imports also check the native
+    // state contract after the API validates the model and execution profile.
+    BranchSession session(state, geometry, std::move(state_contract));
     if (!session.bind(error)) { error_reply(error); return 1; }
     Verifier forward;
     // Strata requires capacity for at least two rows even when run() consumes
@@ -90,7 +90,8 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     std::cout << "{\"status\":\"ready\",\"vocab\":" << vocabulary
               << ",\"capacity\":" << state.max_cells
               << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
-    if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\"";
+    if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
+                            "\"state_format\":\"qwen4-gdn-qsa-ple-v1\"";
     std::cout << '}' << std::endl;
 
     strata::prefill::Prefill batched;

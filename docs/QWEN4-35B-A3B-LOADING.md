@@ -1,10 +1,9 @@
 # Qwen4-35B-A3B checkpoint staging
 
-This covers native checkpoint loading for check-in 01 and short, forced-token
-numerical probes for check-in 02 on CUDA Blackwell. The PCC branch executable
-loaded both official checkpoints and bound their trunk weights to the engine's
-native weight table. PCC service admission is pending. The Flash Q4 comparison covered
-one 18-token prefill, one snapshot capture, and one forced decode frontier.
+This records native loading, text inference, hot forks, and persistent recovery
+for both official checkpoints on CUDA Blackwell. The PCC text service runs the
+native branch worker. The Flash Q4 comparison covered one 18-token prefill,
+one snapshot capture, and one forced decode frontier.
 
 ## Source and placement
 
@@ -182,8 +181,51 @@ rewind into that page creates a separate allocation. The original fixture
 had expected the retained pointer even when a rewind dirtied the first
 page. With both assertions in place the fixture passed on llm-60.
 The hot fork exercise covers the native page and running-state boundary.
-Full PCC G1–G5 certification, broader interleaving and persistent recovery
-remain open.
+Full PCC G1–G5 certification and broader interleaving remain open.
+
+### Persistent recovery
+
+The same native codec saves the GDN, QSA, indexer and PLE state. PCC's durable
+manifest also binds the complete model and execution identities, immutable
+history, canonical controller through its snapshot ID, and next logits. The
+native file header checks its own model and layout fingerprints before import.
+The Qwen4 fingerprint includes source precision, canonical checkpoint path,
+model plan and prefill chunk. Recovery was exercised with the same files,
+build, and GPU on a local POSIX filesystem after `SIGKILL` of the native worker.
+
+Separate runs saved a 2,051-token root and two divergent frontiers at 2,055
+and 2,056 tokens. Each save used 111,833,404 to 111,925,584 bytes including the
+248,320 FP32 logits. Save time was 0.308–0.359 s and strict restore time was
+0.330–0.356 s across both formats with serial prefill. Each strict restore
+recorded zero prefix forwards. The resumed sampled branch matched the
+uninterrupted tokens, controller, snapshot identity, and every next logit.
+Four fresh native processes per format independently recomputed the saved
+frontiers and the sampled continuation from complete token histories. All
+eight comparisons were byte-exact. Host parking stored 110,840,124 state
+bytes for the root, and reactivation preserved its logits at zero forward cost.
+
+Both profiles refused changed and truncated payloads, stale model, execution
+and schedule metadata, a read-only principal's restore and save requests, and
+an interrupted save before manifest publication. Repeating a save preserved
+the manifest bytes. Both raw workers refused state written by the other
+precision profile with zero forwards and zero imported bytes. Removing a
+branch's numerical manifest left its canonical history and controller
+available. Strict restore and ordinary access refused the missing
+materialization at zero forward cost. Explicit reconstruction of the idle
+branch replayed 2,056 tokens in 17.83–18.34 s and reproduced its full logit
+frontier. The replay reports its forward work and retains the new
+materialization in the derived cache. A new durable save is a separate operation.
+
+On restart the coordinator rediscovered exactly the three published disk
+checkpoints for each profile. The fault-injected save had no inventory entry.
+The 109 focused CPU checks and 58 G0 reference tests passed. The live Flash Q4
+prefill, capture, and decode matched the original 248,320-logit SHA-256.
+
+The recovery measurements cover local process death. The native codec binding
+changes at this check-in. Earlier experimental Qwen4 images require the build
+and profile that wrote them. Reuse the canonical history on an explicitly
+compatible reconstruction or migration path. Peer transfer, power-loss
+durability, and cross-GPU portability remain unqualified.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -324,4 +366,6 @@ python3 tools/test_qwen4_prefill.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/st
   --context 4096 --chunk 32
 python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   "$WORK/hot-fork-evidence"
+PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 tools/test_qwen4_recovery.py \
+  "$WORK/profile.json" "$WORK/recovery-evidence"
 ```

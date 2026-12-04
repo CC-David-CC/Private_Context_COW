@@ -86,6 +86,10 @@ def describe_strata(profile, ready):
         if (prefill not in ('serial-prefill', 'layer-prefill')
                 or (ready.get('prefill_operator'), ready.get('generated_operator')) != (prefill, operator)):
             raise CapabilityError('Native capability differs from the pinned token operators')
+    state_format = e.get('state_format', 'execution-profile-bound') if direct else 'execution-profile-bound'
+    if direct and state_format != 'execution-profile-bound' and (
+            state_format != 'qwen4-gdn-qsa-ple-v1' or ready.get('state_format') != state_format):
+        raise CapabilityError('Native checkpoint codec differs from the pinned profile')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:
@@ -97,7 +101,7 @@ def describe_strata(profile, ready):
     # deliberately conveys no portability across builds or GPU layouts.
     return NativeCapabilities('strata', 'moe', profile['model_contract_id'],
         profile['execution_profile_id'], ('text', 'image') if mixed else ('text',),
-        'execution-profile-bound', e['resume_contract'], e['capacity'],
+        state_format, e['resume_contract'], e['capacity'],
         e.get('sampling_protocol'), e.get('selected_token_protocol'),
         e.get('grammar_selection_protocol'), native_residency=True)
 

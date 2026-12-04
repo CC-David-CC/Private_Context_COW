@@ -103,3 +103,35 @@ legacy worker refusal, duplicate/custom registration, constructor-error identity
 existing protocol/HTTP capability fixtures, G0 and Python training controls.
 Mocked constructors do not prove actual GPU behavior or native math. Native
 Qwen3.6 state/API and constrained operation admission remain subsequent work.
+
+## Qwen4 native checkpoint identity
+
+Status is implemented on the Qwen4 integration branch. The Python profile and
+private worker handshake pin `qwen4-gdn-qsa-ple-v1`. The existing public
+checkpoint manifest schema and endpoints continue to carry `model_contract_id`
+and `execution_profile_id`.
+
+Earlier Qwen4 direct workers used a generic native file identity tied to the
+layout. The new worker includes stored source precision, checkpoint directory,
+load plan, and prefill chunk in its file identity. A worker started with a
+profile declaring the new codec must report that exact codec. `load` of a raw
+file with a different model or execution binding returns a header mismatch
+before the stream can write GPU state.
+
+Issue a new pinned profile for the new binary. Images written by earlier direct
+workers require their original build and profile. Canonical histories and
+controllers still use the existing store schema. A compatible explicit
+reconstruction can produce a new materialization from a retained history.
+There is no in-place conversion of earlier derived images. Strict restore
+continues to require a validated durable manifest and zero native forward work.
+Explicit reconstruction for the checked Qwen4 direct profile uses the existing
+reconstruction path and reports its forward work. It creates a derived cache
+entry. Durable publication remains a separate call.
+
+BranchWrite and SSS callers retain their existing public checkpoint identities
+and request shapes. Previous Qwen4 profiles remain pinned to their original
+binary and Python runtime. Actual client workflow coverage is tracked
+separately from the local codec tests.
+
+See the [recovery probe](../tools/test_qwen4_recovery.py) and
+[measured coverage](QWEN4-35B-A3B-LOADING.md#persistent-recovery).

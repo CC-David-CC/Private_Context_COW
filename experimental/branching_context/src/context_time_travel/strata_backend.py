@@ -518,9 +518,12 @@ class StrataBackend:
             ready = self._read()
             if ready.get('status') != 'ready' or ready.get('vocab') != self.vocab_size or ready.get('capacity') != profile['execution']['capacity']:
                 raise IntegrityError('Native geometry differs from pinned profile')
-            if self._qwen4_tokenizer and (ready.get('prefill_operator'), ready.get('generated_operator')) != (
-                    profile['execution'].get('prefill_operator','serial-prefill'), 'direct-decode'):
-                raise IntegrityError('Native text operators differ from the pinned Qwen4 profile')
+            if self._qwen4_tokenizer:
+                from .capabilities import CapabilityError, describe_strata
+                try:
+                    describe_strata(profile, ready)
+                except CapabilityError as error:
+                    raise IntegrityError(str(error)) from error
             _validate_selected_token_capability(profile, ready)
             _validate_grammar_selection_capability(profile, ready)
             _validate_sampling_capability(profile,ready)

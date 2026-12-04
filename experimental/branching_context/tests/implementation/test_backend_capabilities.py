@@ -59,12 +59,15 @@ class BackendCapabilityTests(unittest.TestCase):
     def test_layer_prefill_keeps_the_profile_operator(self):
         value = profile('strata')
         value['execution'].update(resume_contract='identical-direct-operators-v1',
-            prefill_operator='layer-prefill', generated_operator='direct-decode')
+            prefill_operator='layer-prefill', generated_operator='direct-decode',
+            state_format='qwen4-gdn-qsa-ple-v1')
         ready = {key:value['execution'][key] for key in (
-            'prefill_operator','generated_operator','selected_token_protocol','sampling_protocol')}
+            'prefill_operator','generated_operator','selected_token_protocol','sampling_protocol','state_format')}
         self.assertEqual(describe_strata(value, ready).resume_contract, 'identical-direct-operators-v1')
         with self.assertRaises(CapabilityError):
             describe_strata(value, dict(ready, prefill_operator='serial-prefill'))
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, state_format='qwen4exp-gdn-qsa-ple-v1'))
 
 
 if __name__ == '__main__': unittest.main()

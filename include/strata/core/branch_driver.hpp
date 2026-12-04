@@ -15,5 +15,6 @@ int branch_driver(const WeightTable&, const ModelGeometry&, SessionState&, const
                   int64_t chunk, void* stream,
                   const std::function<bool(const float*, float*, std::string&)>& head_rows,
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
-                  int64_t decode_steps, const BranchTokenForward& direct = {});
+                  int64_t decode_steps, const BranchTokenForward& direct = {},
+                  std::string state_contract = "loaded-model-single-process-v1");
 }

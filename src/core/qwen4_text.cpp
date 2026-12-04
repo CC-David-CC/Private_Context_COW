@@ -1,6 +1,7 @@
 #include "strata/core/qwen4_text.hpp"
 
 #include "strata/core/branch_driver.hpp"
+#include "strata/core/conversation_file.hpp"
 #include "strata/core/expert_source.hpp"
 #include "strata/core/qwen4_ngram.hpp"
 #include "strata/core/session.hpp"
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <sstream>
 #include <string_view>
 
 namespace strata::core {
@@ -261,16 +264,23 @@ int qwen4_branch(int argc, char** argv) {
         }
         if (chunk < 1 || chunk > capacity)
             throw std::invalid_argument("Qwen4 prefill chunk exceeds the context capacity");
-        std::ifstream plan(argv[3]);
-        const Qwen4Model model(argv[2], plan, device, 2ull << 30);
+        const auto checkpoint = std::filesystem::canonical(argv[2]);
+        std::ifstream plan_file(argv[3], std::ios::binary);
+        if (!plan_file) throw std::runtime_error("cannot open Qwen4 model plan");
+        const std::string plan_bytes{std::istreambuf_iterator<char>(plan_file), std::istreambuf_iterator<char>()};
+        std::istringstream plan(plan_bytes);
+        const Qwen4Model model(checkpoint, plan, device, 2ull << 30);
         if (capacity < 1 || capacity > model.max_context()) throw std::invalid_argument("invalid Qwen4 context capacity");
+        const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
+        const auto state_contract = "qwen4-gdn-qsa-ple-v1/" + model.precision() + "/" +
+            checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk);
         DirectTextSession run(model, capacity, device, chunk);
         ExpertDispatch dispatch{};
         return branch_driver(model.weights(), model.geometry(), run.state(), {}, nullptr, nullptr, nullptr,
                              dispatch, 0, nullptr, nullptr, nullptr, chunk, run.stream(), {}, {}, {}, 0,
                              [&](auto tokens, auto position, bool prefill, auto frontier, auto& error) {
                                  return run.forward(tokens, position, frontier, error, prefill);
-                             });
+                             }, state_contract);
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 branch initialization failed: " << error.what() << '\n';
         return 1;
