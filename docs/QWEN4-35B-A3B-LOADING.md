@@ -343,18 +343,18 @@ use short prefixes. The 2,055-token BF16 trunk gate retains its status above.
 
 The standalone greedy verifier compares a native draft window with the
 ordinary target. Only the verified prefix enters the consumed boundary. On
-rejection, it clears tentative K/V rows, restores the saved running state and
-indexer spare from GPU scratch, and recomputes the accepted part of that
-window. A CUDA test exercised rejection across a physical page boundary
-while a frozen source was live. Clearing all speculative head rows and
-releasing newly mapped pages preserved the source, history, and frontier.
+rejection, the verifier clears tentative K/V rows and restores the accepted
+row's running state and indexer spare from GPU scratch. A CUDA test exercised
+complete and partial rejection across a physical page boundary while a
+frozen source was live. The source, history, and frontier stayed intact.
 
 Each decode run below generated 192 tokens on the RTX PRO 6000 Blackwell.
 All depths matched the serial token IDs and all 248,320 final logits byte
 for byte. Times exclude model loading and prefill. The short fixture has a
 ten-token prompt and repeats a simple pattern, giving high draft acceptance.
 The coding fixture is a 74-token official chat prompt for a Python tool
-dispatcher and tests. Each number is from one measured run.
+dispatcher and tests. Each number in the first table is from one run with
+the earlier verifier that recomputed accepted cells after rejection.
 
 | Source and fixture | Serial tok/s | Depth 1 | Depth 2 | Depth 3 | Depth 4 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -374,6 +374,20 @@ and logits at depths 0 and 4 for both checkpoints. One FP8 case started from
 2,047 prompt cells and crossed the sparse-attention boundary with 40 generated
 cells. The depth-4 run rolled back 13 windows and matched every generated ID
 and the full final logits from the freshly loaded serial worker.
+
+With the accepted state kept on-device, both checkpoints again matched every
+generated ID and final logit on both fixtures. FP8 depth 4 reduced coding
+verification work from 542 to 366 target forwards for 192 delivered tokens.
+The sparse-boundary fixture kept the same 13 rollbacks, reduced work from
+105 to 67 target forwards for 40 delivered tokens, and matched serial again.
+Both measured runs recorded zero target-cell replay on the new verifier.
+
+Five interleaved FP8 coding runs at depths zero and one gave median decode
+rates of 100.50 and 102.73 tok/s. All five depth-one trials were faster than
+their serial pair, with byte-identical committed output. One short depth-four
+run reached 111.13 tok/s versus 100.82 serial. In the single BF16 coding run,
+depth one reached 94.64 tok/s versus 95.71 serial. Depth four still slowed
+the coding fixture in both formats, at 60.75 tok/s FP8 and 57.01 tok/s BF16.
 
 The greedy verifier remains a local probe. HTTP streaming, stochastic and
 grammar speculation, and strict checkpoint restore with active draft state

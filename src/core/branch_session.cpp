@@ -292,15 +292,16 @@ bool BranchSession::finish(const std::vector<int32_t>& tokens, const std::vector
     return true;
 }
 
-bool BranchSession::discard_text_window(const std::function<bool()>& restore_running, std::string& error) {
+bool BranchSession::restrict_text_window(size_t kept, const std::function<bool()>& restore_running, std::string& error) {
     if (state_ != State::writing || !pending_input_ids_.empty() || ids_.empty() || !input_images_.empty() ||
-        !restore_running || std::any_of(bindings_.begin(), bindings_.end(), [](const auto& b) {
+        kept >= static_cast<uint64_t>(pending_) || !restore_running ||
+        std::any_of(bindings_.begin(), bindings_.end(), [](const auto& b) {
             return b->state->kv_int8 || b->state->kv_q4 || b->state->kv_hybrid;
         })) return fail(error, "discard requires a private FP16 text window");
     state_ = State::failed;
     if (!sync(error)) return false;
     const auto shape = strata::kernels::qsa_real_shapes();
-    const uint64_t first = ids_.size(), end = first + pending_;
+    const uint64_t first = ids_.size() + kept, end = ids_.size() + pending_;
     for (const auto& binding : bindings_) {
         auto* const pool = binding->memory.data();
         const auto stride = binding->per_cell;
@@ -332,8 +333,8 @@ bool BranchSession::discard_text_window(const std::function<bool()>& restore_run
             ((first + shape.page_size - 1) / shape.page_size) * shape.page_size;
         if (!binding->memory.trim(keep * binding->per_cell)) return fail(error, "cannot release private window pages");
     }
-    pending_ = 0;
-    state_ = State::ready;
+    pending_ = kept;
+    state_ = kept ? State::writing : State::ready;
     return true;
 }
 BranchSessionImage BranchSession::freeze(std::string& error) {

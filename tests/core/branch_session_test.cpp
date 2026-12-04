@@ -205,7 +205,7 @@ static void exercise(int format) {
                 for (int64_t h = 0; h < g.n_head_kv; ++h) gpu(cudaMemset(row(i, h), 67, head_bytes));
             check(branch_test_mapped_bytes_by_pool(session).front() > bytes.front(), "speculation maps a new physical page");
             check(!session.freeze(error), "unverified tokens cannot be checkpointed");
-            check(session.discard_text_window([&] {
+            check(session.restrict_text_window(0, [&] {
                 gpu(cudaMemset(ss.gdn_state, 0, sizes.gdn));
                 return true;
             }, error), "discard unverified writes and restore active recurrence");
@@ -221,6 +221,24 @@ static void exercise(int format) {
             check(session.restore(parent, error), "retained source survives the speculative transaction");
             check(read(row(prefix - 1, 0), head_bytes) == std::vector<unsigned char>(head_bytes, 19),
                   "retained source still contains its original bytes");
+            check(session.begin(prefix, 4, error), "open another speculative window at the same source");
+            for (size_t i = prefix; i < prefix + 4; ++i)
+                for (int64_t h = 0; h < g.n_head_kv; ++h) gpu(cudaMemset(row(i, h), 26, head_bytes));
+            check(session.restrict_text_window(2, [&] {
+                gpu(cudaMemset(ss.gdn_state, 0, sizes.gdn));
+                return true;
+            }, error), "keep the verified prefix of a private window");
+            check(!session.freeze(error), "a restricted window still needs a consumed-frontier finish");
+            check(session.finish({69, 70}, {3.0f, 2.0f}, error), "finish exactly the verified prefix");
+            check(session.ids().size() == prefix + 2, "partial acceptance advances by exactly two tokens");
+            for (int64_t h = 0; h < g.n_head_kv; ++h) {
+                check(read(row(prefix + 1, h), head_bytes) == std::vector<unsigned char>(head_bytes, 26),
+                      "partial acceptance keeps verified K/V cells on the new physical page");
+                check(read(row(prefix + 2, h), head_bytes) == std::vector<unsigned char>(head_bytes, 0),
+                      "partial acceptance clears the rejected continuation");
+            }
+            check(session.restore(parent, error), "restore the source after partial acceptance");
+            check(session.ids().size() == prefix, "the source remains fixed after partial acceptance");
         }
     }
     check((q.k_pool ? (void*) q.k_pool : q.k_q ? (void*) q.k_q : (void*) q.k_q4) == original,

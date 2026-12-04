@@ -70,6 +70,8 @@ struct SessionSizes {
     }
 };
 
+using SaveWindowRow = std::function<void(size_t row, int64_t layer)>;
+
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
@@ -169,14 +171,15 @@ public:
 
     // Run the same per-cell operators as serial decode. Keep the last-layer
     // residuals and share a single output-weight traversal across the window.
-    bool verify(std::span<const int32_t> tokens, int64_t position, std::span<float> frontiers, std::string& error) {
+    bool verify(std::span<const int32_t> tokens, int64_t position, std::span<float> frontiers,
+                const SaveWindowRow& save, std::string& error) {
         if (!window_logits_ || tokens.empty() || tokens.size() > sizes_.window ||
             position < 0 || position >= state().max_cells || tokens.size() > size_t(state().max_cells - position) ||
             frontiers.size_bytes() != tokens.size() * sizes_.logits) {
             error = "invalid Qwen4 verification extent";
             return false;
         }
-        if (!prefill_layers(tokens, position, {}, error, true)) return false;
+        if (!prefill_layers(tokens, position, {}, error, &save)) return false;
         forward_tokens_ += tokens.size();
         const auto& g = model_.geometry();
         for (size_t i = 0; i < tokens.size(); ++i) {
@@ -214,7 +217,7 @@ private:
     }
 
     bool prefill_layers(std::span<const int32_t> tokens, int64_t position,
-                        std::span<const float* const> image_rows, std::string& error, bool keep_residuals = false) {
+                        std::span<const float* const> image_rows, std::string& error, const SaveWindowRow* save = nullptr) {
         const auto& g = model_.geometry();
         auto& s = state();
         const auto width = g.hc_dim();
@@ -233,8 +236,9 @@ private:
                 }
                 if (!session_layer_token(model_.weights(), g, layer, position + i, 0, s, nullptr, stream(),
                                          error, &experts_)) return false;
-                if (layer + 1 < g.n_layers || keep_residuals)
+                if (layer + 1 < g.n_layers || save)
                     check(cudaMemcpyAsync(row, s.R, bytes, cudaMemcpyDeviceToDevice, stream()));
+                if (save && i + 1 < tokens.size()) (*save)(i, layer);
                 if (is_qsa_layer(g, layer)) check(cudaStreamSynchronize(stream()));
             }
         }
@@ -338,44 +342,49 @@ private:
     uint64_t forward_tokens_ = 0;
 };
 
-class DirectWindowUndo {
+class DirectWindowSnapshots {
 public:
-    DirectWindowUndo(SessionState& state, const ModelGeometry& g, int device)
+    DirectWindowSnapshots(SessionState& state, const ModelGeometry& g, size_t rows, int device)
         : state_(state), geometry_(g), sizes_(checked_sizes(state, g)),
-          storage_(sizes_.gdn + sizes_.ple + state.qsa_alloc * (sizes_.tail + sizes_.dead + sizes_.block_pos), device) {
-        auto* cursor = static_cast<uint8_t*>(storage_.base());
-        const auto region = [&](void* active, size_t size) {
-            regions_.push_back({active, cursor, size});
-            cursor += size;
-        };
-        region(state.gdn_state, sizes_.gdn);
-        region(state.ple_hist, sizes_.ple);
-        for (int64_t i = 0; i < state.qsa_alloc; ++i) {
-            const auto& layer = state.qsa_states[state.qsa_ord0 + i];
-            region(layer.idx_tail, sizes_.tail);
-            region(layer.idx_dead, sizes_.dead);
-            region(layer.idx_block_pos, sizes_.block_pos);
+          qsa_bytes_(sizes_.tail + sizes_.dead + sizes_.block_pos),
+          gdn_bytes_(sizes_.gdn / state.gdn_alloc),
+          row_bytes_(sizes_.gdn + sizes_.ple + state.qsa_alloc * qsa_bytes_),
+          storage_(rows * row_bytes_, device) {}
+
+    void save(size_t row, int64_t layer, cudaStream_t stream) {
+        auto* const base = row_data(row);
+        const auto interval = geometry_.qsa_interval;
+        if (is_qsa_layer(geometry_, layer)) {
+            const auto ordinal = layer / interval;
+            const auto& qsa = state_.qsa_states[ordinal];
+            auto* indexer = base + sizes_.gdn + sizes_.ple + ordinal * qsa_bytes_;
+            copy(indexer, qsa.idx_tail, sizes_.tail, stream);
+            copy(indexer + sizes_.tail, qsa.idx_dead, sizes_.dead, stream);
+            copy(indexer + sizes_.tail + sizes_.dead, qsa.idx_block_pos, sizes_.block_pos, stream);
+        } else {
+            const auto ordinal = layer - layer / interval;
+            copy(base + ordinal * gdn_bytes_, state_.gdn.state, gdn_bytes_, stream);
         }
+        if (layer == state_.ple.layer) copy(base + sizes_.gdn, state_.ple_hist, sizes_.ple, stream);
     }
 
-    void save(cudaStream_t stream) {
-        previous_[0] = state_.ple_prev[0];
-        previous_[1] = state_.ple_prev[1];
-        for (const auto& region : regions_)
-            check(cudaMemcpyAsync(region.saved, region.active, region.bytes, cudaMemcpyDeviceToDevice, stream));
-    }
-
-    void restore(int64_t consumed, cudaStream_t stream) {
-        for (const auto& region : regions_)
-            check(cudaMemcpyAsync(region.active, region.saved, region.bytes, cudaMemcpyDeviceToDevice, stream));
+    void restore(size_t row, int64_t consumed, const float* residual, int32_t previous, int32_t latest,
+                 cudaStream_t stream) {
+        const auto* const base = row_data(row);
+        copy(state_.gdn_state, base, sizes_.gdn, stream);
+        copy(state_.ple_hist, base + sizes_.gdn, sizes_.ple, stream);
+        copy(state_.R, residual, geometry_.hc_dim() * sizeof(float), stream);
         const auto spare = consumed / strata::kernels::qsa_real_shapes().idx_block;
         for (int64_t i = 0; i < state_.qsa_alloc; ++i) {
             const auto& layer = state_.qsa_states[state_.qsa_ord0 + i];
-            check(cudaMemcpyAsync(layer.idx_pooled + spare * geometry_.idx_key_dim, layer.idx_dead,
-                                  sizes_.dead, cudaMemcpyDeviceToDevice, stream));
+            const auto* indexer = base + sizes_.gdn + sizes_.ple + i * qsa_bytes_;
+            copy(layer.idx_tail, indexer, sizes_.tail, stream);
+            copy(layer.idx_dead, indexer + sizes_.tail, sizes_.dead, stream);
+            copy(layer.idx_block_pos, indexer + sizes_.tail + sizes_.dead, sizes_.block_pos, stream);
+            copy(layer.idx_pooled + spare * geometry_.idx_key_dim, layer.idx_dead, sizes_.dead, stream);
         }
-        state_.ple_prev[0] = previous_[0];
-        state_.ple_prev[1] = previous_[1];
+        state_.ple_prev[0] = previous;
+        state_.ple_prev[1] = latest;
         check(cudaStreamSynchronize(stream));
     }
 
@@ -384,16 +393,22 @@ private:
         ConversationStateSizes sizes;
         std::string error;
         if (!conversation_session_sizes(g, state, sizes, error)) throw std::runtime_error(error);
+        if (state.layer_lo != 0 || state.layer_hi != g.n_layers || !state.gdn_alloc || !state.ple_hist)
+            throw std::runtime_error("Qwen4 window state requires a complete trunk session");
         return sizes;
     }
 
-    struct Region { void* active; void* saved; size_t bytes; };
+    static void copy(void* target, const void* source, size_t bytes, cudaStream_t stream) {
+        check(cudaMemcpyAsync(target, source, bytes, cudaMemcpyDeviceToDevice, stream));
+    }
+
+    uint8_t* row_data(size_t row) { return static_cast<uint8_t*>(storage_.base()) + row * row_bytes_; }
+
     SessionState& state_;
     ModelGeometry geometry_;
     ConversationStateSizes sizes_;
+    size_t qsa_bytes_, gdn_bytes_, row_bytes_;
     DeviceArena storage_;
-    std::vector<Region> regions_;
-    int32_t previous_[2]{};
 };
 
 int32_t parse_id(std::string_view input) {
@@ -519,10 +534,10 @@ int qwen4_greedy_probe(int argc, char** argv) {
         DirectTextSession target(model, capacity, 0, depth + 1, false, depth != 0);
         BranchSession trunk(target.state(), model.geometry(), "qwen4-greedy-thread-v1");
         std::unique_ptr<DirectDraftSession> draft;
-        std::unique_ptr<DirectWindowUndo> undo;
+        std::unique_ptr<DirectWindowSnapshots> snapshots;
         if (depth) {
             draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, 0);
-            undo = std::make_unique<DirectWindowUndo>(target.state(), model.geometry(), 0);
+            snapshots = std::make_unique<DirectWindowSnapshots>(target.state(), model.geometry(), depth, 0);
         }
         std::string error;
         const auto require = [&](bool ok) { if (!ok) throw std::runtime_error(error); };
@@ -542,7 +557,7 @@ int qwen4_greedy_probe(int argc, char** argv) {
         const auto is_eos = [&](int32_t token) { return std::find(eos.begin(), eos.end(), token) != eos.end(); };
         std::vector<int32_t> emitted;
         std::array<uint64_t, 4> offered{}, accepted{};
-        uint64_t replayed = 0, windows = 0, rollbacks = 0;
+        uint64_t windows = 0, rollbacks = 0;
         ConversationCheckpoint draft_prefix;
         while (emitted.size() < size_t(limit)) {
             const auto position = trunk.ids().size();
@@ -572,8 +587,8 @@ int qwen4_greedy_probe(int argc, char** argv) {
             require(trunk.begin(position, window.size(), error));
             if (window.size() > 1) {
                 ++windows;
-                undo->save(target.stream());
-                require(target.verify(window, position, std::span(frontiers).first(window.size() * vocab), error));
+                const SaveWindowRow save = [&](size_t row, int64_t layer) { snapshots->save(row, layer, target.stream()); };
+                require(target.verify(window, position, std::span(frontiers).first(window.size() * vocab), save, error));
                 size_t keep = 1;
                 for (; keep < window.size(); ++keep) {
                     if (greedy(std::span(frontiers).subspan((keep - 1) * vocab, vocab)) != window[keep]) break;
@@ -581,14 +596,12 @@ int qwen4_greedy_probe(int argc, char** argv) {
                 }
                 if (keep < window.size()) {
                     ++rollbacks;
-                    replayed += keep;
-                    require(trunk.discard_text_window([&] {
-                        undo->restore(position, target.stream());
+                    require(trunk.restrict_text_window(keep, [&] {
+                        snapshots->restore(keep - 1, position + keep, target.verified_residual(keep - 1),
+                            keep > 1 ? window[keep - 2] : trunk.ids().back(), window[keep - 1], target.stream());
                         return true;
                     }, error));
                     window.resize(keep);
-                    require(trunk.begin(position, keep, error));
-                    require(target.verify(window, position, std::span(frontiers).first(keep * vocab), error));
                 }
                 const auto last = std::span(frontiers).subspan((window.size() - 1) * vocab, vocab);
                 std::copy(last.begin(), last.end(), logits.begin());
@@ -618,7 +631,7 @@ int qwen4_greedy_probe(int argc, char** argv) {
         json_array(offered);
         std::cout << ",\"accepted\":";
         json_array(accepted);
-        std::cout << ",\"windows\":" << windows << ",\"rollbacks\":" << rollbacks << ",\"replayed\":" << replayed
+        std::cout << ",\"windows\":" << windows << ",\"rollbacks\":" << rollbacks << ",\"replayed\":0"
                   << ",\"prefix_trunk_forwards\":" << prompt.size() << ",\"prefix_draft_forwards\":" << prefix_draft_forwards
                   << ",\"decode_trunk_forwards\":" << target.forward_tokens() - prompt.size()
                   << ",\"decode_draft_forwards\":" << (draft ? draft->forward_tokens() : 0) - prefix_draft_forwards
