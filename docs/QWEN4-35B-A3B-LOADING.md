@@ -741,6 +741,17 @@ terminal logit rows matched the earlier reference engine. For identical
 12-token turns including the final row, the timing prototype raised FP8
 from 25.08 to 27.06 tokens/s and BF16 from 25.27 to 32.90.
 
+In the compiled vLLM run, 228,163 of 248,320 logits at 2,055 tokens
+differed from its matched Torch reference by more than 0.05 before
+restore. Changing the attention KV format to BF16 gave 2.31250 maximum
+and 0.59786 RMS error. A separate decode experiment started from an
+exact 67-token prefix and kept reference attention and the original FP8
+scales. Switching just the single-token expert block to vLLM's ordinary
+implementation gave 2.19922 maximum and 0.33564 RMS difference on the
+next forward. The third forward changed the greedy choice. The native
+Strata paired E4M3 conversion above retained its existing reduction order.
+[vLLM cache and expert comparisons](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/04-persistent-recovery.md#locating-the-optimized-fp8-discrepancy)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its
