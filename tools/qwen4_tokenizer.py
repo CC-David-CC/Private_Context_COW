@@ -72,6 +72,8 @@ def _specials(data):
 
 class Qwen4Tokenizer:
     vocab_size = VOCAB_SIZE
+    token_types = (1,) * FIRST_SPECIAL + (3,) * (VOCAB_SIZE - FIRST_SPECIAL)
+    pre = PATTERN
 
     def __init__(self, directory):
         from tiktoken import Encoding
@@ -81,6 +83,7 @@ class Qwen4Tokenizer:
         config = (directory / "tokenizer_config.json").read_bytes()
         encoder = (directory / "encoding_qwen4.py").read_bytes()
         self.special_tokens = _specials(config)
+        self.special_ids = {'eos_token_id': self.special_tokens['<|im_end|>']}
         self.encoding = Encoding(name="strata-qwen4", pat_str=PATTERN, mergeable_ranks=_ranks(ranks),
                                  special_tokens=self.special_tokens, explicit_n_vocab=VOCAB_SIZE)
         self.chat = _chat_encoder(encoder)(self)
@@ -112,6 +115,3 @@ class Qwen4Tokenizer:
 
     def decode(self, ids, errors="replace"):
         return self.encoding.decode(ids, errors=errors)
-
-    def token_bytes(self, token):
-        return self.encoding.decode_single_token_bytes(token)

@@ -43,6 +43,7 @@ def main():
     parser.add_argument('--capacity', type=int, default=4096)
     parser.add_argument('--prefill-chunk', type=int, default=1)
     parser.add_argument('--gpu', type=int, default=0)
+    parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
     if not 1 <= args.prefill_chunk <= args.capacity:
@@ -70,9 +71,11 @@ def main():
     architecture = json.loads((checkpoint/'config.json').read_text())['text_config']
     build = dict(revision=args.revision, sha256={str(path): file_sha(path) for path in (binary,plan)})
     runtime = ('serve/cow_http.py', 'serve/cow_qwen4_prompt.py', 'serve/cow_prompt_encoder.py',
+               'serve/cow_text_adapter.py', 'serve/cow_grammar.py', 'serve/cow_grammar_disk.py',
                'tools/qwen4_tokenizer.py', 'tools/safetensors_source.py',
                *(f'experimental/branching_context/src/context_time_travel/{name}.py' for name in (
-                   'strata_backend', 'real', 'capabilities', 'execution_receipt')))
+                   'strata_backend', 'real', 'capabilities', 'execution_receipt', 'grammar_first',
+                   'thinking_grammar', 'coordinator')))
     build['selected_runtime_source_closure'] = dict(source_commit=args.revision,
         files_sha256={name: file_sha(root/name) for name in runtime})
     command = [str(binary),'--qwen4-native',str(checkpoint),str(plan),str(args.capacity)]
@@ -87,7 +90,8 @@ def main():
         resume_contract='identical-direct-operators-v1', native_request_protocol='consumed-greedy-ack-v1',
         selected_token_protocol='consumed-selected-receipt-v1', grammar_selection_protocol='finite-mask-argmax-v1',
         sampling_protocol='full-vocab-adaptive-p-u53-v7', eos_tokens=tokens,
-        text_template_kwargs={'enable_thinking':False}, environment={k:v for k,v in os.environ.items()
+        text_template_kwargs=dict(enable_thinking=args.reasoning_effort != 'off',
+            reasoning_effort=args.reasoning_effort, preserve_thinking=True), environment={k:v for k,v in os.environ.items()
             if k.startswith(('STRATA_', 'CUDA_', 'NVIDIA_', 'GGML_'))})
     contract = dict(weights_sha256=weights, architecture='qwen4_moe', positions='absolute-zero-based',
         rope_base=str(architecture['rope_parameters']['rope_theta']), yarn='model-default',

@@ -254,6 +254,40 @@ and profile that wrote them. Reuse the canonical history on an explicitly
 compatible reconstruction or migration path. Peer transfer, power-loss
 durability, and cross-GPU portability remain unqualified.
 
+### BranchWrite text workflow
+
+BranchWrite `0.1.0.dev75` at `1aaa28e968bdad83a364f055c46ea5f3e0d32874`
+connected to an authenticated native FP8 PCC worker. Discovery checked the
+model and execution profile IDs. The client tried two fixes for a synthetic
+calculator that subtracted its arguments. Its first candidate used `a + b`.
+Its second used `sum((a, b))`. Both used the file and shell tools in separate
+owned workspaces and passed both `unittest` cases. The original project kept
+its original source. BranchWrite reopened the interrupted workflow after PCC
+restarted and selected the first verified candidate.
+
+A separate live continuation used the selected candidate as its source. Its
+first model turn after restart loaded the source through the disk-backed
+checkpoint pool. After eviction, a normal continuation refused the request
+before moving the branch. The operator explicitly reconstructed all 3,375
+source tokens and published a new materialization. The rebuild matched the
+full source logits and controller. The following BranchWrite request produced
+the same answer token IDs and preserved its source branch head. The client
+refused a mismatched model identity and unauthenticated discovery returned
+HTTP 401.
+
+The official segment and grammar probe passed for both source checkpoints.
+It checked the four pinned reasoning-effort choices, preservation of earlier
+reasoning in the template, literal control-looking text, a completed answer,
+and a constrained thinking boundary. The live coding workflow used the FP8
+profile with reasoning effort off. A second live FP8 profile used high effort
+for two constrained thinking turns. Both closed their four-token reasoning
+budget and returned the requested final text. The second preserved all 42
+previous tokens. A cancelled stream kept its original branch head. The text
+service refused an image request. The standalone CPU vision encoder matched
+the official 8 × 8 merged grid on a synthetic 256 × 256 image and achieved
+0.000443 embedding RMS error. End-to-end image input, video input, and the
+optional OpenAI compatibility port remain unqualified for native Qwen4.
+
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
 The local shard checksum lists are retained with the run outputs.
@@ -405,3 +439,38 @@ python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 tools/test_qwen4_recovery.py \
   "$WORK/profile.json" "$WORK/recovery-evidence"
 ```
+
+For BranchWrite, build the FP8 profile with `--capacity 16384 --prefill-chunk 32`
+and set `PCC_API_KEY` in the shell that owns the isolated test server. The
+grammar endpoint requires the pinned `llguidance` version 1.9.1.
+
+```sh
+PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 -m serve.cow_http \
+  --profile "$WORK/profile.json" --store "$WORK/store" --text \
+  --grammar-store "$WORK/grammars" --api-key "$PCC_API_KEY" --host 127.0.0.1 --port 8765
+```
+
+In the BranchWrite checkout, set `BW_COW_API_KEY` to the same key and
+`BW_COW_CONNECTION` to a fresh connection file under the scratch directory.
+The fixture is a `calculator.py` with `def add(a, b): return a - b` and a
+`test_calculator.py` with `unittest.TestCase` cases for `add(7, 3) == 10` and
+`add(4, -3) == 1`. Set `PROJECT` to that synthetic project directory.
+
+```sh
+python3 -m branchwrite connect http://127.0.0.1:8765
+python3 -m branchwrite code "$PROJECT" --connection "$BW_COW_CONNECTION" \
+  --state "$WORK/bw-run" --branch calculator-repair --thinking off --instructions compact \
+  --read test_calculator.py --edit calculator.py --test-command 'python3 -m unittest -q' \
+  --explore --select-candidate first --max-steps 160 \
+  --approach 'Read calculator.py. Repair add directly using return a + b. Run python3 -m unittest -q and finish.' \
+  --approach 'Read calculator.py. Repair add using return sum((a, b)). Run python3 -m unittest -q and finish.' \
+  --task 'Fix add in calculator.py so it returns the sum of both integers. Use the granted file and shell tools. Run the exact verification command and finish.'
+python3 -m branchwrite resume "$WORK/bw-run" --max-steps 450
+```
+
+The first process reached its step budget in the measured run. Restart PCC
+with the same profile, store, grammar catalog, and endpoint before resuming.
+Keep the existing profile pinned for that run. A new branch can use a profile
+built with `--reasoning-effort low`, `high`, or `xhigh` and BranchWrite's
+`--thinking standard` mode. Profile choice is part of the saved execution
+identity.

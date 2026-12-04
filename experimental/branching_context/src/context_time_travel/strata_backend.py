@@ -741,12 +741,14 @@ class StrataBackend:
             raise InvalidOperation('Expected a checked grammar engine')
         expected = getattr(self, '_grammar_tokenizer_sha256', None)
         if expected is None:
-            md = self._metadata
-            tokenizer = Tokenizer(list(self._tokens), list(md['tokenizer.ggml.merges']),
-                list(md.get('tokenizer.ggml.token_type') or []) or None,
-                md.get('tokenizer.ggml.pre', 'qwen35'),
-                {key: int(value) for key, value in md.items()
-                 if key.startswith('tokenizer.ggml.') and key.endswith('_token_id')})
+            tokenizer = getattr(self, '_qwen4_tokenizer', None)
+            if tokenizer is None:
+                md = self._metadata
+                tokenizer = Tokenizer(list(self._tokens), list(md['tokenizer.ggml.merges']),
+                    list(md.get('tokenizer.ggml.token_type') or []) or None,
+                    md.get('tokenizer.ggml.pre', 'qwen35'),
+                    {key: int(value) for key, value in md.items()
+                     if key.startswith('tokenizer.ggml.') and key.endswith('_token_id')})
             expected = GrammarEngine._tokenizer_hash(tokenizer)
             self._grammar_tokenizer_sha256 = expected
         if engine.tokenizer_sha256 != expected:

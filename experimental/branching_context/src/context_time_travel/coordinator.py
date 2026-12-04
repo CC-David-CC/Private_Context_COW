@@ -25,6 +25,7 @@ from .store import Store, BranchHead, Conflict, IntegrityError, InvalidOperation
 from .presentation_request import detach_request, request_digest, binding_for_snapshot
 from .strata_backend import StrataImage
 from .input_spans import InputHistory, history_for_snapshot, history_segment, history_digest, generated_text
+from .execution_receipt import DIRECT_RESUME_CONTRACT
 from .grammar_first import _valid_name as _valid_grammar_state_name
 from .prefix_scheduler import order_jobs, select_worker
 from .cache_inventory import InventoryJournal, PoolNotifications
@@ -2050,6 +2051,8 @@ class ContextCoordinator:
             model.cache.pop(snapshot,None)
 
     def _rebuild_missing_source(self,model,job,source,before):
+        if model.profile.get('execution',{}).get('resume_contract') == DIRECT_RESUME_CONTRACT:
+            raise InvalidOperation('Source checkpoint is missing. Explicitly reconstruct the retained history before generation.')
         rebuild=getattr(model,'rebuild_materialization',None)
         if not callable(rebuild):
             raise InvalidOperation('Canonical source has no materialization and cannot be reconstructed')

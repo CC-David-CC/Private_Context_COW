@@ -30,3 +30,29 @@ class Qwen4PromptEncoder(CowPromptEncoder):
             raise ValueError('Qwen4 rendered prompt changed between render and encode')
         return self.tok.chat.render_tokens(messages, **{**self.template_kwargs,
             'add_generation_prompt': add_generation_prompt})
+
+    def _user_suffix_thinking(self):
+        options = self.template_kwargs
+        if (set(options) - {'enable_thinking', 'reasoning_effort', 'preserve_thinking'}
+                or options.get('preserve_thinking', True) is not True):
+            raise ValueError('Qwen4 continuation requires a pinned preserve-thinking renderer')
+        effort = self.tok.chat.normalize_thinking_controls(options.get('enable_thinking'),
+            options.get('reasoning_effort'))
+        return effort != 'off'
+
+    def _user_frame(self, content):
+        if not isinstance(content, str):
+            raise ValueError('User frame requires plain text')
+        self._user_suffix_thinking()
+        anchor = [{'role': 'system', 'content': 'COW suffix boundary reference.'}]
+        prior = self.tok.chat.render_tokens(anchor, **self.template_kwargs)
+        appended = self.tok.chat.render_tokens(anchor + [{'role': 'user', 'content': content}],
+            **{**self.template_kwargs, 'add_generation_prompt': True})
+        if not prior or appended[:len(prior)] != prior or len(appended) <= len(prior):
+            raise ValueError('Qwen4 template has no stable user-frame boundary')
+        frame = tuple(appended[len(prior):])
+        controls = self.tok.special_tokens
+        if (frame[0] != controls['<|im_start|>'] or frame.count(controls['<|im_start|>']) != 2
+                or frame.count(controls['<|im_end|>']) != 1):
+            raise ValueError('Qwen4 user frame has unexpected control-token boundaries')
+        return frame

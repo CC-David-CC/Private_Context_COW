@@ -135,3 +135,32 @@ separately from the local codec tests.
 
 See the [recovery probe](../tools/test_qwen4_recovery.py) and
 [measured coverage](QWEN4-35B-A3B-LOADING.md#persistent-recovery).
+
+## Qwen4 BranchWrite text operation
+
+Status is implemented for the bounded text workflow on the Qwen4 integration
+branch. The existing `/cow/text` and `/cow/grammars` routes and capability
+schema serve BranchWrite `0.1.0.dev75` with a pinned native Qwen4 profile.
+The profile builder accepts `--reasoning-effort off|low|high|xhigh`. The
+owner's choice and preserve-thinking renderer are part of the execution
+identity. The existing client checks both model and execution identities.
+
+On earlier Qwen4 profiles the continuation inherited a Flash-specific
+assistant-frame format and the grammar adapter expected a GGUF token list.
+The new continuation derives the user's suffix from the pinned Qwen4
+segment renderer. Inline grammar compilation consumes Qwen4's exact byte
+vocabulary and control IDs through the same grammar owner as existing
+profiles. The grammar identity stays pinned to a saved controller.
+
+Ordinary direct-worker continuation with a missing source checkpoint returns
+an error requesting explicit reconstruction, with the committed branch tip
+preserved. Operators can run `BranchingModel.rebuild_materialization` on
+compatible retained history using the saved grammar where required, then
+publish the derived checkpoint and retry the continuation. Rebuilding reports
+its forward work. The new profile pins the changed Python serving sources.
+Use the original profile and runtime for existing runs or explicitly rebuild
+compatible retained history for a new profile.
+
+The workflow used the [codec probe](../tools/test_qwen4_branchwrite_codec.py)
+and the [live BranchWrite fixture](QWEN4-35B-A3B-LOADING.md#branchwrite-text-workflow).
+Mixed image/video operations and SSS integration are pending.

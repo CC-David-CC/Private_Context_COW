@@ -12,7 +12,8 @@ import threading
 import unittest
 
 from context_time_travel import controller
-from context_time_travel.execution_receipt import tokens_digest, validate_operator_schedule
+from context_time_travel.coordinator import ContextCoordinator
+from context_time_travel.execution_receipt import DIRECT_RESUME_CONTRACT, tokens_digest, validate_operator_schedule
 from context_time_travel.real import BranchingModel
 from context_time_travel.store import IntegrityError, InvalidOperation, Store, _json_bytes
 
@@ -136,6 +137,15 @@ class CheckpointRebuildTests(unittest.TestCase):
         receipt = self.model.rebuild_materialization(self.root)
         self.assertEqual(receipt['forward_tokens'], 5)
         self.assertEqual(self.model.controller(self.root), {'status': 'idle'})
+
+    def test_direct_generation_requires_explicit_reconstruction(self):
+        self.model.profile['execution']['resume_contract'] = DIRECT_RESUME_CONTRACT
+        coordinator = object.__new__(ContextCoordinator)
+        before = self.backend.work_counters()
+        with self.assertRaisesRegex(InvalidOperation, 'Explicitly reconstruct'):
+            coordinator._rebuild_missing_source(self.model, None, self.snapshot, before)
+        self.assertEqual(self.backend.work_counters(), before)
+        self.assertEqual(self.model.cache, {})
 
     def test_existing_checkpoint_is_not_bypassed_even_if_its_bytes_are_corrupt(self):
         (self.model.checkpoint_directory/(self.snapshot+'.json')).write_bytes(b'corrupt')

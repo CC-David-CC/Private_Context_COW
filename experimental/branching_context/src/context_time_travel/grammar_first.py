@@ -215,17 +215,25 @@ def validate_controller(state):
     return detached
 
 
+def _tokenizer_vocabulary_size(tokenizer):
+    size = getattr(tokenizer, 'vocab_size', None)
+    if size is None:
+        tokens = getattr(tokenizer, 'tokens', None)
+        size = len(tokens) if isinstance(tokens, list) else 0
+    if type(size) is not int or size <= 0:
+        raise InvalidOperation('Tokenizer has no finite vocabulary')
+    return size
+
+
 class _StrataTokenizerAdapter:
-    """Adapt tools.strata_tokenizer.Tokenizer to llguidance's tokenizer protocol."""
+    """Adapt a checked Strata tokenizer to llguidance's tokenizer protocol."""
 
     def __init__(self, tokenizer):
         if not callable(getattr(tokenizer, "token_bytes", None)) or not callable(getattr(tokenizer, "encode", None)):
             raise InvalidOperation("Grammar engine requires the Strata tokenizer interface")
-        tokens = getattr(tokenizer, "tokens", None)
-        if not isinstance(tokens, list) or not tokens:
-            raise InvalidOperation("Tokenizer has no finite vocabulary")
+        size = _tokenizer_vocabulary_size(tokenizer)
         token_types = getattr(tokenizer, "token_types", None)
-        if token_types is not None and len(token_types) != len(tokens):
+        if token_types is not None and len(token_types) != size:
             raise InvalidOperation("Tokenizer token-type table does not match vocabulary")
         # Tokenizer encoding consults mutable dictionaries/lists. Freeze a
         # private snapshot so later caller mutation cannot alter compiled IDs.
@@ -239,7 +247,7 @@ class _StrataTokenizerAdapter:
         for attr in ("_piece_ids", "_bytes_cache"):
             if hasattr(self.source, attr):
                 setattr(self.source, attr, {})
-        self.tokens = [tokenizer.token_bytes(i) for i in range(len(tokens))]
+        self.tokens = [tokenizer.token_bytes(i) for i in range(size)]
         self.special_token_ids = [
             i for i, token_type in enumerate(getattr(tokenizer, "token_types", []) or [])
             if token_type == 3
@@ -356,7 +364,7 @@ class GrammarEngine:
     @staticmethod
     def _tokenizer_hash(tokenizer):
         h = hashlib.sha256()
-        for i in range(len(tokenizer.tokens)):
+        for i in range(_tokenizer_vocabulary_size(tokenizer)):
             token = tokenizer.token_bytes(i)
             h.update(len(token).to_bytes(8, "big"))
             h.update(token)

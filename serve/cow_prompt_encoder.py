@@ -92,11 +92,13 @@ class CowPromptEncoder:
         """
         # Root and new-user suffixes are independently checked against the
         # exact pinned template; neither may rewrite canonical prefix tokens.
-        if (set(self.template_kwargs) != {'enable_thinking'}
-                or type(self.template_kwargs['enable_thinking']) is not bool
-                or not isinstance(controller, dict)
+        if (not isinstance(controller, dict)
                 or controller.get('status') != 'idle'
                 or not isinstance(canonical, (tuple, list))):
+            return 'unsupported'
+        try:
+            self._user_suffix_thinking()
+        except ValueError:
             return 'unsupported'
         end = tuple(self.tok.encode('<|im_end|>', parse_special=True))
         newline = tuple(self.tok.encode('\n', parse_special=False))
