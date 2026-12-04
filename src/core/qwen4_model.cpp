@@ -18,16 +18,17 @@ namespace strata::core {
 namespace {
 
 constexpr std::string_view trunk_prefix = "trunk/";
+constexpr std::string_view mtp_prefix = "mtp/";
 
-bool dense_trunk(std::string_view key) {
-    return key.starts_with(trunk_prefix) && key.find('/', trunk_prefix.size()) == key.npos;
+bool dense_weight(std::string_view key, std::string_view prefix) {
+    return key.starts_with(prefix) && key.find('/', prefix.size()) == key.npos;
 }
 
 std::string_view weight_role(std::string_view key) {
-    key.remove_prefix(trunk_prefix.size());
+    key.remove_prefix(key.find('/') + 1);
     if (key.starts_with("blk.")) {
         const auto separator = key.find('.', 4);
-        if (separator == key.npos) throw std::runtime_error("invalid trunk layer name");
+        if (separator == key.npos) throw std::runtime_error("invalid Qwen4 layer weight name");
         key.remove_prefix(separator + 1);
     }
     return key;
@@ -39,7 +40,8 @@ FloatConversion float_conversion(std::string_view role) {
     if (role == "ssm_a") return FloatConversion::NegativeExp;
     if (role == "ssm_dt.bias" || role == "ssm_norm.weight" || role == "ssm_conv1d.weight")
         return FloatConversion::Widen;
-    if (role.ends_with("_norm.weight") || role.starts_with("ple_norm_")) return FloatConversion::AddOne;
+    if (role.ends_with("_norm.weight") || role.starts_with("ple_norm_") || role.starts_with("pre_fc_norm_"))
+        return FloatConversion::AddOne;
     if (role == "ple_conv1d.weight") return FloatConversion::Fp16;
     return FloatConversion::None;
 }
@@ -78,11 +80,11 @@ bool tiled_role(std::string_view role) {
            role == "ssm_a" || role == "ssm_dt.bias";
 }
 
-CheckpointUpload trunk_upload(const std::string& name, const CheckpointTensor& tensor, const ModelGeometry& g) {
-    if (!dense_trunk(name)) return {};
+CheckpointUpload native_upload(const std::string& name, const CheckpointTensor& tensor, const ModelGeometry& g) {
+    if (!dense_weight(name, trunk_prefix) && !dense_weight(name, mtp_prefix)) return {};
     if (tensor.dtype != SourceDType::Bf16 || tensor.shape.empty() || tensor.shape.size() > 3 ||
         (tensor.shape.size() == 3 && tensor.shape[1] != 1))
-        throw std::runtime_error("unsupported Qwen4 trunk weight layout for " + name);
+        throw std::runtime_error("unsupported Qwen4 native weight layout for " + name);
     const auto role = weight_role(name);
     const auto conversion = float_conversion(role);
     const bool tile = tiled_role(role) && g.ssm_k_heads != g.ssm_v_heads;
@@ -130,8 +132,8 @@ CheckpointUpload trunk_upload(const std::string& name, const CheckpointTensor& t
     }};
 }
 
-WeightRef trunk_ref(std::string_view role, const CheckpointTensor& tensor) {
-    if (!tensor.device_data) throw std::runtime_error("trunk weight must be device resident");
+WeightRef native_ref(std::string_view role, const CheckpointTensor& tensor) {
+    if (!tensor.device_data) throw std::runtime_error("Qwen4 native weight must be device resident");
     WeightRef ref;
     ref.data = tensor.device_data;
     ref.bytes = tensor.device_storage_bytes;
@@ -229,6 +231,37 @@ Qwen4Ngrams bind_ngrams(const CheckpointWeights& source, int64_t hidden, bool fp
     return table;
 }
 
+void append_experts(const CheckpointWeights& source, const ModelGeometry& g, std::string_view component,
+                    bool fp8, std::vector<kernels::RoutedExpertWeights>& experts) {
+    const auto h = static_cast<uint64_t>(g.n_embd);
+    const auto ff = static_cast<uint64_t>(g.n_ff);
+    const auto type = fp8 ? SourceDType::Fp8E4M3 : SourceDType::Bf16;
+    constexpr uint64_t block = 128;
+    const auto block_count = [](uint64_t n) { return (n + block - 1) / block; };
+    for (int64_t layer = 0; layer < g.n_layers; ++layer) {
+        const auto prefix = std::string(component) + "blk." + std::to_string(layer) + ".ffn_";
+        for (int64_t expert = 0; expert < g.n_expert; ++expert) {
+            kernels::RoutedExpertWeights bound;
+            const std::array roles{"gate", "up", "down"};
+            for (size_t i = 0; i < roles.size(); ++i) {
+                const auto name = prefix + roles[i] + "_exps.weight/" + std::to_string(expert);
+                const auto rows = i == 2 ? h : ff;
+                const auto cols = i == 2 ? ff : h;
+                const auto& tensor = require_resident(source, name, {rows, cols}, type);
+                bound.matrix[i] = tensor.device_data;
+                if (fp8) {
+                    if (tensor.scale_block != std::array{block, block})
+                        throw std::runtime_error("invalid Qwen4 expert scale block for " + name);
+                    const auto& scales = require_resident(source, tensor.scale,
+                        {block_count(rows), block_count(cols)}, SourceDType::F32);
+                    bound.scale[i] = static_cast<const float*>(scales.device_data);
+                }
+            }
+            experts.push_back(bound);
+        }
+    }
+}
+
 } // namespace
 
 Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& plan,
@@ -262,12 +295,18 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
     g.qsa_whole_blocks = true;
     g.qsa_rope_fp32 = true;
 
-    const uint64_t table_bytes = uint64_t(g.n_layers) * g.n_expert * sizeof(kernels::RoutedExpertWeights);
-    if (table_bytes > UINT64_MAX - reserve_bytes) throw std::runtime_error("Qwen4 device reserve overflow");
-    source_ = std::make_unique<CheckpointWeights>(directory, plan, device, reserve_bytes + table_bytes, verify_uploads,
-        [&](const std::string& name, const CheckpointTensor& tensor) { return trunk_upload(name, tensor, g); });
+    const uint64_t table_reserve = uint64_t(g.n_layers + mtp_layers_) * g.n_expert * sizeof(kernels::RoutedExpertWeights);
+    if (table_reserve > UINT64_MAX - reserve_bytes) throw std::runtime_error("Qwen4 device reserve overflow");
+    source_ = std::make_unique<CheckpointWeights>(directory, plan, device, reserve_bytes + table_reserve, verify_uploads,
+        [&](const std::string& name, const CheckpointTensor& tensor) { return native_upload(name, tensor, g); });
+    size_t mtp_ranges = 0, resident_mtp_ranges = 0;
     for (const auto& [key, tensor] : source_->tensors()) {
-        if (dense_trunk(key)) weights_.table_.emplace(key.substr(trunk_prefix.size()), trunk_ref(weight_role(key), tensor));
+        if (dense_weight(key, trunk_prefix))
+            weights_.table_.emplace(key.substr(trunk_prefix.size()), native_ref(weight_role(key), tensor));
+        if (key.starts_with(mtp_prefix)) {
+            ++mtp_ranges;
+            resident_mtp_ranges += tensor.device_resident;
+        }
     }
     std::string error;
     if (!check_all(weights_, g, error)) throw std::runtime_error(error);
@@ -283,41 +322,41 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
     for (const auto* role : {"norm_conv.weight", "norm_key.weight", "norm_query.weight"})
         require_shape(weights_, ple + role, g.hc_dim(), 1);
 
-    const auto h = static_cast<uint64_t>(g.n_embd);
-    const auto ff = static_cast<uint64_t>(g.n_ff);
     const bool fp8 = precision_ == "fp8";
     ngrams_ = bind_ngrams(*source_, g.n_embd, fp8);
-    const auto type = fp8 ? SourceDType::Fp8E4M3 : SourceDType::Bf16;
-    constexpr uint64_t block = 128;
-    const auto block_count = [](uint64_t n) { return (n + block - 1) / block; };
-    experts_.reserve(g.n_layers * g.n_expert);
-    for (int64_t layer = 0; layer < g.n_layers; ++layer) {
-        const auto prefix = "trunk/blk." + std::to_string(layer) + ".ffn_";
-        for (int64_t expert = 0; expert < g.n_expert; ++expert) {
-            kernels::RoutedExpertWeights bound;
-            const std::array roles{"gate", "up", "down"};
-            for (size_t i = 0; i < roles.size(); ++i) {
-                const auto name = prefix + roles[i] + "_exps.weight/" + std::to_string(expert);
-                const auto rows = i == 2 ? h : ff;
-                const auto cols = i == 2 ? ff : h;
-                const auto& tensor = require_resident(*source_, name, {rows, cols}, type);
-                bound.matrix[i] = tensor.device_data;
-                if (fp8) {
-                    if (tensor.scale_block != std::array{block, block})
-                        throw std::runtime_error("invalid Qwen4 expert scale block for " + name);
-                    const auto& scales = require_resident(*source_, tensor.scale,
-                        {block_count(rows), block_count(cols)}, SourceDType::F32);
-                    bound.scale[i] = static_cast<const float*>(scales.device_data);
-                }
-            }
-            experts_.push_back(bound);
+    const auto trunk_experts = g.n_layers * g.n_expert;
+    experts_.reserve(trunk_experts + (resident_mtp_ranges ? mtp_layers_ * g.n_expert : 0));
+    append_experts(*source_, g, trunk_prefix, fp8, experts_);
+    if (resident_mtp_ranges) {
+        if (mtp_layers_ != 1 || resident_mtp_ranges != mtp_ranges)
+            throw std::runtime_error("Qwen4 MTP requires a complete resident draft layer");
+        draft_ = std::make_unique<Qwen4MtpWeights>();
+        auto& draft = *draft_;
+        draft.geometry = g;
+        draft.geometry.n_layers = draft.geometry.qsa_interval = 1;
+        for (const auto& [key, tensor] : source_->tensors()) {
+            if (dense_weight(key, mtp_prefix))
+                draft.weights.table_.emplace(key.substr(mtp_prefix.size()), native_ref(weight_role(key), tensor));
         }
+        for (const auto* name : {"token_embd.weight", "output.weight"})
+            draft.weights.table_.emplace(name, *weights_.find(name));
+        if (!check_all(draft.weights, draft.geometry, error)) throw std::runtime_error(error);
+        for (const auto* name : {"fc_embedding.weight", "fc_hidden.weight"})
+            require_shape(draft.weights, name, g.n_embd, g.n_embd);
+        require_shape(draft.weights, "pre_fc_norm_embedding.weight", g.n_embd, 1);
+        require_shape(draft.weights, "pre_fc_norm_hidden.weight", g.hc_dim(), 1);
+        require_shape(draft.weights, "output_hc_norm.weight", g.hc_dim(), 1);
+        require_shape(draft.weights, "output_hc_down.weight", g.hc_dim(), g.hc_lr);
+        require_shape(draft.weights, "output_hc_up.weight", g.hc_lr, g.hc_dim());
+        append_experts(*source_, draft.geometry, mtp_prefix, fp8, experts_);
     }
+    const uint64_t table_bytes = experts_.size() * sizeof(kernels::RoutedExpertWeights);
     expert_table_ = std::make_unique<DeviceArena>(table_bytes, device);
     auto* device_table = static_cast<kernels::RoutedExpertWeights*>(expert_table_->alloc(table_bytes));
     const auto status = cudaMemcpy(device_table, experts_.data(), table_bytes, cudaMemcpyHostToDevice);
     if (status != cudaSuccess) throw CudaError(cudaGetErrorString(status), static_cast<int>(status));
     device_experts_ = device_table;
+    if (draft_) draft_->device_experts = device_table + trunk_experts;
 }
 
 std::span<const kernels::RoutedExpertWeights> Qwen4Model::experts(int64_t layer) const {
@@ -336,6 +375,7 @@ int qwen4_load_only(const char* checkpoint, const char* plan) {
                   << ",\"dense_weights\":" << model.weights().all().size() << ",\"ranges\":" << model.source().tensors().size()
                   << ",\"routed_experts\":" << model.geometry().n_layers * model.experts(0).size()
                   << ",\"ngram_placement\":\"" << (model.ngrams().device_resident ? "device" : "file") << '"'
+                  << ",\"mtp_placement\":\"" << (model.draft() ? "device" : "file") << '"'
                   << ",\"arena_bytes\":" << model.source().device_bytes() << ",\"readback_bytes\":"
                   << model.source().readback_bytes() << ",\"seconds\":" << seconds << "}\n";
         return 0;

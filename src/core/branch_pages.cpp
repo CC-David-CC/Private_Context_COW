@@ -156,6 +156,17 @@ bool BranchPages::grow(uint64_t bytes) {
         return true;
     } catch (...) { return false; }
 }
+bool BranchPages::trim(uint64_t bytes) {
+    if (!current_owner() || !table_ || bytes > table_->capacity || !private_table()) return false;
+    const auto granularity = vmm_granularity();
+    if (!granularity) return false;
+    const auto pages = bytes / granularity + (bytes % granularity != 0);
+    while (table_->pages.size() > pages) {
+        if (!mapping_.unmap(table_->pages.size() - 1)) return false;
+        table_->pages.pop_back();
+    }
+    return true;
+}
 BranchPageSnapshot BranchPages::freeze() {
     if (!current_owner() || !table_ || !verify_current()) return {};
     for (size_t i=0;i<table_->pages.size();++i) {

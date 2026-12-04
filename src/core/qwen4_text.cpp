@@ -1,15 +1,22 @@
 #include "strata/core/qwen4_text.hpp"
 
 #include "strata/core/branch_driver.hpp"
+#include "strata/core/branch_session.hpp"
 #include "strata/core/conversation_file.hpp"
+#include "strata/core/conversation_snapshot.hpp"
 #include "strata/core/expert_source.hpp"
 #include "strata/core/qwen4_ngram.hpp"
 #include "strata/core/session.hpp"
 #include "strata/core/vision_layout.hpp"
+#include "strata/kernels/bf16_gemv.hpp"
+#include "strata/kernels/elementwise.hpp"
 #include "strata/kernels/mrope.hpp"
+#include "strata/kernels/verify_kernels.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -45,9 +52,9 @@ struct SessionResources {
 };
 
 struct SessionSizes {
-    uint64_t state, embedding, logits, experts, parts, ple, batch, positions;
+    uint64_t state, embedding, logits, experts, parts, ple, batch, positions, window;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision)
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, bool verify)
         : state(session_bytes(m.geometry(), cells, m.experts_used())),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
@@ -55,16 +62,20 @@ struct SessionSizes {
           parts(m.experts_used() * embedding),
           ple(ple_run_scratch_bytes({int(m.geometry().n_embd), int(m.geometry().hc)})),
           batch(chunk > 1 ? chunk * m.geometry().hc * embedding : 0),
-          positions(vision ? cells * 3 * sizeof(int32_t) : 0) {}
+          positions(vision ? cells * 3 * sizeof(int32_t) : 0), window(verify ? chunk : 0) {}
 
-    uint64_t total() const { return state + 2 * embedding + logits + experts + parts + ple + batch + positions + 2048; }
+    uint64_t total() const {
+        return state + 2 * embedding + logits + experts + parts + ple + batch + positions +
+               window * (embedding + logits) + 2048;
+    }
 };
 
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
-                      bool vision = false)
-        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision), buffers_(sizes_.total(), device) {
+                      bool vision = false, bool verify = false)
+        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify),
+          buffers_(sizes_.total(), device) {
         auto& s = resources_.state;
         const auto& g = model_.geometry();
         const auto k = model_.experts_used();
@@ -81,6 +92,10 @@ public:
         s.ple.emb_dev = allocate(sizes_.embedding);
         s.ple.externally_staged = true;
         if (sizes_.batch) residuals_ = allocate(sizes_.batch);
+        if (sizes_.window) {
+            window_mixed_ = allocate(sizes_.window * sizes_.embedding);
+            window_logits_ = allocate(sizes_.window * sizes_.logits);
+        }
         if (vision) {
             auto* positions = static_cast<int32_t*>(buffers_.alloc(sizes_.positions));
             const auto identity = vision_layout({}, {}, capacity, model.vocabulary(), g.n_embd, 1024);
@@ -97,7 +112,8 @@ public:
     bool forward(std::span<const int32_t> tokens, int64_t position, std::span<float> frontier, std::string& error,
                  bool prefill = false, std::span<const float* const> image_rows = {}) {
         if (tokens.empty() || position < 0 || position >= state().max_cells ||
-            tokens.size() > size_t(state().max_cells - position) || frontier.size_bytes() != sizes_.logits) {
+            tokens.size() > size_t(state().max_cells - position) ||
+            (!frontier.empty() && frontier.size_bytes() != sizes_.logits)) {
             error = "invalid Qwen4 forward extent";
             return false;
         }
@@ -134,6 +150,7 @@ public:
                     s.ple_prev[1] = token;
                 }
             }
+            if (frontier.empty()) return true;
             if (!lm_head(w, g, s.block, logits_, stream(), error)) return false;
             check(cudaMemcpyAsync(frontier.data(), logits_, sizes_.logits, cudaMemcpyDeviceToHost, stream()));
             check(cudaStreamSynchronize(stream()));
@@ -150,6 +167,39 @@ public:
     cudaStream_t stream() const { return resources_.stream; }
     uint64_t forward_tokens() const { return forward_tokens_; }
 
+    // Run the same per-cell operators as serial decode. Keep the last-layer
+    // residuals and share a single output-weight traversal across the window.
+    bool verify(std::span<const int32_t> tokens, int64_t position, std::span<float> frontiers, std::string& error) {
+        if (!window_logits_ || tokens.empty() || tokens.size() > sizes_.window ||
+            position < 0 || position >= state().max_cells || tokens.size() > size_t(state().max_cells - position) ||
+            frontiers.size_bytes() != tokens.size() * sizes_.logits) {
+            error = "invalid Qwen4 verification extent";
+            return false;
+        }
+        if (!prefill_layers(tokens, position, {}, error, true)) return false;
+        forward_tokens_ += tokens.size();
+        const auto& g = model_.geometry();
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            auto block = state().block;
+            block.R = residuals_ + i * g.hc_dim();
+            block.mixed = window_mixed_ + i * g.n_embd;
+            if (!lm_head_mix(model_.weights(), g, block, stream(), error)) return false;
+        }
+        const auto* head = model_.weights().find("output.weight");
+        strata::kernels::bf16_gemv_fp32_mmvf_multi(window_mixed_, g.n_embd,
+            static_cast<const uint16_t*>(head->data), window_logits_, model_.vocabulary(),
+            g.n_embd, model_.vocabulary(), tokens.size(), stream());
+        check(cudaMemcpyAsync(frontiers.data(), window_logits_, frontiers.size_bytes(), cudaMemcpyDeviceToHost, stream()));
+        check(cudaStreamSynchronize(stream()));
+        if (!std::all_of(frontiers.begin(), frontiers.end(), [](float value) { return std::isfinite(value); })) {
+            error = "nonfinite Qwen4 verification frontier";
+            return false;
+        }
+        return true;
+    }
+
+    const float* verified_residual(size_t row) const { return residuals_ + row * model_.geometry().hc_dim(); }
+
 private:
     float* allocate(uint64_t bytes) { return static_cast<float*>(buffers_.alloc(bytes)); }
 
@@ -164,7 +214,7 @@ private:
     }
 
     bool prefill_layers(std::span<const int32_t> tokens, int64_t position,
-                        std::span<const float* const> image_rows, std::string& error) {
+                        std::span<const float* const> image_rows, std::string& error, bool keep_residuals = false) {
         const auto& g = model_.geometry();
         auto& s = state();
         const auto width = g.hc_dim();
@@ -183,7 +233,7 @@ private:
                 }
                 if (!session_layer_token(model_.weights(), g, layer, position + i, 0, s, nullptr, stream(),
                                          error, &experts_)) return false;
-                if (layer + 1 < g.n_layers)
+                if (layer + 1 < g.n_layers || keep_residuals)
                     check(cudaMemcpyAsync(row, s.R, bytes, cudaMemcpyDeviceToDevice, stream()));
                 if (is_qsa_layer(g, layer)) check(cudaStreamSynchronize(stream()));
             }
@@ -202,8 +252,148 @@ private:
     float* input_ = nullptr;
     float* logits_ = nullptr;
     float* residuals_ = nullptr;
+    float* window_mixed_ = nullptr;
+    float* window_logits_ = nullptr;
     ResidentRoutedExperts experts_{};
     uint64_t forward_tokens_ = 0;
+};
+
+class DirectDraftSession {
+public:
+    DirectDraftSession(const Qwen4Model& model, const Qwen4MtpWeights& weights, int64_t capacity, int device)
+        : draft_(weights), embedding_bytes_(draft_.geometry.n_embd * sizeof(float)),
+          residual_bytes_(draft_.geometry.hc_dim() * sizeof(float)), logits_bytes_(model.vocabulary() * sizeof(float)),
+          resources_bytes_(session_bytes(draft_.geometry, capacity, model.experts_used())),
+          expert_bytes_(model.experts_used() * draft_.geometry.n_ff * sizeof(float)),
+          parts_bytes_(model.experts_used() * embedding_bytes_),
+          buffers_(resources_bytes_ + 2 * (embedding_bytes_ + residual_bytes_) + logits_bytes_ +
+                   expert_bytes_ + parts_bytes_ + 2048, device) {
+        auto& state = resources_.state;
+        if (!session_init(draft_.geometry, capacity, model.experts_used(), buffers_.alloc(resources_bytes_), state))
+            throw std::runtime_error("Qwen4 MTP session initialization failed");
+        experts_ = {draft_.device_experts, allocate(expert_bytes_), allocate(parts_bytes_), model.precision() == "fp8"};
+        embedding_ = allocate(embedding_bytes_);
+        projected_embedding_ = allocate(embedding_bytes_);
+        hidden_ = allocate(residual_bytes_);
+        projected_hidden_ = allocate(residual_bytes_);
+        logits_ = allocate(logits_bytes_);
+        session_zero(state, draft_.geometry, nullptr, resources_.stream);
+    }
+
+    bool forward(int32_t token, int64_t position, const float* hidden, std::span<float> frontier, std::string& error) {
+        using namespace strata::kernels;
+        const auto& g = draft_.geometry;
+        const auto& w = draft_.weights;
+        auto& s = resources_.state;
+        const auto stream = resources_.stream;
+        if (position < 0 || position >= s.max_cells || (!frontier.empty() && frontier.size_bytes() != logits_bytes_)) {
+            error = "invalid Qwen4 MTP forward extent";
+            return false;
+        }
+        if (!embed_row(w, g, token, embedding_, stream, error)) return false;
+        check(cudaMemcpyAsync(hidden_, hidden, residual_bytes_, cudaMemcpyDeviceToDevice, stream));
+        constexpr float eps = 1e-6f;
+        const auto gamma = [&](const char* name) { return static_cast<const float*>(w.find(name)->data); };
+        const auto matrix = [&](const char* name) { return static_cast<const uint16_t*>(w.find(name)->data); };
+        rms_norm_weighted(embedding_, gamma("pre_fc_norm_embedding.weight"), 1, g.n_embd, eps, stream);
+        rms_norm_weighted(hidden_, gamma("pre_fc_norm_hidden.weight"), 1, g.hc_dim(), eps, stream);
+        bf16_gemv_fp32_mmvf(embedding_, matrix("fc_embedding.weight"), projected_embedding_, g.n_embd, g.n_embd, stream);
+        bf16_gemv_fp32_mmvf_multi(hidden_, g.n_embd, matrix("fc_hidden.weight"), projected_hidden_,
+                                g.n_embd, g.n_embd, g.n_embd, g.hc, stream);
+        add_streams_broadcast(projected_hidden_, projected_embedding_, s.R, g.n_embd, g.hc, 1, stream);
+        if (!session_token(w, g, position, 0, s, nullptr, stream, false, error, &experts_)) return false;
+        if (!frontier.empty()) {
+            if (!lm_head(w, g, s.block, logits_, stream, error)) return false;
+            check(cudaMemcpyAsync(frontier.data(), logits_, logits_bytes_, cudaMemcpyDeviceToHost, stream));
+        }
+        check(cudaStreamSynchronize(stream));
+        ++forward_tokens_;
+        return true;
+    }
+
+    bool capture_prefix(ConversationCheckpoint& prefix, std::string& error) const {
+        return conversation_checkpoint_save(prefix, resources_.state, draft_.geometry, error);
+    }
+
+    bool restore_prefix(const ConversationCheckpoint& prefix, std::string& error) {
+        return conversation_checkpoint_restore(prefix, resources_.state, draft_.geometry, error);
+    }
+
+    const float* residual() const { return resources_.state.R; }
+    uint64_t forward_tokens() const { return forward_tokens_; }
+
+private:
+    float* allocate(uint64_t bytes) { return static_cast<float*>(buffers_.alloc(bytes)); }
+
+    const Qwen4MtpWeights& draft_;
+    uint64_t embedding_bytes_, residual_bytes_, logits_bytes_, resources_bytes_, expert_bytes_, parts_bytes_;
+    DeviceArena buffers_;
+    SessionResources resources_;
+    ResidentRoutedExperts experts_{};
+    float* embedding_ = nullptr;
+    float* projected_embedding_ = nullptr;
+    float* hidden_ = nullptr;
+    float* projected_hidden_ = nullptr;
+    float* logits_ = nullptr;
+    uint64_t forward_tokens_ = 0;
+};
+
+class DirectWindowUndo {
+public:
+    DirectWindowUndo(SessionState& state, const ModelGeometry& g, int device)
+        : state_(state), geometry_(g), sizes_(checked_sizes(state, g)),
+          storage_(sizes_.gdn + sizes_.ple + state.qsa_alloc * (sizes_.tail + sizes_.dead + sizes_.block_pos), device) {
+        auto* cursor = static_cast<uint8_t*>(storage_.base());
+        const auto region = [&](void* active, size_t size) {
+            regions_.push_back({active, cursor, size});
+            cursor += size;
+        };
+        region(state.gdn_state, sizes_.gdn);
+        region(state.ple_hist, sizes_.ple);
+        for (int64_t i = 0; i < state.qsa_alloc; ++i) {
+            const auto& layer = state.qsa_states[state.qsa_ord0 + i];
+            region(layer.idx_tail, sizes_.tail);
+            region(layer.idx_dead, sizes_.dead);
+            region(layer.idx_block_pos, sizes_.block_pos);
+        }
+    }
+
+    void save(cudaStream_t stream) {
+        previous_[0] = state_.ple_prev[0];
+        previous_[1] = state_.ple_prev[1];
+        for (const auto& region : regions_)
+            check(cudaMemcpyAsync(region.saved, region.active, region.bytes, cudaMemcpyDeviceToDevice, stream));
+    }
+
+    void restore(int64_t consumed, cudaStream_t stream) {
+        for (const auto& region : regions_)
+            check(cudaMemcpyAsync(region.active, region.saved, region.bytes, cudaMemcpyDeviceToDevice, stream));
+        const auto spare = consumed / strata::kernels::qsa_real_shapes().idx_block;
+        for (int64_t i = 0; i < state_.qsa_alloc; ++i) {
+            const auto& layer = state_.qsa_states[state_.qsa_ord0 + i];
+            check(cudaMemcpyAsync(layer.idx_pooled + spare * geometry_.idx_key_dim, layer.idx_dead,
+                                  sizes_.dead, cudaMemcpyDeviceToDevice, stream));
+        }
+        state_.ple_prev[0] = previous_[0];
+        state_.ple_prev[1] = previous_[1];
+        check(cudaStreamSynchronize(stream));
+    }
+
+private:
+    static ConversationStateSizes checked_sizes(const SessionState& state, const ModelGeometry& g) {
+        ConversationStateSizes sizes;
+        std::string error;
+        if (!conversation_session_sizes(g, state, sizes, error)) throw std::runtime_error(error);
+        return sizes;
+    }
+
+    struct Region { void* active; void* saved; size_t bytes; };
+    SessionState& state_;
+    ModelGeometry geometry_;
+    ConversationStateSizes sizes_;
+    DeviceArena storage_;
+    std::vector<Region> regions_;
+    int32_t previous_[2]{};
 };
 
 int32_t parse_id(std::string_view input) {
@@ -215,34 +405,68 @@ int32_t parse_id(std::string_view input) {
     return value;
 }
 
+int32_t greedy(std::span<const float> logits) {
+    if (logits.empty() || !std::all_of(logits.begin(), logits.end(), [](float value) { return std::isfinite(value); }))
+        throw std::runtime_error("nonfinite or empty Qwen4 greedy frontier");
+    return std::distance(logits.begin(), std::max_element(logits.begin(), logits.end()));
+}
+
 } // namespace
 
-int qwen4_logits_probe(int argc, char** argv) {
+int qwen4_logits_probe(int argc, char** argv, bool mtp) {
     if (argc < 6) {
-        std::cerr << "usage: strata-branch --qwen4-logits CHECKPOINT MODEL_PLAN OUTPUT"
-                     " [--last] [--gpu ORDINAL] TOKEN...\n";
+        std::cerr << "usage: strata-branch " << (mtp ? "--qwen4-mtp-logits" : "--qwen4-logits")
+                  << " CHECKPOINT MODEL_PLAN OUTPUT " << (mtp ? "[--draft-tail DEPTH]" : "[--last]")
+                  << " [--gpu ORDINAL] TOKEN...\n";
         return 2;
     }
     try {
         std::vector<int32_t> tokens;
         int next = 5, device = 0;
+        int32_t draft_tail = 1;
         bool last_only = false;
-        if (std::string_view(argv[next]) == "--last") { last_only = true; ++next; }
+        if (!mtp && std::string_view(argv[next]) == "--last") { last_only = true; ++next; }
+        if (mtp && std::string_view(argv[next]) == "--draft-tail") {
+            if (++next == argc) throw std::invalid_argument("missing Qwen4 draft depth");
+            draft_tail = parse_id(argv[next++]);
+        }
         if (next < argc && std::string_view(argv[next]) == "--gpu") {
             if (++next == argc) throw std::invalid_argument("missing Qwen4 GPU ordinal");
             device = parse_id(argv[next++]);
         }
         for (int i = next; i < argc; ++i) tokens.push_back(parse_id(argv[i]));
         if (tokens.empty()) throw std::invalid_argument("Qwen4 logit probe needs at least one token");
+        if (mtp && (!draft_tail || size_t(draft_tail) >= tokens.size()))
+            throw std::invalid_argument("Qwen4 MTP needs a trunk prefix and at least one following token");
         if (std::filesystem::exists(argv[4])) throw std::runtime_error("Qwen4 logit output already exists");
         std::ifstream plan(argv[3]);
         const Qwen4Model model(argv[2], plan, device, 2ull << 30);
+        if (mtp && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
         if (tokens.size() > size_t(model.max_context())) throw std::invalid_argument("Qwen4 context exceeds model limit");
         DirectTextSession run(model, tokens.size(), device);
         std::vector<float> host(model.vocabulary());
         std::ofstream output(argv[4], std::ios::binary);
         if (!output) throw std::runtime_error("cannot open Qwen4 logit output");
         std::string error;
+        if (mtp) {
+            DirectDraftSession draft(model, *model.draft(), tokens.size() - 1, device);
+            const auto prefix = tokens.size() - draft_tail;
+            for (size_t pos = 0; pos + 1 < tokens.size(); ++pos) {
+                if (pos < prefix && !run.forward(std::span(tokens).subspan(pos, 1), pos, {}, error))
+                    throw std::runtime_error(error);
+                const auto* hidden = pos < prefix ? run.state().R : draft.residual();
+                if (!draft.forward(tokens[pos + 1], pos, hidden, host, error)) throw std::runtime_error(error);
+                for (const float logit : host)
+                    if (!std::isfinite(logit)) throw std::runtime_error("nonfinite Qwen4 MTP logit");
+                if (!output.write(reinterpret_cast<const char*>(host.data()), host.size() * sizeof(float)))
+                    throw std::runtime_error("cannot write Qwen4 MTP logits");
+            }
+            output.close();
+            if (!output) throw std::runtime_error("cannot finish Qwen4 MTP logit output");
+            std::cout << "{\"trunk_forwards\":" << run.forward_tokens() << ",\"draft_forwards\":"
+                      << tokens.size() - 1 << ",\"draft_tail\":" << draft_tail << "}\n";
+            return 0;
+        }
         if (last_only) {
             if (!run.forward(tokens, 0, host, error)) throw std::runtime_error(error);
             if (!output.write(reinterpret_cast<const char*>(host.data()), host.size() * sizeof(float)))
@@ -263,6 +487,147 @@ int qwen4_logits_probe(int argc, char** argv) {
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 logit probe failed: " << error.what() << '\n';
+        return 1;
+    }
+}
+
+int qwen4_greedy_probe(int argc, char** argv) {
+    if (argc < 8) {
+        std::cerr << "usage: strata-branch --qwen4-greedy-probe CHECKPOINT MODEL_PLAN OUTPUT"
+                     " MAX_NEW DRAFT_DEPTH [--eos ID] TOKEN...\n";
+        return 2;
+    }
+    try {
+        const auto limit = parse_id(argv[5]);
+        const auto depth = parse_id(argv[6]);
+        if (!limit || depth > 4) throw std::invalid_argument("invalid generation limit or draft depth");
+        int next = 7;
+        std::vector<int32_t> eos, prompt;
+        while (next < argc && std::string_view(argv[next]) == "--eos") {
+            if (++next == argc) throw std::invalid_argument("missing EOS token ID");
+            eos.push_back(parse_id(argv[next++]));
+        }
+        for (; next < argc; ++next) prompt.push_back(parse_id(argv[next]));
+        if (prompt.empty() || std::filesystem::exists(argv[4])) throw std::invalid_argument("invalid prompt or output path");
+        std::ifstream plan(argv[3]);
+        const Qwen4Model model(argv[2], plan, 0, 2ull << 30);
+        const auto capacity = prompt.size() + limit;
+        const auto invalid_id = [&](int32_t token) { return token >= model.vocabulary(); };
+        if (capacity > size_t(model.max_context()) || std::any_of(prompt.begin(), prompt.end(), invalid_id) ||
+            std::any_of(eos.begin(), eos.end(), invalid_id)) throw std::invalid_argument("context or token outside model limit");
+        if (depth && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
+        DirectTextSession target(model, capacity, 0, depth + 1, false, depth != 0);
+        BranchSession trunk(target.state(), model.geometry(), "qwen4-greedy-thread-v1");
+        std::unique_ptr<DirectDraftSession> draft;
+        std::unique_ptr<DirectWindowUndo> undo;
+        if (depth) {
+            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, 0);
+            undo = std::make_unique<DirectWindowUndo>(target.state(), model.geometry(), 0);
+        }
+        std::string error;
+        const auto require = [&](bool ok) { if (!ok) throw std::runtime_error(error); };
+        require(trunk.bind(error));
+        const auto vocab = size_t(model.vocabulary());
+        std::vector<float> logits(vocab), draft_logits(vocab), frontiers((depth + 1) * vocab);
+        const auto start = std::chrono::steady_clock::now();
+        require(trunk.begin(0, prompt.size(), error));
+        for (size_t i = 0; i < prompt.size(); ++i) {
+            if (draft && i) require(draft->forward(prompt[i], i - 1, target.state().R, {}, error));
+            const std::span<float> frontier = i + 1 == prompt.size() ? std::span(logits) : std::span<float>{};
+            require(target.forward(std::span(prompt).subspan(i, 1), i, frontier, error));
+        }
+        require(trunk.finish(prompt, logits, error));
+        const auto decode_start = std::chrono::steady_clock::now();
+        const auto prefix_draft_forwards = draft ? draft->forward_tokens() : 0;
+        const auto is_eos = [&](int32_t token) { return std::find(eos.begin(), eos.end(), token) != eos.end(); };
+        std::vector<int32_t> emitted;
+        std::array<uint64_t, 4> offered{}, accepted{};
+        uint64_t replayed = 0, windows = 0, rollbacks = 0;
+        ConversationCheckpoint draft_prefix;
+        while (emitted.size() < size_t(limit)) {
+            const auto position = trunk.ids().size();
+            const auto first = greedy(trunk.logits());
+            std::vector<int32_t> window{first};
+            const auto budget = std::min(size_t(depth), size_t(limit) - emitted.size() - 1);
+            if (draft && budget && !is_eos(first)) {
+                require(draft->forward(first, position - 1, target.state().R, draft_logits, error));
+                for (size_t i = 0; i < budget; ++i) {
+                    window.push_back(greedy(draft_logits));
+                    ++offered[i];
+                    if (is_eos(window.back()) || i + 1 == budget) break;
+                    if (i == 0) {
+                        draft_prefix.ids.assign(trunk.ids().begin() + 1, trunk.ids().end());
+                        draft_prefix.ids.push_back(first);
+                        require(draft->capture_prefix(draft_prefix, error));
+                    }
+                    require(draft->forward(window.back(), position + i, draft->residual(), draft_logits, error));
+                }
+                // Only this call's anchor was chosen by the target. The rest
+                // of the draft suffix is provisional and will be overwritten.
+                if (window.size() > 2) require(draft->restore_prefix(draft_prefix, error));
+            } else if (draft) {
+                require(draft->forward(first, position - 1, target.state().R, {}, error));
+            }
+
+            require(trunk.begin(position, window.size(), error));
+            if (window.size() > 1) {
+                ++windows;
+                undo->save(target.stream());
+                require(target.verify(window, position, std::span(frontiers).first(window.size() * vocab), error));
+                size_t keep = 1;
+                for (; keep < window.size(); ++keep) {
+                    if (greedy(std::span(frontiers).subspan((keep - 1) * vocab, vocab)) != window[keep]) break;
+                    ++accepted[keep - 1];
+                }
+                if (keep < window.size()) {
+                    ++rollbacks;
+                    replayed += keep;
+                    require(trunk.discard_text_window([&] {
+                        undo->restore(position, target.stream());
+                        return true;
+                    }, error));
+                    window.resize(keep);
+                    require(trunk.begin(position, keep, error));
+                    require(target.verify(window, position, std::span(frontiers).first(keep * vocab), error));
+                }
+                const auto last = std::span(frontiers).subspan((window.size() - 1) * vocab, vocab);
+                std::copy(last.begin(), last.end(), logits.begin());
+                for (size_t i = 1; i < window.size(); ++i)
+                    require(draft->forward(window[i], position + i - 1, target.verified_residual(i - 1), {}, error));
+            } else {
+                require(target.forward(window, position, logits, error));
+            }
+            require(trunk.finish(window, logits, error));
+            emitted.insert(emitted.end(), window.begin(), window.end());
+            if (is_eos(window.back())) break;
+        }
+        const auto end = std::chrono::steady_clock::now();
+        std::ofstream output(argv[4], std::ios::binary);
+        if (!output.write(reinterpret_cast<const char*>(logits.data()), logits.size() * sizeof(float)))
+            throw std::runtime_error("cannot write Qwen4 greedy frontier");
+        output.close();
+        if (!output) throw std::runtime_error("cannot finish Qwen4 greedy frontier");
+        const auto json_array = [](const auto& values) {
+            std::cout << '[';
+            for (size_t i = 0; i < values.size(); ++i) std::cout << (i ? "," : "") << values[i];
+            std::cout << ']';
+        };
+        std::cout << "{\"tokens\":";
+        json_array(emitted);
+        std::cout << ",\"offered\":";
+        json_array(offered);
+        std::cout << ",\"accepted\":";
+        json_array(accepted);
+        std::cout << ",\"windows\":" << windows << ",\"rollbacks\":" << rollbacks << ",\"replayed\":" << replayed
+                  << ",\"prefix_trunk_forwards\":" << prompt.size() << ",\"prefix_draft_forwards\":" << prefix_draft_forwards
+                  << ",\"decode_trunk_forwards\":" << target.forward_tokens() - prompt.size()
+                  << ",\"decode_draft_forwards\":" << (draft ? draft->forward_tokens() : 0) - prefix_draft_forwards
+                  << ",\"prefill_seconds\":" << std::chrono::duration<double>(decode_start - start).count()
+                  << ",\"decode_seconds\":" << std::chrono::duration<double>(end - decode_start).count()
+                  << ",\"eos\":" << (is_eos(emitted.back()) ? "true" : "false") << "}\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "Qwen4 greedy probe failed: " << error.what() << '\n';
         return 1;
     }
 }

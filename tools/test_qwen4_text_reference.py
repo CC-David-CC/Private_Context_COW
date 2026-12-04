@@ -20,9 +20,12 @@ def main():
     parser.add_argument("tokens", type=int, nargs="+")
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
     parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
+    parser.add_argument("--draft-tail", type=int, help="compare MTP with this many final recurrent draft steps")
     args = parser.parse_args()
     if args.medium_gate and (not args.last or len(args.tokens) != 2055):
         parser.error("--medium-gate requires --last and a 2,055-token input")
+    if args.draft_tail is not None and (args.last or not 1 <= args.draft_tail < len(args.tokens)):
+        parser.error("--draft-tail needs a positive depth, a trunk prefix, and full draft frontiers")
     checkpoint = args.checkpoint
     tokens = torch.tensor([args.tokens], device="cuda")
     meta = json.loads((checkpoint / "config.json").read_text())
@@ -102,19 +105,9 @@ def main():
                 return output
             return forward
 
-        embedding_key = language + "embed_tokens.weight"
-        hidden = torch.cat([cpu(embedding_key, slice(i, i + 1)) for i in tokens.flatten().tolist()])
-        hidden = hidden.unsqueeze(0).to(device="cuda", dtype=dtype)
-        rotary = Qwen4ExpTextRotaryEmbedding(config=config).cuda()
-        positions = torch.arange(tokens.shape[1], device="cuda")[None, None, :].expand(3, 1, -1)
-        pos = rotary(hidden, positions)
-        mask = torch.zeros((1, 1, tokens.shape[1], tokens.shape[1]), device="cuda", dtype=dtype)
-        mask.masked_fill_(torch.ones_like(mask, dtype=torch.bool).triu(1), torch.finfo(dtype).min)
-        hidden = hidden.repeat(1, 1, config.hc_count)
-        for i in range(config.num_hidden_layers):
+        def decoder(layer_idx, prefix):
             with torch.device("meta"):
-                layer = Qwen4ExpTextDecoderLayer(config, i).eval()
-            prefix = f"{language}layers.{i}."
+                layer = Qwen4ExpTextDecoderLayer(config, layer_idx).eval()
             skip = ("ple.ple_embedding.",)
             if "quantization_config" in meta:
                 skip += ("mlp.experts.",)
@@ -122,11 +115,58 @@ def main():
             place(layer, prefix, skip)
             if layer.ple is not None:
                 lexical_forward(layer.ple.ple_embedding, prefix + "ple.ple_embedding.")
-            hidden = layer(hidden, position_embeddings=pos, attention_mask=mask, ple_input_ids=tokens)
+            return layer
+
+        embedding_key = language + "embed_tokens.weight"
+        embeddings = torch.cat([cpu(embedding_key, slice(i, i + 1)) for i in tokens.flatten().tolist()])
+        embeddings = embeddings.unsqueeze(0).to(device="cuda", dtype=dtype)
+        prefix = tokens.shape[1] - (args.draft_tail or 0)
+        trunk_tokens = tokens[:, :prefix]
+        hidden = embeddings[:, :prefix]
+        rotary = Qwen4ExpTextRotaryEmbedding(config=config).cuda()
+        positions = torch.arange(tokens.shape[1], device="cuda")[None, None, :].expand(3, 1, -1)
+        mask = torch.zeros((1, 1, tokens.shape[1], tokens.shape[1]), device="cuda", dtype=dtype)
+        mask.masked_fill_(torch.ones_like(mask, dtype=torch.bool).triu(1), torch.finfo(dtype).min)
+        hidden = hidden.repeat(1, 1, config.hc_count)
+        pos = rotary(hidden, positions[..., :prefix])
+        for i in range(config.num_hidden_layers):
+            layer = decoder(i, f"{language}layers.{i}.")
+            hidden = layer(hidden, position_embeddings=pos, attention_mask=mask[..., :prefix, :prefix],
+                           ple_input_ids=trunk_tokens)
             del layer
+        mixer_prefix = language
+        if args.draft_tail is not None:
+            from torch.nn.functional import linear
+
+            def tensor(role):
+                return cpu(f"mtp.{role}.weight").to(device="cuda", dtype=dtype)
+
+            def norm(inputs, gamma):
+                return inputs * torch.rsqrt(inputs.square().mean(dim=-1, keepdim=True) + config.rms_norm_eps) * (gamma + 1)
+
+            embedding_gamma = tensor("pre_fc_norm_embedding")
+            hidden_gamma = tensor("pre_fc_norm_hidden")
+            embedding_projection = linear(norm(embeddings[:, 1:], embedding_gamma), tensor("fc_embedding"))
+            hidden_matrix = tensor("fc_hidden")
+
+            def fuse(residual, token_projection):
+                rows = norm(residual, hidden_gamma).unflatten(-1, (config.hc_count, config.hidden_size))
+                return (linear(rows, hidden_matrix) + token_projection.unsqueeze(-2)).flatten(-2)
+
+            qsa_layer = max(i for i, kind in enumerate(config.layer_types) if kind == "indexed_attention")
+            layer = decoder(qsa_layer, "mtp.layers.0.")
+            assert layer.ple is None
+            draft_inputs = fuse(hidden, embedding_projection[:, :prefix])
+            for count in range(prefix, tokens.shape[1]):
+                hidden = layer(draft_inputs, position_embeddings=rotary(draft_inputs, positions[..., :count]),
+                               attention_mask=mask[..., :count, :count])
+                if count < tokens.shape[1] - 1:
+                    appended = fuse(hidden[:, -1:], embedding_projection[:, count:count + 1])
+                    draft_inputs = torch.cat((draft_inputs, appended), dim=1)
+            mixer_prefix = "mtp."
         with torch.device("meta"):
             mixer = Qwen4ExpTextGatedResidual(config, use_combine=False)
-        place(mixer, language + "hyper_connection_mixer.")
+        place(mixer, mixer_prefix + "hyper_connection_mixer.")
         if args.last:
             hidden = hidden[:, -1:]
         logits = torch.nn.functional.linear(mixer(hidden)[0],

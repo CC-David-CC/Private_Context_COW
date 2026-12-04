@@ -181,6 +181,47 @@ static void exercise(int format) {
               "cold load never overwrites retained child");
         std::filesystem::remove(corrupt);
         std::filesystem::remove(path);
+        if (format == 0) {
+            check(session.reset(error), "fresh private window fixture");
+            const size_t stride = session.pools().front().bytes_per_cell;
+            const size_t page_cells = strata::kernels::qsa_real_shapes().page_size;
+            const size_t boundary = vmm_granularity() / stride;
+            check(boundary > 1 && boundary + 3 < size_t(ss.max_cells), "window fixture crosses a physical page");
+            const size_t prefix = boundary - 1;
+            const auto row = [&](size_t cell, size_t head) {
+                return (unsigned char*) session.pools().front().address +
+                    (cell / page_cells) * page_cells * stride +
+                    (head * page_cells + cell % page_cells) * stride / g.n_head_kv;
+            };
+            check(session.begin(0, prefix, error), "map speculative window source");
+            const auto head_bytes = stride / g.n_head_kv;
+            for (int64_t h = 0; h < g.n_head_kv; ++h) gpu(cudaMemset(row(prefix - 1, h), 19, head_bytes));
+            check(session.finish(std::vector<int32_t>(prefix, 42), {2.0f, 1.0f}, error), "finish window source");
+            const auto parent = session.freeze(error);
+            check(bool(parent), "retain the window source pages");
+            const auto bytes = branch_test_mapped_bytes_by_pool(session);
+            check(session.begin(prefix, 4, error), "open a speculative window across page ends");
+            for (size_t i = prefix; i < prefix + 4; ++i)
+                for (int64_t h = 0; h < g.n_head_kv; ++h) gpu(cudaMemset(row(i, h), 67, head_bytes));
+            check(branch_test_mapped_bytes_by_pool(session).front() > bytes.front(), "speculation maps a new physical page");
+            check(!session.freeze(error), "unverified tokens cannot be checkpointed");
+            check(session.discard_text_window([&] {
+                gpu(cudaMemset(ss.gdn_state, 0, sizes.gdn));
+                return true;
+            }, error), "discard unverified writes and restore active recurrence");
+            check(session.ids().size() == prefix && session.logits() == std::vector<float>({2.0f, 1.0f}),
+                  "discard never advances the consumed frontier");
+            check(branch_test_mapped_bytes_by_pool(session) == bytes, "discard releases newly mapped suffix pages");
+            for (int64_t h = 0; h < g.n_head_kv; ++h) {
+                check(read(row(prefix - 1, h), head_bytes) == std::vector<unsigned char>(head_bytes, 19),
+                      "discard keeps all committed head rows");
+                check(read(row(prefix, h), head_bytes) == std::vector<unsigned char>(head_bytes, 0),
+                      "discard clears every rejected head row in the retained page");
+            }
+            check(session.restore(parent, error), "retained source survives the speculative transaction");
+            check(read(row(prefix - 1, 0), head_bytes) == std::vector<unsigned char>(head_bytes, 19),
+                  "retained source still contains its original bytes");
+        }
     }
     check((q.k_pool ? (void*) q.k_pool : q.k_q ? (void*) q.k_q : (void*) q.k_q4) == original,
           "release restores borrowed session pointers");

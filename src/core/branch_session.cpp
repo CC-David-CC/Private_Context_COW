@@ -291,6 +291,51 @@ bool BranchSession::finish(const std::vector<int32_t>& tokens, const std::vector
     pending_ = 0;
     return true;
 }
+
+bool BranchSession::discard_text_window(const std::function<bool()>& restore_running, std::string& error) {
+    if (state_ != State::writing || !pending_input_ids_.empty() || ids_.empty() || !input_images_.empty() ||
+        !restore_running || std::any_of(bindings_.begin(), bindings_.end(), [](const auto& b) {
+            return b->state->kv_int8 || b->state->kv_q4 || b->state->kv_hybrid;
+        })) return fail(error, "discard requires a private FP16 text window");
+    state_ = State::failed;
+    if (!sync(error)) return false;
+    const auto shape = strata::kernels::qsa_real_shapes();
+    const uint64_t first = ids_.size(), end = first + pending_;
+    for (const auto& binding : bindings_) {
+        auto* const pool = binding->memory.data();
+        const auto stride = binding->per_cell;
+        if (binding->part == 4) {
+            const auto keep = first / shape.idx_block + 1;
+            const auto written = end / shape.idx_block + 1;
+            if (written > keep && cudaMemset(pool + keep * stride, 0, (written - keep) * stride) != cudaSuccess)
+                return fail(error, "cannot clear private indexer rows");
+            continue;
+        }
+        // K/V page order is [page][head][cell][lane]. Clear only the
+        // uncommitted cells, including when a window straddles a page.
+        const auto head_stride = stride / geometry_.n_head_kv;
+        for (uint64_t pos = first; pos < end;) {
+            const auto page = pos / shape.page_size;
+            const auto cell = pos % shape.page_size;
+            const auto count = std::min(end - pos, uint64_t(shape.page_size) - cell);
+            for (int64_t head = 0; head < geometry_.n_head_kv; ++head) {
+                const auto offset = page * shape.page_size * stride + (head * shape.page_size + cell) * head_stride;
+                if (cudaMemset(pool + offset, 0, count * head_stride) != cudaSuccess)
+                    return fail(error, "cannot clear private K/V rows");
+            }
+            pos += count;
+        }
+    }
+    if (!sync(error) || !restore_running() || !sync(error)) return false;
+    for (const auto& binding : bindings_) {
+        const auto keep = binding->part == 4 ? first / shape.idx_block + 1 :
+            ((first + shape.page_size - 1) / shape.page_size) * shape.page_size;
+        if (!binding->memory.trim(keep * binding->per_cell)) return fail(error, "cannot release private window pages");
+    }
+    pending_ = 0;
+    state_ = State::ready;
+    return true;
+}
 BranchSessionImage BranchSession::freeze(std::string& error) {
     if (state_ != State::ready || ids_.empty() || !sync(error)) {
         fail(error, "only a consumed, synchronized frontier can be captured");

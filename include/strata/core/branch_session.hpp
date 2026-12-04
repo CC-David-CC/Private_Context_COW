@@ -2,6 +2,7 @@
 #include "strata/core/branch_pages.hpp"
 #include "strata/core/session.hpp"
 #include "strata/core/vision_layout.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,6 +69,9 @@ public:
                       int64_t vocab, std::string& error);
     // Call only after the real forward AND recurrent commit have succeeded.
     bool finish(const std::vector<int32_t>& tokens, const std::vector<float>& logits, std::string& error);
+    // Drop an unpublished FP16 text window. The compute owner restores its
+    // saved running state, including the indexer's spare row, before reuse.
+    bool discard_text_window(const std::function<bool()>& restore_running, std::string& error);
     BranchSessionImage freeze(std::string& error);
     bool restore(const BranchSessionImage& image, std::string& error);
     // Optional cold state uses the existing session file. That file excludes

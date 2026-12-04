@@ -1763,6 +1763,10 @@ int main(int argc, char** argv) {
     }
     if (argc > 1 && std::strcmp(argv[1], "--qwen4-logits") == 0)
         return strata::core::qwen4_logits_probe(argc, argv);
+    if (argc > 1 && std::strcmp(argv[1], "--qwen4-mtp-logits") == 0)
+        return strata::core::qwen4_logits_probe(argc, argv, true);
+    if (argc > 1 && std::strcmp(argv[1], "--qwen4-greedy-probe") == 0)
+        return strata::core::qwen4_greedy_probe(argc, argv);
     if (argc > 1 && std::strcmp(argv[1], "--qwen4-native") == 0)
         return strata::core::qwen4_branch(argc, argv);
 #endif

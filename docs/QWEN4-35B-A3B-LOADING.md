@@ -324,6 +324,61 @@ The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](ht
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
 The local shard checksum lists are retained with the run outputs.
 
+### Native MTP draft and greedy verification
+
+The opt-in `--mtp-device` model plan uploads the trained one-layer draft
+from the same official snapshot. The added source payload is approximately
+1.60 GiB for BF16 and 0.85 GiB for FP8 including scales. The draft uses the
+resident trunk embedding and language head, and owns its QSA projections,
+experts, residual projections, and output mixer. The ordinary plan keeps
+the draft tensors file-backed.
+
+The draft oracle used the independent Torch trunk residuals, official draft
+weights, shifted input tokens, and the shared language head. For each source
+precision, all 2,234,880 logits from nine frontiers agreed on argmax and all
+five top candidates in both the teacher-forced and four-step recurrent runs.
+The largest absolute error and RMS across both depth fixtures were 0.009511
+and 0.001131 for FP8, and 0.004949 and 0.000965 for BF16. These draft fixtures
+use short prefixes. The 2,055-token BF16 trunk gate retains its status above.
+
+The standalone greedy verifier compares a native draft window with the
+ordinary target. Only the verified prefix enters the consumed boundary. On
+rejection, it clears tentative K/V rows, restores the saved running state and
+indexer spare from GPU scratch, and recomputes the accepted part of that
+window. A CUDA test exercised rejection across a physical page boundary
+while a frozen source was live. Clearing all speculative head rows and
+releasing newly mapped pages preserved the source, history, and frontier.
+
+Each decode run below generated 192 tokens on the RTX PRO 6000 Blackwell.
+All depths matched the serial token IDs and all 248,320 final logits byte
+for byte. Times exclude model loading and prefill. The short fixture has a
+ten-token prompt and repeats a simple pattern, giving high draft acceptance.
+The coding fixture is a 74-token official chat prompt for a Python tool
+dispatcher and tests. Each number is from one measured run.
+
+| Source and fixture | Serial tok/s | Depth 1 | Depth 2 | Depth 3 | Depth 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP8 short | 100.80 | 107.05 | 109.27 | 110.16 | 110.49 |
+| BF16 short | 102.89 | 105.02 | 103.54 | 69.54 | 65.68 |
+| FP8 coding | 100.52 | 97.04 | 70.99 | 53.10 | 42.35 |
+| BF16 coding | 95.99 | 87.85 | 65.09 | 50.12 | 39.89 |
+
+At depth 4, FP8 accepted 38 of 40 offers at each depth on the short
+fixture. The coding prompt accepted 61, 40, 14, and 3 of 73 offers at
+depths 1 through 4. It rejected 70 windows and replayed 176 previously
+verified target cells inside those windows. This replay is counted as
+verification work. The prompt prefix stayed resident.
+
+A forced stop at the second generated token produced identical EOS behavior
+and logits at depths 0 and 4 for both checkpoints. One FP8 case started from
+2,047 prompt cells and crossed the sparse-attention boundary with 40 generated
+cells. The depth-4 run rolled back 13 windows and matched every generated ID
+and the full final logits from the freshly loaded serial worker.
+
+The greedy verifier remains a local probe. HTTP streaming, stochastic and
+grammar speculation, and strict checkpoint restore with active draft state
+remain to be qualified.
+
 ## Results
 
 One staged load per checkpoint with GPU readback enabled on an RTX PRO 6000
@@ -525,4 +580,17 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src:$BRANCHWRITE" \
   python3 tools/test_qwen4_branchwrite_image.py "$WORK/image-profile.json" \
   "$WORK/vision/encoder.json" "$WORK/image-test"
+```
+
+Build a separate plan to exercise draft weights and the verifier. The second
+command uses a four-step recurrent tail after six forced trunk inputs.
+
+```sh
+python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --model-plan "$WORK/qwen4-mtp.model" --mtp-device
+"$BUILD/strata-branch" --qwen4-mtp-logits "$CHECKPOINT" "$WORK/qwen4-mtp.model" "$WORK/draft.f32" \
+  --draft-tail 4 5 123 123 248044 88 248044 248044 88 1045 248319
+HF_HUB_OFFLINE=1 python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK/draft.f32" \
+  --draft-tail 4 5 123 123 248044 88 248044 248044 88 1045 248319
+python3 tools/test_qwen4_mtp_greedy.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
+  "$BUILD/strata-branch" "$WORK/mtp-benchmark"
 ```

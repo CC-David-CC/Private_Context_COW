@@ -58,6 +58,7 @@ private:
     friend class BranchSession;
     struct Write { BranchPages* pages; uint64_t offset, bytes; };
     static bool prepare_writes(const std::vector<Write>& writes, BranchDigestWorkspace& scratch);
+    bool trim(uint64_t mapped_bytes);
     bool valid_write(uint64_t offset, uint64_t bytes) const;
     bool prepare_verified_write(uint64_t offset, uint64_t bytes);
     bool private_table();

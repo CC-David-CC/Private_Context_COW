@@ -318,7 +318,7 @@ class Qwen4Checkpoint:
                     count += 1
         return count
 
-    def write_load_plan(self, out, ngram_placement=None):
+    def write_load_plan(self, out, ngram_placement=None, *, mtp_device=False):
         """Write native source ranges in deterministic file order for bounded GPU staging."""
         rows = []
         unique_scales = {}
@@ -334,7 +334,7 @@ class Qwen4Checkpoint:
                 weights = entry if isinstance(entry, tuple) else (entry,)
                 for i, weight in enumerate(weights):
                     key = f"{label}/{role}" + (f"/{i}" if isinstance(entry, tuple) else "")
-                    placement = "device" if label == "trunk" else "file"
+                    placement = "device" if label == "trunk" or (label == "mtp" and mtp_device) else "file"
                     if label == "ngram" and role == "per_layer_token_embd.weight":
                         placement = ngram_placement or ("device" if self.precision == "fp8" else "file")
                     scale = "-"
@@ -349,7 +349,7 @@ class Qwen4Checkpoint:
             out.write(row + "\n")
         return len(rows)
 
-    def write_model_plan(self, out, ngram_placement=None):
+    def write_model_plan(self, out, ngram_placement=None, *, mtp_device=False):
         """Bind the checked source ranges to the engine's trunk geometry."""
         g = self.geometry
         values = (g.hidden, g.trunk_layers, g.mtp_layers, g.qsa_interval,
@@ -359,7 +359,7 @@ class Qwen4Checkpoint:
                   g.ple_layer, g.vocab, g.context)
         out.write(f"strata-qwen4-model-v1 {self.precision}\n")
         out.write(" ".join(str(value) for value in values) + "\n")
-        return self.write_load_plan(out, ngram_placement)
+        return self.write_load_plan(out, ngram_placement, mtp_device=mtp_device)
 
 
 IDENTITY_FILES = (
@@ -377,10 +377,13 @@ def main():
     plan_options.add_argument("--model-plan", type=Path, help="write checked ranges and native model geometry")
     parser.add_argument("--ngram-placement", choices=("device", "file"),
                         help="override n-gram placement in a native model plan")
+    parser.add_argument("--mtp-device", action="store_true", help="stage the separate draft layer in device memory")
     parser.add_argument("--hash-sources", action="store_true", help="stream SHA-256 for all checkpoint shards")
     args = parser.parse_args()
     if args.ngram_placement and not args.model_plan:
         parser.error("--ngram-placement requires --model-plan")
+    if args.mtp_device and not args.model_plan:
+        parser.error("--mtp-device requires --model-plan")
     try:
         model = Qwen4Checkpoint(args.checkpoint)
         receipt = {
@@ -408,8 +411,9 @@ def main():
             receipt["load_plan_sha256"] = hashlib.sha256(args.load_plan.read_bytes()).hexdigest()
         if args.model_plan is not None:
             with args.model_plan.open("x", encoding="utf-8", newline="\n") as out:
-                receipt["mapped_ranges"] = model.write_model_plan(out, args.ngram_placement)
+                receipt["mapped_ranges"] = model.write_model_plan(out, args.ngram_placement, mtp_device=args.mtp_device)
             receipt["ngram_placement"] = args.ngram_placement or ("device" if model.precision == "fp8" else "file")
+            receipt["mtp_placement"] = "device" if args.mtp_device else "file"
             receipt["model_plan_sha256"] = hashlib.sha256(args.model_plan.read_bytes()).hexdigest()
     except (OSError, TypeError, KeyError, ValueError) as exc:
         parser.exit(1, f"Qwen4 checkpoint: {exc}\n")
