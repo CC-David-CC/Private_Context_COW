@@ -327,6 +327,14 @@ full final logits, and ran zero prefix forwards. Through the HTTP create
 path, all four 67- and 2,055-token rows matched independent Torch.
 [Resident text and recovery receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-resident-text-20261204.json)
 
+Both vLLM reference profiles also passed an authenticated constrained-text
+fork. BranchWrite saved the parser after two generated tokens. A fresh
+server matched the uninterrupted answer and its complete final logits with
+five new forwards and zero prefix replay. A missing numerical checkpoint
+required explicit reconstruction, which reproduced its entire payload in
+30 forwards on each profile.
+[Grammar and reconstruction receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-grammar-text-20261204.json)
+
 ### BranchWrite still-image workflow
 
 Both official source checkpoints produced the same 333 vision tensors. The

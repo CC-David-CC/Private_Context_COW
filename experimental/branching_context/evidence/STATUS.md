@@ -1,3 +1,9 @@
+Both Qwen4 vLLM reference profiles resumed a partial BranchWrite grammar
+in a new server with five new forwards, zero prefix replay and an exact
+match on all 248,320 final logits. An explicit rebuild without a numerical
+checkpoint reproduced the original payload in 30 forwards on each profile.
+[GPU and CPU receipt](runs/qwen4-vllm-grammar-text-20261204.json)
+
 The December 4 Qwen4 vLLM reference run passed authenticated greedy text on
 both official checkpoints. Each warm eight-token fork exported only its final
 row. A fresh server exported the restored and final rows, reproduced the
