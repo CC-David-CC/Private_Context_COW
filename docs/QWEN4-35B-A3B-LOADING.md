@@ -71,6 +71,12 @@ produced byte-identical logits in either placement. Placement is chosen when
 creating the model plan. Buffered row reads can use the operating system's
 file cache in host RAM.
 
+On the optimized CUDA build, five matched 512-token decode trials per arm
+measured 106.88 tok/s with GPU n-grams and 97.18 tok/s with file-backed
+n-grams. The generation IDs and the 248,320 forced frontier logits matched
+exactly. This raw native measurement used ordinary greedy decoding with FP16
+attention K/V and an F32 indexer. Each worker warmed up before timing.
+
 ### Short token-frontier probe
 
 The direct session path runs the PLE, QSA, GDN, resident routed experts,
@@ -781,7 +787,9 @@ released all branch pages. The authenticated HTTP soak above used a
 
 The combined CUDA build passed six QSA, branch-page, session and snapshot
 tests. Its live Flash Q4 regression reproduced the baseline 248,320 logits
-byte for byte.
+byte for byte. The optimized CUDA build reopened the near-limit checkpoint
+and reproduced all four forks, their physical page counts, and the exact
+frontiers in both branch orders.
 
 ### Request cancellation and bounded admission
 
@@ -854,6 +862,31 @@ The tensor-core prompt path still uses the twelve-head specialization. The
 eight-head group can use the existing batched FP32 path for prompt attention.
 This is an operator check with synthetic weights and caches.
 
+## Verified profiles
+
+| Operation | BF16 source | FP8 source |
+| --- | --- | --- |
+| Load and short native text | Source readback checks and independent short text check passed | Source readback checks and independent short text check passed |
+| Independent 2,055-token text check with FP16 KV | Frozen bounds exceeded | Frozen bounds met with either F32 or FP8 indexer |
+| COW text forks and durable recovery | Hot sharing, strict restart and explicit reconstruction tested | Hot sharing, strict restart and explicit reconstruction tested |
+| BranchWrite | Text and still-image flows tested | Text and still-image flows tested |
+| Native video | Unqualified | Two-frame MP4 over the PCC HTTP route |
+| Native MTP | Greedy depths 1–4 checked against serial | Greedy depths 1–4 checked against serial |
+| NVFP4 attention KV | Experimental. Frozen medium bounds exceeded | Experimental. Frozen medium bounds exceeded |
+| Million-token context and shared agents | Unqualified | Exact native limit and near-limit forks. Four HTTP clients with a 16,384-token root |
+| Native LoRA and optimizer recovery | Frozen trunk, rank-8 output-head adapter | Unqualified |
+
+The cumulative gate runner passed all 58 G0 tests. Of its 27 G1 tests,
+23 passed on the initial serial FP8 profile with the FP8 indexer and
+file-backed n-grams. A corrected test fixture reached the intended 1,024
+input positions and passed its three exact continuation checks. Two
+direct controller cases passed with a 16 GiB checkpoint cache after the
+initial 1 GiB cache evicted their unpersisted source images. The remaining
+direct stream case clears its sole materialization and expects a subsequent
+logit read to reconstruct it implicitly. The strict read refused it.
+The cumulative runner stopped at G1. The HTTP checkpoint and explicit
+reconstruction results above cover a separate bounded workflow.
+
 ## Reproduce
 
 Set `CHECKPOINT` to either official local snapshot, `WORK` to an empty scratch
@@ -897,6 +930,14 @@ HF_HUB_OFFLINE=1 python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK
 
 To exercise file-backed FP8 rows, add `--ngram-placement file` when generating
 the load plan and use fresh paths for the plan and readback directory.
+
+```sh
+python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --model-plan "$WORK/qwen4-file.model" --ngram-placement file
+STRATA_QWEN4_FP8_NATIVE=1 python3 tools/test_qwen4_decode.py \
+  "$CHECKPOINT" "$WORK/qwen4-file.model" "$BUILD/strata-branch" "$WORK/decode-file"
+STRATA_QWEN4_FP8_NATIVE=1 python3 tools/test_qwen4_decode.py \
+  "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" "$WORK/decode-gpu"
+```
 
 The profile builder hashes the model shards, native worker, selected Python
 runtime sources, and execution plan. The plan is part of the execution

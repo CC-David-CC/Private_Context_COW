@@ -98,8 +98,45 @@
     "rebuild_forwards": 16464,
     "rebuilt_frontier_exact": true
   },
+  "cumulative_gate_attempt": {
+    "g0_passed": 58,
+    "g1_initial_passed": 23,
+    "g1_initial_executed": 27,
+    "g1_fresh_oracle_requests": 116,
+    "g1_log_sha256": "5bc2047e8486a0c0ac3387964cd9f78619ebf582943ba7953c334bf7dd3a98b3",
+    "g1_absolute_position_retest_passed": true,
+    "g1_absolute_position_retest_log_sha256": "c88d97b37752901aa7ca5362b1a5c43531f1d6571ab48a572df6f38e29e8737a",
+    "g1_controller_retests_passed": 2,
+    "g1_controller_retest_checkpoint_cache_bytes": 17179869184,
+    "g1_controller_retest_log_sha256": "6ff35c313b7b3b03eddffb22a34d212191f44fcc050022036eaa610dc89ffc5c",
+    "g1_stream_publication_boundary": "strict read refused missing materialization",
+    "g1_cumulative_status": "fail",
+    "g2_through_g5_cumulative_status": "not run"
+  },
+  "fp8_ngram_placement_decode": {
+    "trials_per_arm": 5,
+    "output_tokens_per_trial": 512,
+    "output_ids_exact_across_arms": true,
+    "forced_frontier_sha256": "92760b6020b324f3c9280ca0705e35377286a090a8a0a4da5d36265af6892180",
+    "raw_summary_sha256": "5e1ef656afc694fc641552a6e7b6dfbcda02051d5889d8110a13cdbfa464a72c",
+    "file_backed": {
+      "gpu_arena_gib": 35.27,
+      "median_decode_tokens_per_second": 97.1763,
+      "decode_range": [96.9872, 97.5842],
+      "median_ttft_ms": 137.3959
+    },
+    "gpu": {
+      "gpu_arena_gib": 54.35,
+      "median_decode_tokens_per_second": 106.8849,
+      "decode_range": [106.7914, 106.956],
+      "median_ttft_ms": 122.2387
+    }
+  },
   "regressions": {
     "combined_cuda_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
+    "optimized_cuda_source_revision": "1f62ff7f4bbfbab72ffa931de230009d1befb8d4",
+    "optimized_cuda_binary_sha256": "72fea25ab35c20465204e56d2437372fd3228ace06630cba7d3b64aca8fdc0e0",
+    "optimized_cuda_near_limit_fork_receipts_exact": true,
     "cuda_ctest_passed": 6,
     "g0_tests_passed": 58,
     "focused_http_and_native_tests_passed": 160,
