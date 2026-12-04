@@ -32,7 +32,10 @@ def exercise(command, output, prefix, suffix):
 
     ids = output / 'root.ids'
     ids.write_text(' '.join(map(str, prefix)) + '\n')
-    for name in ('hot', 'cold', 'ordinary'):
+    incompatible = {'ordinary': command}
+    if '--nvfp4-kv' in command:
+        incompatible['fp16'] = [item for item in command if item != '--nvfp4-kv'] + ['--mtp-state']
+    for name in ('hot', 'cold', *incompatible):
         (output / name).mkdir()
 
     with worker(command + ['--mtp-state'], output / 'hot') as request:
@@ -62,10 +65,11 @@ def exercise(command, output, prefix, suffix):
         assert work(request) == (len(suffix), len(suffix))
         verify_same(expected, checkpoint(request, 'cold-suffix'))
 
-    with worker(command, output / 'ordinary') as request:
-        request('load ' + paths(root[0], ids, root[1]), 'error')
-        stats = request('stats')
-        assert stats['consumed'] == stats['forward_tokens'] == stats['loaded_file_bytes'] == 0
+    for name, other in incompatible.items():
+        with worker(other, output / name) as request:
+            request('load ' + paths(root[0], ids, root[1]), 'error')
+            stats = request('stats')
+            assert stats['consumed'] == stats['forward_tokens'] == stats['loaded_file_bytes'] == 0
 
     return dict(prefix=len(prefix), suffix=len(suffix), native_bytes=root[0].stat().st_size,
                 exact_checkpoint_bytes=True, exact_final_logits=True, hot_prefix_forwards=0, cold_prefix_forwards=0,
@@ -146,6 +150,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('checkpoint', 'mtp_plan', 'binary', 'output'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--nvfp4-kv', action='store_true')
     parser.add_argument('--prefix', type=int, default=2051)
     parser.add_argument('--speculation-depth', type=int, choices=range(1, 5))
     args = parser.parse_args()
@@ -157,6 +162,8 @@ def main():
     prefix = (pattern * ((args.prefix + len(pattern) - 1) // len(pattern)))[:args.prefix]
     command = [args.binary.resolve(strict=True), '--qwen4-native', args.checkpoint.resolve(strict=True),
                args.mtp_plan.resolve(strict=True), '4096', '--prefill-chunk', '32']
+    if args.nvfp4_kv:
+        command.append('--nvfp4-kv')
     if args.speculation_depth:
         report = exercise_speculation(command, args.output.resolve(), prefix, args.speculation_depth)
     else:

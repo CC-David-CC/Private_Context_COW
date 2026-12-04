@@ -92,9 +92,14 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     std::cout << "{\"status\":\"ready\",\"vocab\":" << vocabulary
               << ",\"capacity\":" << state.max_cells
               << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
-    if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
-                            "\"state_format\":\"" << (qwen4_draft ? "qwen4-gdn-qsa-ple-mtp-v1" :
-                                strata::kernels::mrope_table() ? "qwen4-gdn-qsa-ple-mrope-v1" : "qwen4-gdn-qsa-ple-v1") << '"';
+    if (direct) {
+        const bool nvfp4 = state.qsa_states[state.qsa_ord0].kv_nvfp4;
+        std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
+                     "\"state_format\":\"qwen4-gdn-qsa-ple"
+                  << (qwen4_draft ? "-mtp" : strata::kernels::mrope_table() ? "-mrope" : "")
+                  << (nvfp4 ? "-nvfp4" : "") << "-v1\"";
+        if (nvfp4) std::cout << ",\"kv_dtype\":\"nvfp4\"";
+    }
     if (greedy_window) std::cout << ",\"speculative_operator\":\"mtp-verified-decode\",\"speculative_depth\":"
                                  << speculative_depth;
     std::cout << '}' << std::endl;

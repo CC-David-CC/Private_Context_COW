@@ -30,6 +30,8 @@ struct QsaAttnPools {
     const uint8_t* k_q4 = nullptr;      ///< q4_0 block_q4_0 [page][kv_head][page_size][head_dim / 32 * 18]
     const uint8_t* v_q4 = nullptr;
     const int32_t* page_table = nullptr;
+    const uint8_t* k_nvfp4 = nullptr;  ///< packed E2M1 and E4M3 scale bytes per head row
+    const uint8_t* v_nvfp4 = nullptr;
 };
 
 /// Scratch floats for `cap` selected cells: partial accumulators, maxima and sums.

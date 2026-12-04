@@ -52,6 +52,7 @@ void* pool_pointer(const QsaState& q, size_t part) {
     if (part == 4) return q.idx_pooled;
     if (part == 2) return q.k_scale;
     if (part == 3) return q.v_scale;
+    if (q.kv_nvfp4) return part == 0 ? q.k_nvfp4 : q.v_nvfp4;
     if (q.kv_hybrid) return part == 0 ? (void*)q.k_q : q.v_q4;
     if (q.kv_q4) return part == 0 ? q.k_q4 : q.v_q4;
     if (q.kv_int8) return part == 0 ? q.k_q : q.v_q;
@@ -61,6 +62,7 @@ void set_pointer(QsaState& q, size_t part, void* p) {
     if (part == 4) q.idx_pooled = (float*)p;
     else if (part == 2) q.k_scale = (uint16_t*)p;
     else if (part == 3) q.v_scale = (uint16_t*)p;
+    else if (q.kv_nvfp4) { if (part == 0) q.k_nvfp4 = (uint8_t*)p; else q.v_nvfp4 = (uint8_t*)p; }
     else if (q.kv_hybrid) { if (part == 0) q.k_q = (int8_t*)p; else q.v_q4 = (uint8_t*)p; }
     else if (q.kv_q4) { if (part == 0) q.k_q4 = (uint8_t*)p; else q.v_q4 = (uint8_t*)p; }
     else if (q.kv_int8) { if (part == 0) q.k_q = (int8_t*)p; else q.v_q = (int8_t*)p; }
@@ -158,6 +160,7 @@ bool BranchSession::bind(std::string& error) {
             parts[4] = (uint64_t)q.idx_pooled_rows * g.idx_key_dim * sizeof(float);
             layout_.insert(layout_.end(), {q.kv_int8, q.kv_q4, q.kv_hybrid, q.kv_rot,
                 q.max_cells, q.n_pages, q.n_slots, q.idx_pooled_rows});
+            if (q.kv_nvfp4) layout_.insert(layout_.end(), {-2, static_cast<int64_t>(parts[0])});
             const uint64_t cells = (uint64_t)q.n_pages * strata::kernels::qsa_real_shapes().page_size;
             for (size_t p = 0; p < parts.size(); ++p) {
                 if (!parts[p]) continue;
@@ -340,7 +343,7 @@ bool BranchSession::restrict_text_window(size_t kept, const std::function<bool()
         kept >= static_cast<uint64_t>(pending_) || !restore_running ||
         std::any_of(bindings_.begin(), bindings_.end(), [](const auto& b) {
             return b->state->kv_int8 || b->state->kv_q4 || b->state->kv_hybrid;
-        })) return fail(error, "discard requires a private FP16 text window");
+        })) return fail(error, "discard requires a private FP16 or NVFP4 text window");
     state_ = State::failed;
     if (!sync(error)) return false;
     const auto shape = strata::kernels::qsa_real_shapes();

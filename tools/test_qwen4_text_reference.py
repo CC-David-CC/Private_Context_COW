@@ -13,11 +13,26 @@ from transformers.models.qwen4_exp.modeling_qwen4_exp import (
     Qwen4ExpTextDecoderLayer, Qwen4ExpTextGatedResidual, Qwen4ExpTextRotaryEmbedding,
 )
 
+def nvfp4_kv(values):
+    """Independent Qwen4 NVFP4 quantization, returned as exact dequantized F32."""
+    blocks = values.reshape(*values.shape[:-1], -1, 16)
+    magnitudes = blocks.abs()
+    scales = (magnitudes.amax(dim=-1, keepdim=True) * (1 / 6)).clamp(2**-9, 448)
+    scales = scales.to(torch.float8_e4m3fn).float()
+    levels = values.new_tensor((0, 0.5, 1, 1.5, 2, 3, 4, 6))
+    nearest = torch.zeros_like(blocks, dtype=torch.long)
+    for index, midpoint in enumerate((0.25, 0.75, 1.25, 1.75, 2.5, 3.5, 5)):
+        boundary = scales * midpoint
+        nearest += (magnitudes >= boundary if index % 2 else magnitudes > boundary)
+    return (levels[nearest] * scales).copysign(blocks).reshape_as(values)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("native_logits", type=Path)
     parser.add_argument("tokens", type=int, nargs="+")
+    parser.add_argument("--nvfp4-kv", action="store_true", help="use Qwen4 E2M1 cache with E4M3 group scales")
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
     parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
     parser.add_argument("--draft-tail", type=int, help="compare MTP with this many final recurrent draft steps")
@@ -40,10 +55,12 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = False
     eager = reference.eager_attention_forward
 
-    def with_f16_kv(attention, query, key, value, mask, **kwargs):
-        return eager(attention, query, key.half().float(), value.half().float(), mask, **kwargs)
+    cached = nvfp4_kv if args.nvfp4_kv else lambda rows: rows.half().float()
 
-    reference.eager_attention_forward = with_f16_kv
+    def with_cache_precision(attention, query, key, value, mask, **kwargs):
+        return eager(attention, query, cached(key), cached(value), mask, **kwargs)
+
+    reference.eager_attention_forward = with_cache_precision
     config._experts_implementation = "eager"
 
     with ExitStack() as stack, torch.inference_mode():

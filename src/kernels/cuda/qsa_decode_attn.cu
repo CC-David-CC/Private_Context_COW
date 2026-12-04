@@ -2,6 +2,8 @@
 #include "strata/kernels/qsa_decode_attn.hpp"
 #include "strata/kernels/kv_q8.hpp"
 #include "strata/kernels/kv_q4.hpp"
+#include "strata/kernels/kv_nvfp4.hpp"
+#include "strata/kernels/fp8_bits.hpp"
 #if defined(STRATA_HIP_GFX906)
 #include "strata/kernels/gfx_arch.hpp"
 #endif
@@ -13,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 
 namespace strata::kernels {
 namespace {
@@ -77,6 +80,15 @@ template <int KV_MODE>
 __device__ __forceinline__ void load8(const QsaAttnPools& p, bool value, long long row, int d0, float* out) {
     if constexpr (KV_MODE == 0) load8_f16(p, value, row, d0, out);
     else if constexpr (KV_MODE == 1) load8_q8(p, value, row, d0, out);
+    else if constexpr (KV_MODE == 4) {
+        constexpr auto bytes_per_head = kv_nvfp4_row_bytes(HD);
+        const auto* source = (value ? p.v_nvfp4 : p.k_nvfp4) + row * bytes_per_head;
+        const auto raw = *reinterpret_cast<const uint32_t*>(source + d0 / 2);
+        const auto scale = f32_from_e4m3fn(source[HD / 2 + d0 / nvfp4_scale_group]);
+        #pragma unroll
+        for (int i = 0; i < 8; ++i)
+            out[i] = nvfp4_decode_e2m1(static_cast<uint8_t>(raw >> (4 * i))) * scale;
+    }
     else if constexpr (KV_MODE == 3) {
         // hybrid K8V4: both sides are defined - K unrotated INT8, V rotated Q4_0 - so a value=true call
         // reads the Q4_0 pool instead of dereferencing the null v_q (no call site does today; PR review)
@@ -263,6 +275,11 @@ __global__ void __launch_bounds__(THREADS) attn_chunk_kernel(const float* __rest
         } else if constexpr (KV_MODE == 1) {
             const float sc = __half2float(__ushort_as_half(p.v_scale[srow[c] * (HD / KV_Q8_GROUP) + t / KV_Q8_GROUP]));
             v = (float) p.v_q[srow[c] * HD + t] * sc;
+        } else if constexpr (KV_MODE == 4) {
+            constexpr auto bytes_per_head = kv_nvfp4_row_bytes(HD);
+            const auto* row = p.v_nvfp4 + srow[c] * bytes_per_head;
+            const auto code = row[t / 2] >> (4 * (t % 2));
+            v = nvfp4_decode_e2m1(code) * f32_from_e4m3fn(row[HD / 2 + t / nvfp4_scale_group]);
         } else {   // modes 2 and 3: V is rotated Q4_0 (kv_q4.hpp); the caller rotates the output back
             constexpr int bytes_per_head = (HD / QK4_0) * sizeof(block_q4_0);
             const int b = t / QK4_0;
@@ -626,7 +643,10 @@ void launch_smaller_group(int kv_mode, dim3 grid, cudaStream_t stream, const flo
                           float* acc, float* maxima, float* sums, int chunks, int cap, long long stride, float* attn) {
     const int kv_heads = static_cast<int>(shapes.n_head_kv);
     const int page_size = static_cast<int>(shapes.page_size);
-    if (kv_mode == 3)
+    if (kv_mode == 4)
+        attn_chunk_kernel<4, false, false, false, G_SMALL><<<grid, THREADS, 0, stream>>>(
+            q, pools, ids, steps, kv_heads, page_size, scale, acc, maxima, sums, chunks, cap, stride);
+    else if (kv_mode == 3)
         attn_chunk_kernel<3, false, false, false, G_SMALL><<<grid, THREADS, 0, stream>>>(
             q, pools, ids, steps, kv_heads, page_size, scale, acc, maxima, sums, chunks, cap, stride);
     else if (kv_mode == 2)
@@ -652,7 +672,10 @@ void qsa_decode_attn_batch(const float* q, const QsaAttnPools& pools, const int3
         std::fprintf(stderr, "qsa_decode_attn_batch: unsupported geometry or missing buffers\n");
         std::exit(1);
     }
-    const int kv_mode = pools.k_q4 != nullptr ? 2 : (pools.k_q != nullptr && pools.v_q4 != nullptr ? 3
+    const bool nvfp4 = pools.k_nvfp4 || pools.v_nvfp4;
+    if (nvfp4 && (!pools.k_nvfp4 || !pools.v_nvfp4 || s.n_head != G_SMALL * s.n_head_kv))
+        throw std::invalid_argument("NVFP4 attention requires both pools and eight query heads per key head");
+    const int kv_mode = nvfp4 ? 4 : pools.k_q4 != nullptr ? 2 : (pools.k_q != nullptr && pools.v_q4 != nullptr ? 3
                         : (pools.k_q != nullptr ? 1 : 0));
     const int n_chunks = (int) ((cap + CHUNK - 1) / CHUNK);
     // per query: [acc: n_chunks*n_head*HD][m: n_chunks*n_head][l: n_chunks*n_head], all offsets from one stride
@@ -753,11 +776,14 @@ void qsa_decode_attn_step(const float* q, const QsaAttnPools& pools, const int32
         std::fprintf(stderr, "qsa_decode_attn: unsupported geometry or missing buffers\n");
         std::exit(1);
     }
-    const int kv_mode = pools.k_q4 != nullptr ? 2 : (pools.k_q != nullptr && pools.v_q4 != nullptr ? 3
+    const bool nvfp4 = pools.k_nvfp4 || pools.v_nvfp4;
+    if (nvfp4 && (!pools.k_nvfp4 || !pools.v_nvfp4 || s.n_head != G_SMALL * s.n_head_kv))
+        throw std::invalid_argument("NVFP4 attention requires both pools and eight query heads per key head");
+    const int kv_mode = nvfp4 ? 4 : pools.k_q4 != nullptr ? 2 : (pools.k_q != nullptr && pools.v_q4 != nullptr ? 3
                         : (pools.k_q != nullptr ? 1 : 0));
-    if (kv_mode == 3 ? (!pools.k_scale || !pools.v_q4)
+    if (!nvfp4 && (kv_mode == 3 ? (!pools.k_scale || !pools.v_q4)
                      : (kv_mode == 2 ? (!pools.v_q4) : (kv_mode == 1 ? (!pools.v_q || !pools.k_scale || !pools.v_scale)
-                                                                     : (!pools.k_pool || !pools.v_pool)))) {
+                                                                     : (!pools.k_pool || !pools.v_pool))))) {
         std::fprintf(stderr, "qsa_decode_attn: incomplete KV pools\n");
         std::exit(1);
     }

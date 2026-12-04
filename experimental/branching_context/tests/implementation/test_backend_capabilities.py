@@ -69,5 +69,19 @@ class BackendCapabilityTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             describe_strata(value, dict(ready, state_format='qwen4exp-gdn-qsa-ple-v1'))
 
+    def test_qwen4_nvfp4_requires_matching_format_and_distinct_codec(self):
+        value = profile('strata')
+        value['execution'].update(resume_contract='identical-direct-operators-v1',
+            prefill_operator='layer-prefill', generated_operator='direct-decode',
+            state_format='qwen4-gdn-qsa-ple-nvfp4-v1', kv_dtype='nvfp4')
+        ready = {key: value['execution'][key] for key in ('prefill_operator', 'generated_operator',
+            'selected_token_protocol', 'sampling_protocol', 'state_format', 'kv_dtype')}
+        self.assertEqual(describe_strata(value, ready).state_format, ready['state_format'])
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, kv_dtype='fp16'))
+        value['execution']['state_format'] = 'qwen4-gdn-qsa-ple-v1'
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, state_format='qwen4-gdn-qsa-ple-v1'))
+
 
 if __name__ == '__main__': unittest.main()

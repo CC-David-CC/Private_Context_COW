@@ -517,6 +517,69 @@ retained tokens and logits and reopened with zero prefix forwards.
 The 192-token comparison measures the effect of the conversion on PCC.
 The matched 512-token single- and four-client comparison with vLLM is pending.
 
+### NVFP4 attention KV on Blackwell
+
+The optional `--nvfp4-kv` text profile stores post-rotary K and V as E2M1
+codes, with one E4M3 scale per 16 values and a tensor scale of one. The
+page stores each head row as 128 code bytes followed by 16 scale bytes.
+That uses 144 bytes per row per K or V, down from 512 in FP16. Split-K
+attention reads codes and scales directly from the branch pages. This
+profile retains PCC's F32 indexer. It uses distinct checkpoint identity
+and rejects an NVFP4 image opened under the FP16 execution profile.
+
+On Blackwell, 18,432 packed bytes from a standalone 128-row probe matched
+vLLM's Qwen4 Triton packer exactly. The probe included signed zero,
+rounding ties, a broad finite range and nonfinite inputs. Finite expanded
+values also matched byte for byte. Single and batched split-K attention
+at 1,500 and 4,096 cells matched the exact FP16 expansion of the same rows
+byte for byte, including a shuffled page table and a masked page.
+
+The independent Torch reference applied the same E2M1/E4M3 rounding to the
+model's K and V. Both variants kept the next-token argmax on every compared
+frontier. The 2,055-token gate keeps 0.05 maximum absolute error and 0.005
+RMS limits. Both NVFP4 profiles are experimental.
+
+| NVFP4 Torch comparison | FP8 weights | BF16 weights |
+| --- | ---: | ---: |
+| Short, maximum error over 2,483,200 logits | 0.00003624 | 3.000417 |
+| Short, largest frontier RMS | 0.00000677 | 0.288013 |
+| Short, exact top-five sets | 10 / 10 | 9 / 10 |
+| 2,055 tokens, maximum error over 248,320 logits | 1.590214 | 2.171093 |
+| 2,055 tokens, RMS error | 0.315682 | 0.359474 |
+| 2,055 tokens, exact top-five set | Pass | Pass |
+| 2,055 tokens, frozen numerical gate | Fail | Fail |
+
+The BF16 trace located the first short-fixture discrepancy at layer 7,
+position 9. A key differed by less than `3.22e-6` before rounding. One
+coordinate landed in adjacent NVFP4 codes and differed by `0.40625`
+after expansion. The first expert-set change followed at layer 38, where
+the reference's eighth and ninth scores differed by `2.86e-5`.
+
+With FP8 weights, the NVFP4 MTP checkpoint at 2,051 tokens was 82,114,216
+bytes versus 115,340,200 with FP16 K/V. Restores in the original worker and
+a new process did zero target or draft prefix forwards. Their compatible
+continuations produced identical checkpoint bytes and full logits. The
+FP16 worker rejected the NVFP4 file before consuming tokens. At a
+2,047-token prefix, five cancellation boundaries retained the same tokens
+and full logits as ordinary native decoding. The verifier discarded 38
+actual target forwards across the fixture. A BF16 run at 31 tokens also
+restored and continued byte for byte with zero prefix forwards.
+
+The FP8 hot-fork check used an 8,197-token root with fifty physical
+2 MiB pages. Each branch retained twenty immutable pages in common and
+copied thirty pages on its first append. Six full frontiers matched fresh
+oracle processes byte for byte. Restores did zero prefix forwards, the
+root stayed byte-identical, and all pages were released after the test.
+
+An authenticated BranchWrite run against the FP8 NVFP4 MTP profile
+produced 24 greedy tokens across eight windows and a grammar-checked
+sibling result. The restarted service restored the retained branch.
+After deliberately evicting its numerical checkpoint, explicit recovery
+replayed 80 trunk tokens and reproduced the previous logits, history and
+controller. Six capability tests, the 58-case G0 suite, and the three
+CUDA branch-page, branch-session and conversation-snapshot tests passed.
+The Flash Q4 live regression reproduced all 248,320 baseline logits.
+
 ### QSA head grouping
 
 The eight-head group shares the existing split-K attention arithmetic and uses
@@ -676,4 +739,22 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" "$BUILD/str
   --prefill-chunk 32 --mtp-depth 4
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src:$BRANCHWRITE" \
   python3 tools/test_qwen4_branchwrite_mtp.py "$WORK/mtp-profile.json" "$WORK/mtp-http"
+```
+
+For the Blackwell cache experiment, use an FP8 source plan with GPU n-grams
+and the separate `--mtp-device` plan for the draft tests. The profile stores
+the selected `STRATA_` settings in its execution identity.
+
+```sh
+export STRATA_QWEN4_FP8_NATIVE=1
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" "$BUILD/strata-branch" \
+  "$WORK/nvfp4-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --mtp-depth 4 --nvfp4-kv
+"$BUILD/qsa_prompt_attn_parity" 4096 8 1 8
+python3 tools/test_qwen4_mtp_checkpoint.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
+  "$BUILD/strata-branch" "$WORK/nvfp4-checkpoint" --nvfp4-kv
+python3 tools/test_qwen4_mtp_checkpoint.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
+  "$BUILD/strata-branch" "$WORK/nvfp4-cancel" --nvfp4-kv --prefix 2047 --speculation-depth 4
+python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/nvfp4-cow" --nvfp4-kv
 ```

@@ -100,6 +100,13 @@ def describe_strata(profile, ready):
         raise CapabilityError('Native MTP capability differs from the pinned profile')
     qwen4_state = ('qwen4-gdn-qsa-ple-mtp-v1' if depth else
                    'qwen4-gdn-qsa-ple-mrope-v1' if mixed else 'qwen4-gdn-qsa-ple-v1')
+    if direct and isinstance(state_format, str) and state_format.startswith('qwen4-'):
+        kv_dtype = e.get('kv_dtype', 'fp16')
+        if (kv_dtype not in ('fp16', 'nvfp4') or (kv_dtype == 'nvfp4' and mixed)
+                or ready.get('kv_dtype', 'fp16') != kv_dtype):
+            raise CapabilityError('Native attention K/V differs from the pinned profile')
+        if kv_dtype == 'nvfp4':
+            qwen4_state = qwen4_state.removesuffix('-v1') + '-nvfp4-v1'
     if direct and (mixed or state_format != 'execution-profile-bound') and (
             state_format != qwen4_state or ready.get('state_format') != state_format):
         raise CapabilityError('Native checkpoint codec differs from the pinned profile')

@@ -1,5 +1,6 @@
 #include "strata/core/conversation_snapshot.hpp"
 #include "strata/kernels/kv_q4.hpp"
+#include "strata/kernels/kv_nvfp4.hpp"
 #include "conversation_checked.hpp"
 #include "conversation_copy.hpp"
 #include <cuda_runtime.h>
@@ -11,6 +12,8 @@
 
 namespace strata::core {
 namespace {
+constexpr int kSnapshotKvNvFp4 = 4;
+
 struct Layout {
     int format;
     int64_t cells, pooled_rows, page_size;
@@ -40,8 +43,14 @@ bool layout(const QsaState& st, const ModelGeometry& g, int64_t upto, bool index
         return false;
     }
     const int64_t cells = ((upto + s.page_size - 1) / s.page_size) * s.page_size;
-    const size_t per = st.kv_q4 ? (size_t) strata::kernels::kv_q4_bytes_per_head((int) g.head_dim)
-                              : (size_t) g.head_dim * (int8_keys ? 1 : 2);
+    if (st.kv_nvfp4 && (st.kv_mode != 0 || st.kv_elastic >= 0 || st.kv_q4 || int8_keys || st.kv_rot ||
+                         g.head_dim % strata::kernels::nvfp4_scale_group)) {
+        error = "conversation snapshot: invalid NVFP4 K/V layout";
+        return false;
+    }
+    size_t per = (size_t) g.head_dim * (int8_keys ? 1 : 2);
+    if (st.kv_q4) per = strata::kernels::kv_q4_bytes_per_head((int) g.head_dim);
+    if (st.kv_nvfp4) per = strata::kernels::kv_nvfp4_row_bytes((int) g.head_dim);
     // Include the moving spare row, not only completed blocks. The checkpoint
     // restore reconstructs that row when rewinding to an earlier prefix.
     const int64_t pooled = index && upto > 0 ? upto / s.idx_block + 1 : 0;
@@ -50,7 +59,8 @@ bool layout(const QsaState& st, const ModelGeometry& g, int64_t upto, bool index
     // snapshot or prompt checkpoint taken with the rotation never restores into one without it, nor the reverse.
     // (Q4_0 is always rotated: nothing to tell apart; without the rotation the format is the one it always was.)
     const int rotated = st.kv_rot && !st.kv_q4 && !st.kv_hybrid ? 16 : 0;
-    l = {(st.kv_hybrid ? 3 : qsa_kv_format(st)) + rotated, cells, pooled, s.page_size, 0, 0, 0, 0, 0};
+    const int format = st.kv_nvfp4 ? kSnapshotKvNvFp4 : qsa_kv_format(st) + rotated;
+    l = {format, cells, pooled, s.page_size, 0, 0, 0, 0, 0};
     using conversation_detail::product;
     if (!product(l.data, {(uint64_t) cells, (uint64_t) g.n_head_kv, per}) ||
         !product(l.scales, {(uint64_t) cells, (uint64_t) g.n_head_kv,
@@ -74,6 +84,7 @@ bool layout(const QsaState& st, const ModelGeometry& g, int64_t upto, bool index
 
 std::array<void*, 5> pools(const QsaState& st, bool resident = false) {
     const bool host = st.kv_mode != 0 && !resident;
+    if (st.kv_nvfp4) return {st.k_nvfp4, st.v_nvfp4, nullptr, nullptr, st.idx_pooled};
     if (st.kv_hybrid)
         return {host ? st.host.k_q : st.k_q, host ? st.host.v_q4 : st.v_q4, host ? st.host.k_scale : st.k_scale,
                 nullptr, st.idx_pooled};

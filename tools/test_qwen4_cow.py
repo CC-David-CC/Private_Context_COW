@@ -14,13 +14,15 @@ def file_digest(path):
         return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def fresh_frontiers(binary, checkpoint, plan, directory, prefix, suffixes, gpu):
+def fresh_frontiers(binary, checkpoint, plan, directory, prefix, suffixes, gpu, nvfp4=False):
     frontiers = {}
     for name,suffix in suffixes.items():
         path = directory/(name+'.oracle.f32')
         ids = prefix+suffix
-        result = subprocess.run([binary,'--qwen4-logits',checkpoint,plan,str(path),
-                                 '--last','--gpu',str(gpu),*map(str,ids)],
+        command = [binary, '--qwen4-logits', checkpoint, plan, str(path), '--last', '--gpu', str(gpu)]
+        if nvfp4:
+            command.append('--nvfp4-kv')
+        result = subprocess.run([*command, *map(str, ids)],
                                 check=True,stdout=subprocess.PIPE,text=True)
         work = json.loads(result.stdout)
         assert work == dict(forward_tokens=len(ids), consumed=len(ids),
@@ -126,17 +128,24 @@ def main():
     for name in ('checkpoint','model_plan','strata_branch','results'):
         parser.add_argument(name,type=Path)
     parser.add_argument('--gpu',type=int,default=0)
+    parser.add_argument('--prefix',type=int)
+    parser.add_argument('--nvfp4-kv',action='store_true')
     args = parser.parse_args()
     checkpoint, plan, binary = map(str,(args.checkpoint.resolve(),args.model_plan.resolve(),args.strata_branch.resolve()))
     directory = args.results.resolve()
     directory.mkdir()
-    count = 2051
+    count = args.prefix if args.prefix is not None else (8197 if args.nvfp4_kv else 2051)
+    if count < 1:
+        parser.error('The fixture needs a nonempty prefix')
     pattern = [5,123,123,248044,88,248044,1045,248319,2096,400,493]
     prefix = (pattern*((count+len(pattern)-1)//len(pattern)))[:count]
     a = [924,541,18,248044]
     suffixes = dict(a=a,b=[180,5,29484,350,55],nested=a+[1045,123],root=[70])
-    frontiers = fresh_frontiers(binary,checkpoint,plan,directory,prefix,suffixes,args.gpu)
-    command = [binary,'--qwen4-native',checkpoint,plan,'4096','--prefill-chunk','32','--gpu',str(args.gpu)]
+    frontiers = fresh_frontiers(binary,checkpoint,plan,directory,prefix,suffixes,args.gpu,args.nvfp4_kv)
+    capacity = str(max(4096, count + max(map(len, suffixes.values()))))
+    command = [binary,'--qwen4-native',checkpoint,plan,capacity,'--prefill-chunk','32','--gpu',str(args.gpu)]
+    if args.nvfp4_kv:
+        command.append('--nvfp4-kv')
     report = run_forks(command,directory,prefix,suffixes,frontiers)
     encoded = json.dumps(report)
     (directory/'report.json').write_text(encoded+'\n')

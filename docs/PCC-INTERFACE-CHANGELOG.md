@@ -200,3 +200,13 @@ verified windows and count all actual target forwards during the request.
 Start a new branch under the pinned mode or explicitly reconstruct compatible
 retained input and controller state. Other profiles require their original
 checkpoint codec. Native RAM parking of the draft remains unavailable.
+
+## Qwen4 experimental NVFP4 cache
+
+The text profile builder accepts `--nvfp4-kv` on RTX Blackwell. The selected
+worker reports `kv_dtype=nvfp4` with `qwen4-gdn-qsa-ple-nvfp4-v1` or
+`qwen4-gdn-qsa-ple-mtp-nvfp4-v1`. The profile pins the cache format and the
+worker command. Cross-format file imports fail before continuation. The
+profile uses the existing fork, checkpoint, generation and recovery routes.
+See the measured numerical failures and scope in the
+[NVFP4 cache evidence](QWEN4-35B-A3B-LOADING.md#nvfp4-attention-kv-on-blackwell).

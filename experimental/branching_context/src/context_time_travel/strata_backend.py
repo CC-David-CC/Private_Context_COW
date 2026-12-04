@@ -609,6 +609,13 @@ class StrataBackend:
             if args[:2] != ['--mtp-depth', str(depth)] or execution.get('speculative_operator') != MTP_VERIFIED_DECODE:
                 raise IntegrityError('Qwen4 worker command omits the pinned MTP depth')
             args = args[2:]
+        kv_dtype = execution.get('kv_dtype', 'fp16')
+        if kv_dtype not in ('fp16', 'nvfp4') or (kv_dtype == 'nvfp4' and mixed):
+            raise IntegrityError('Invalid Qwen4 attention K/V format')
+        if kv_dtype == 'nvfp4':
+            if args[:1] != ['--nvfp4-kv']:
+                raise IntegrityError('Qwen4 worker command omits the pinned NVFP4 cache')
+            args = args[1:]
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']
