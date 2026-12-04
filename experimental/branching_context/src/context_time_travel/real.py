@@ -1115,7 +1115,8 @@ class BranchingModel:
                     if (current.st_dev,current.st_ino)==(owned.st_dev,owned.st_ino):stage.unlink()
             finally:output.close()
 
-    def _publish_checkpoint_file(self, destination, data):
+    @contextmanager
+    def _checkpoint_file_stage(self, destination, data):
         kind = 'payload' if destination.suffix == '.state' else 'manifest'
         with self._checkpoint_stage() as (output,stage):
             middle = max(1, len(data)//2)
@@ -1126,9 +1127,17 @@ class BranchingModel:
             output.flush()
             os.fsync(output.fileno())
             self._checkpoint_fault(kind+'_before_publish')
-            os.replace(stage,destination)
-            _sync_dir(self.checkpoint_directory)
-            self._checkpoint_fault(kind+'_durable')
+            yield stage
+
+    def _commit_checkpoint_file(self, destination, stage):
+        os.replace(stage, destination)
+        _sync_dir(self.checkpoint_directory)
+        kind = 'payload' if destination.suffix == '.state' else 'manifest'
+        self._checkpoint_fault(kind+'_durable')
+
+    def _publish_checkpoint_file(self, destination, data):
+        with self._checkpoint_file_stage(destination, data) as stage:
+            self._commit_checkpoint_file(destination, stage)
 
     def park_checkpoint(self, snapshot):
         """Retain the existing native serialization in the bounded host cache.
@@ -1171,28 +1180,37 @@ class BranchingModel:
 
     def checkpoint(self, snapshot):
         self.store.authorize(snapshot, 'checkpoint')
-        with self.materialize(snapshot) as (lease,_):
-            saved = self.cache[snapshot]
-            blob = self.backend.serialize(lease,saved.blob)
-        payload = blob+struct.pack('<'+str(len(saved.frontier))+'f',*saved.frontier)
-        payload_hash = hashlib.sha256(payload).hexdigest()
-        payload_path = self.checkpoint_directory/(payload_hash+'.state')
-        self._publish_checkpoint_file(payload_path,payload)
-        manifest = dict(schema=1,snapshot=snapshot,input_identity=self._input_identity(self.history(snapshot)),
-            model_contract_id=saved.model_contract_id,execution_profile_id=saved.execution_profile_id,
-            consumed=saved.consumed,**self._checkpoint_position_binding(self.history(snapshot)),state_bytes=len(blob),
-            logits_count=len(saved.frontier),payload_sha256=payload_hash)
-        contract = self._schedule_contract()
-        if contract is not None:
-            schema, validate = contract
-            digest = validate(saved.execution_schedule,self.history(snapshot),
-                                       self.profile['execution']['prefill_chunk'])
-            manifest.update(schema=schema,execution_schedule=list(saved.execution_schedule),schedule_sha256=digest)
-        envelope = dict(manifest=manifest,checksum=hashlib.sha256(_json_bytes(manifest)).hexdigest())
-        self._checkpoint_fault('before_manifest_publish')
-        manifest_path = self.checkpoint_directory/(snapshot+'.json')
-        self._publish_checkpoint_file(manifest_path,_json_bytes(envelope))
-        return dict(manifest_path=manifest_path,payload_path=payload_path)
+        self.store.authorize(snapshot, 'materialize')
+        with self.store.read_lease(snapshot):
+            with self._materialize(snapshot) as (lease, _):
+                saved = self.cache[snapshot]
+                blob = self.backend.serialize(lease, saved.blob)
+            frontier_bytes = struct.pack(f'<{len(saved.frontier)}f', *saved.frontier)
+            checksum = hashlib.sha256(blob)
+            checksum.update(frontier_bytes)
+            payload_hash = checksum.hexdigest()
+            payload_path = self.checkpoint_directory/(payload_hash+'.state')
+            history = self.history(snapshot)
+            manifest = dict(schema=1, snapshot=snapshot, input_identity=self._input_identity(history),
+                model_contract_id=saved.model_contract_id, execution_profile_id=saved.execution_profile_id,
+                consumed=saved.consumed, **self._checkpoint_position_binding(history), state_bytes=len(blob),
+                logits_count=len(saved.frontier), payload_sha256=payload_hash)
+            contract = self._schedule_contract()
+            if contract is not None:
+                schema, validate = contract
+                digest = validate(saved.execution_schedule, history, self.profile['execution']['prefill_chunk'])
+                manifest.update(schema=schema, execution_schedule=list(saved.execution_schedule), schedule_sha256=digest)
+            envelope = dict(manifest=manifest, checksum=hashlib.sha256(_json_bytes(manifest)).hexdigest())
+            manifest_path = self.checkpoint_directory/(snapshot+'.json')
+            # Stage the large payload without the Store lock. Its final name needs
+            # the manifest before the disk collector can see it as an orphan.
+            with self._checkpoint_parts_stage((blob, frontier_bytes)) as stage, self.store._locked():
+                self._commit_checkpoint_file(payload_path, stage)
+                self._checkpoint_fault('before_manifest_publish')
+                self._publish_checkpoint_file(manifest_path, _json_bytes(envelope))
+            if self.validate_checkpoint(snapshot)['payload_sha256'] != payload_hash:
+                raise IntegrityError('Published checkpoint payload changed')
+        return dict(manifest_path=manifest_path, payload_path=payload_path)
 
     def _prepared_envelope(self, snapshot, cold, history):
         if (type(cold.blob) is not bytes or not cold.blob or not cold.frontier
@@ -1238,8 +1256,9 @@ class BranchingModel:
                 raise IntegrityError('Preparing a checkpoint recomputed saved tokens')
             return self._prepared_checkpoint(snapshot,saved,blob)
 
-    def _publish_checkpoint_parts(self, destination, parts):
-        """Same atomic publication, without concatenating a second full blob."""
+    @contextmanager
+    def _checkpoint_parts_stage(self, parts):
+        """Write and sync the payload in parts to avoid a second full allocation."""
         total = sum(map(len,parts))
         count,signalled = 0,False
         with self._checkpoint_stage() as (output,stage):
@@ -1255,9 +1274,11 @@ class BranchingModel:
                         signalled = True
             output.flush();os.fsync(output.fileno())
             self._checkpoint_fault('payload_before_publish')
-            os.replace(stage,destination)
-            _sync_dir(self.checkpoint_directory)
-            self._checkpoint_fault('payload_durable')
+            yield stage
+
+    def _publish_checkpoint_parts(self, destination, parts):
+        with self._checkpoint_parts_stage(parts) as stage:
+            self._commit_checkpoint_file(destination, stage)
 
     def publish_prepared_checkpoint(self, prepared):
         """CPU/filesystem-only writer; never acquires a native execution lease."""
@@ -1587,11 +1608,12 @@ class BranchingModel:
         path = self.checkpoint_directory/(manifest['payload_sha256']+'.state')
         size,width = manifest['state_bytes'],4*self.backend.vocab_size
         try:
-            if path.stat().st_size != size+width or digest_file(path) != manifest['payload_sha256']:
-                raise IntegrityError('Checkpoint payload corruption')
             with path.open('rb') as stream:
+                if (os.fstat(stream.fileno()).st_size != size+width
+                        or hashlib.file_digest(stream, 'sha256').hexdigest() != manifest['payload_sha256']):
+                    raise IntegrityError('Checkpoint payload corruption')
                 stream.seek(size)
-                logits = struct.unpack('<'+'f'*self.backend.vocab_size,stream.read(width))
+                logits = struct.unpack(f'<{self.backend.vocab_size}f', stream.read(width))
             if not all(map(math.isfinite,logits)): raise IntegrityError('Nonfinite checkpoint frontier')
             return manifest
         except (OSError,ValueError,struct.error) as exc:
@@ -1602,15 +1624,23 @@ class BranchingModel:
             manifest = self.checkpoint_manifest(snapshot,history)
             schedule = tuple(manifest.get('execution_schedule',()))
             sha = manifest['payload_sha256']
-            payload = (self.checkpoint_directory/(sha+'.state')).read_bytes()
-            size = manifest['state_bytes']
-            if type(size) is not int or size<=0 or len(payload)!=size+4*self.backend.vocab_size or hashlib.sha256(payload).hexdigest()!=sha:
+            size, width = manifest['state_bytes'], 4*self.backend.vocab_size
+            with (self.checkpoint_directory/(sha+'.state')).open('rb') as stream:
+                if os.fstat(stream.fileno()).st_size != size+width:
+                    raise IntegrityError('Checkpoint payload corruption')
+                blob = stream.read(size)
+                frontier_bytes = stream.read(width)
+                if len(blob) != size or len(frontier_bytes) != width or stream.read(1):
+                    raise IntegrityError('Checkpoint payload corruption')
+            checksum = hashlib.sha256(blob)
+            checksum.update(frontier_bytes)
+            if checksum.hexdigest() != sha:
                 raise IntegrityError('Checkpoint payload corruption')
-            logits = struct.unpack('<'+str(self.backend.vocab_size)+'f',payload[size:])
+            logits = struct.unpack(f'<{self.backend.vocab_size}f', frontier_bytes)
             if not all(map(math.isfinite, logits)):
                 raise IntegrityError('Nonfinite checkpoint frontier')
             return Checkpoint(manifest['model_contract_id'],manifest['execution_profile_id'],len(history),
-                payload[:size],logits,sha,manifest['input_identity'],schedule)
+                blob,logits,sha,manifest['input_identity'],schedule)
         except (OSError,KeyError,TypeError,ValueError) as error:
             raise IntegrityError('Invalid or incomplete checkpoint') from error
 
