@@ -806,6 +806,21 @@ After deliberate numerical eviction, strict restore failed before forward
 work. Explicit reconstruction replayed 16,464 positions and reproduced
 all 248,320 logits byte for byte.
 
+### Durable Python token streams
+
+The execution profile option `--durable-token-stream` saves the numerical
+state of each consumed `BranchingModel.stream` token before yielding it.
+With the FP8 indexer and file-backed n-grams, G1-027 cleared the hot cache
+at three successive token boundaries and compared all 248,320 logits
+against a fresh native full-history process each time. All three
+comparisons were byte exact.
+
+An injected failure before manifest publication withheld the token and
+preserved the source branch. An authorized retry published the checkpoint.
+A new process restored it with zero prefix forwards, identical logits and
+the same controller. A principal without checkpoint permission was refused
+before performing forward work.
+
 ### Frozen BF16 output-head LoRA
 
 PCC captures the output head's input and logits from the native BF16 text
@@ -884,7 +899,8 @@ direct controller cases passed with a 16 GiB checkpoint cache after the
 initial 1 GiB cache evicted their unpersisted source images. The remaining
 direct stream case clears its sole materialization and expects a subsequent
 logit read to reconstruct it implicitly. The strict read refused it.
-The cumulative runner stopped at G1. The HTTP checkpoint and explicit
+That case passed separately with the durable Python stream option above.
+The initial cumulative runner stopped at G1. The HTTP checkpoint and explicit
 reconstruction results above cover a separate bounded workflow.
 
 ## Reproduce
@@ -962,6 +978,18 @@ python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata
   "$WORK/hot-fork-evidence"
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 tools/test_qwen4_recovery.py \
   "$WORK/profile.json" "$WORK/recovery-evidence"
+```
+
+For a durable direct Python stream, build a separate profile and exercise
+its interruption and strict restart path.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/experimental/branching_context/src"
+export STRATA_QWEN4_FP8_NATIVE=1
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-file.model" "$BUILD/strata-branch" \
+  "$WORK/durable-stream.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --fp8-indexer --defer-branch-pools --durable-token-stream
+python3 tools/test_qwen4_durable_stream.py "$WORK/durable-stream.json" "$WORK/durable-stream-fault"
 ```
 
 For BranchWrite, build the FP8 profile with `--capacity 16384 --prefill-chunk 32`

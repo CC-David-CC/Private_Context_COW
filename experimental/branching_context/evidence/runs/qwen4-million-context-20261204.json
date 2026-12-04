@@ -132,6 +132,21 @@
       "median_ttft_ms": 122.2387
     }
   },
+  "durable_python_stream": {
+    "runtime_revision": "bc3c9fc4a8e7bdd651e0d383ebfa448ed5538b43",
+    "execution_profile_id": "9c8f9eaba970ead83bb1b1547331b08dee5c0dbdfc3f50f39d982446216207d7",
+    "g1_027_passed": true,
+    "g1_027_log_sha256": "3d136ce47282254da6f0dd4cf186fba267a6f1e13e9b3564dad92ec192625196",
+    "g1_027_numerics_sha256": "db44522237e8c7ffcf720246cb245bf8a344a8533c312970df20eaac04276ada",
+    "yielded_boundaries_checked_after_cache_clear": 3,
+    "logits_per_boundary": 248320,
+    "max_absolute_error": 0.0,
+    "publication_fault_probe_sha256": "d88fb49a69d5deae8c8d02b18aa2da57a7277516a8e2c8959a7824f23fe05677",
+    "ungranted_request_forward_tokens": 0,
+    "strict_restart_forward_tokens": 0,
+    "cold_controller_exact": true,
+    "cold_frontier_sha256": "a45438160bcebfff73edc21de5da8ebf0af0086441e2969191c66789fd7f7846"
+  },
   "regressions": {
     "combined_cuda_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
     "optimized_cuda_source_revision": "1f62ff7f4bbfbab72ffa931de230009d1befb8d4",

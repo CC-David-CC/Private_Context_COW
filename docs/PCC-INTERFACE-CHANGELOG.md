@@ -264,3 +264,18 @@ from the attached profile. Keep the original profile to reopen a base
 history with its saved state. The release candidate covers owner CLI training
 and the native COW inference routes. See the measured checks and bounds
 in the loading guide. [Qwen4 output-head evidence](QWEN4-35B-A3B-LOADING.md#frozen-bf16-output-head-lora)
+
+## Qwen4 durable Python token streams
+
+Build the profile with `tools/qwen4_profile.py --durable-token-stream` to
+make `BranchingModel.stream` publish the consumed snapshot's numerical
+checkpoint before yielding each token. The operation requires checkpoint
+permission on the source history. A save error reaches the caller before
+the token is yielded, and an explicit retry can publish the same boundary.
+The profile field is part of the execution identity. Use the original
+profile for older numerical checkpoints or reconstruct retained history
+explicitly for the new profile.
+
+The direct Python stream writes one checkpoint per yielded token. Use the
+HTTP request workflow for request-level durable publication.
+[Recovery checks](QWEN4-35B-A3B-LOADING.md#durable-python-token-streams)
