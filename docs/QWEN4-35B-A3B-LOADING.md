@@ -712,6 +712,20 @@ its four-client aggregate rate. The earlier 318 tok/s estimate is the
 single-forward weight-bandwidth estimate. This serving comparison includes
 kernel launch costs, cache work, model scheduling and request publication.
 
+The separate vLLM PCC integration uses the official FP8 weights on an RTX
+PRO 6000 Blackwell with MTP off. Its accuracy-qualified profile at
+`1ded578b6` streamed a median 26.71 tokens/s across five natural prompts,
+with BF16 attention KV and an E4M3 indexer. Its 67- and 2,055-token
+frontiers matched all 248,320 independent Torch logits. An opt-in compiled
+profile with NVFP4 KV streamed 139.95 tokens/s. Ordinary vLLM reached
+169.07 tokens/s on the same five prompts with the same compiled settings
+and identical generated tokens. The compiled profile exceeded the
+independent full-logit limits at both lengths. Exact disk continuation
+passed in both integration profiles. The target is at least 100 tokens/s
+with the independent accuracy and restore gates passing together. The
+integration measurements are in the vLLM fork's
+`pcc-qwen4-durable-restore` branch, `checkins/04-persistent-recovery.md`.
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its
