@@ -1,0 +1,97 @@
+"""Build a local PCC execution profile for the official Qwen4 text checkpoint."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+from qwen4_checkpoint import IDENTITY_FILES, Qwen4Checkpoint
+
+
+def file_sha(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def record(path):
+    before = path.stat()
+    hashed = file_sha(path)
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+        raise ValueError(f'File changed while hashing: {path}')
+    return dict(bytes=after.st_size, mtime_ns=after.st_mtime_ns, ctime_ns=after.st_ctime_ns, sha256=hashed)
+
+
+def write_json(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(data, stream, indent=2)
+        stream.write('\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('checkpoint', 'model_plan', 'strata_branch', 'output'):
+        parser.add_argument(name, type=Path)
+    parser.add_argument('--capacity', type=int, default=4096)
+    parser.add_argument('--gpu', type=int, default=0)
+    parser.add_argument('--revision', required=True)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    checkpoint = args.checkpoint.resolve(strict=True)
+    plan = args.model_plan.resolve(strict=True)
+    binary = args.strata_branch.resolve(strict=True)
+    output = args.output.resolve()
+    receipt = output.with_suffix('.model-hashes.json')
+    if output == receipt or output.exists() or receipt.exists():
+        raise ValueError('Profile output and model hash receipt require fresh paths')
+    model = Qwen4Checkpoint(checkpoint)
+    if args.gpu < 0 or not 0 < args.capacity <= model.geometry.context:
+        raise ValueError('Invalid GPU ordinal or model context capacity')
+    with plan.open(encoding='utf-8') as stream:
+        if stream.readline().split() != ['strata-qwen4-model-v1', model.precision]:
+            raise ValueError('Model plan precision differs from the source checkpoint')
+
+    metadata = set(IDENTITY_FILES) | {'model.safetensors.index.json'}
+    files = {checkpoint/name for name in metadata} | {tensor.path for tensor in model.source_tensors.values()}
+    model_files = {str(path): record(path) for path in sorted(files)}
+    weights = digest({name: dict(bytes=item['bytes'],sha256=item['sha256']) for name,item in model_files.items()})
+    tokens = json.loads((checkpoint/'generation_config.json').read_text())['eos_token_id']
+    architecture = json.loads((checkpoint/'config.json').read_text())['text_config']
+    build = dict(revision=args.revision, sha256={str(path): file_sha(path) for path in (binary,plan)})
+    runtime = ('serve/cow_http.py', 'serve/cow_qwen4_prompt.py', 'serve/cow_prompt_encoder.py',
+               'tools/qwen4_tokenizer.py', 'tools/safetensors_source.py',
+               *(f'experimental/branching_context/src/context_time_travel/{name}.py' for name in (
+                   'strata_backend', 'real', 'capabilities', 'execution_receipt')))
+    build['selected_runtime_source_closure'] = dict(source_commit=args.revision,
+        files_sha256={name: file_sha(root/name) for name in runtime})
+    execution = dict(sut_command=[str(binary),'--qwen4-native',str(checkpoint),str(plan),str(args.capacity)],
+        capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=1, generated_operator='direct-decode',
+        resume_contract='identical-direct-operators-v1', native_request_protocol='consumed-greedy-ack-v1',
+        selected_token_protocol='consumed-selected-receipt-v1', grammar_selection_protocol='finite-mask-argmax-v1',
+        sampling_protocol='full-vocab-adaptive-p-u53-v7', eos_tokens=tokens,
+        text_template_kwargs={'enable_thinking':False}, environment={k:v for k,v in os.environ.items()
+            if k.startswith(('STRATA_', 'CUDA_', 'NVIDIA_', 'GGML_'))})
+    contract = dict(weights_sha256=weights, architecture='qwen4_moe', positions='absolute-zero-based',
+        rope_base=str(architecture['rope_parameters']['rope_theta']), yarn='model-default',
+        tokenizer_identity=weights, template_identity='exact-token-ids/no-template',
+        input_kind='token_ids', adapters=[], attention='causal-qsa-indexed', state_kind='qwen4-gdn-qsa-ple-v1')
+    hardware = subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version,memory.total',
+                                        '--format=csv,noheader'], text=True).strip()
+    write_json(receipt, dict(model_files=model_files))
+    write_json(output, dict(backend='strata', model_path=str(checkpoint), model_files=model_files,
+        model_hash_receipt=str(receipt), model_hash_receipt_sha256=file_sha(receipt), model_weights_sha256=weights,
+        model_contract=contract, model_contract_id=digest(contract), execution=execution, hardware=hardware,
+        native_build=build, backend_revision=args.revision, numerical_gate_qualified=False,
+        execution_profile_id=digest(dict(build=build,execution=execution,hardware=hardware))))
+
+
+if __name__ == '__main__':
+    main()

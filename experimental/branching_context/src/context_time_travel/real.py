@@ -22,6 +22,7 @@ from . import controller
 from .digest_attestation import _attest_factory_result, verified_checkpoint_digest
 from .input_spans import InputHistory
 from .vision_execution import RESUME_CONTRACT, POSITION_CONVENTION, input_binding, validate_boundary
+from .execution_receipt import DIRECT_RESUME_CONTRACT, validate_direct_schedule
 
 
 def supports_consumed_selection(profile):
@@ -38,6 +39,8 @@ def supports_consumed_selection(profile):
             (e.get('resume_contract')==RESUME_CONTRACT and e.get('state_format')=='qwen35-hybrid-mrope-frontier-v2'
              and e.get('vision_protocol')=='explicit-image-rows-mrope-v3'
              and e.get('native_binding_protocol')=='qwen35-streamed-cells-mrope-v2')))
+    if e.get('resume_contract') == DIRECT_RESUME_CONTRACT:
+        return profile.get('backend') == 'strata' and e.get('generated_operator') == 'direct-decode'
     return (e.get('resume_contract') in ('identical-native-operators-v1',RESUME_CONTRACT)
         and e.get('generated_operator')=='normal-verifier-decode')
 
@@ -305,7 +308,8 @@ class BranchingModel:
         # disk checkpoint; they never enter the legacy history-cache replay path.
         # A second deep host copy is neither canonical state nor a prerequisite
         # for this contract. Other profiles retain their existing cache behavior.
-        if self.profile.get('execution',{}).get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT):
+        if self.profile.get('execution',{}).get('resume_contract') not in (
+                'identical-native-operators-v1',RESUME_CONTRACT,DIRECT_RESUME_CONTRACT):
             self.backend.park(lease)
         return Checkpoint.create(self.profile['model_contract_id'],self.profile['execution_profile_id'],
             self.backend.position(lease)+1,blob,frontier,self._input_identity(history),tuple(schedule))
@@ -550,8 +554,10 @@ class BranchingModel:
                 sampling=dict(temperature=0,min_p=0,top_k=0,top_p=1,repetition_penalty=1),
                 stream=stream,on_token=on_token,cancelled=cancelled,
                 artifacts=artifacts,reencode=reencode)
-        if (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT)
-                or execution.get('generated_operator') != 'normal-verifier-decode'
+        expected_operator = ('direct-decode' if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+                             else 'normal-verifier-decode')
+        if (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT,DIRECT_RESUME_CONTRACT)
+                or execution.get('generated_operator') != expected_operator
                 or execution.get('native_request_protocol') != 'consumed-greedy-ack-v1'
                 or not callable(getattr(self.backend,'generate_request',None))):
             raise InvalidOperation('Resident greedy request requires the pinned native operator contract')
@@ -936,6 +942,8 @@ class BranchingModel:
             return 2, validate_schedule
         if contract == 'identical-native-operators-v1':
             return 3, validate_operator_schedule
+        if contract == DIRECT_RESUME_CONTRACT:
+            return 3, validate_direct_schedule
         if contract == RESUME_CONTRACT:
             return 4, validate_input_schedule
         return None

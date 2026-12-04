@@ -13,6 +13,21 @@ validate_schedule, schedule_digest = module.validate_schedule, module.schedule_d
 
 
 class ExecutionReceiptTests(unittest.TestCase):
+    def test_direct_schedule_rejects_foreign_operator_and_nonserial_chunks(self):
+        history = (100, 101, 102)
+        feed = dict(operator='serial-prefill', position=0, count=2, chunks=[[0,1],[1,1]],
+                    tokens_sha256=module.tokens_digest(history[:2]))
+        decode = dict(operator='direct-decode', position=2, count=1, chunks=[[2,1]],
+                      tokens_sha256=module.tokens_digest(history[2:]))
+        self.assertEqual(module.validate_direct_schedule([feed,decode],history,2),
+                         schedule_digest([feed,decode]))
+        with self.assertRaises(ValueError):
+            module.validate_direct_schedule([dict(feed,chunks=[[0,2]]),decode],history,2)
+        with self.assertRaises(ValueError):
+            module.validate_direct_schedule([feed,dict(decode,operator='normal-verifier-decode')],history,2)
+        with self.assertRaises(ValueError):
+            module.validate_operator_schedule([feed,decode],history,2)
+
     def test_valid_and_different_partition_identity(self):
         history = (100, 101, 102)
         def event(start, count, chunks):

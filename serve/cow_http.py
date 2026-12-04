@@ -37,14 +37,33 @@ def plain(value):
     return asdict(value) if is_dataclass(value) else value
 
 
+def _model_text_tokenizer(model_path, backend):
+    if Path(model_path).is_dir():
+        from tools.qwen4_tokenizer import Qwen4Tokenizer
+        if backend != 'python':
+            raise ValueError('Qwen4 checkpoints use the pinned Python tokenizer')
+        return Qwen4Tokenizer(model_path)
+    from tools.fastokens_tokenizer import load_tokenizer
+    return load_tokenizer(model_path,backend=backend)
+
+
 def model_text_components(model_path,template_kwargs=None,*,model_contract_id=None,mixed_inputs=False,
                           tokenizer_backend='python',tokenizer=None):
     """Load only tokenizer/template metadata; computation stays on its worker."""
-    from tools.fastokens_tokenizer import load_tokenizer
+    from tools.qwen4_tokenizer import Qwen4Tokenizer
+    if tokenizer is None:tokenizer=_model_text_tokenizer(model_path,tokenizer_backend)
+    if isinstance(tokenizer,Qwen4Tokenizer):
+        if mixed_inputs:
+            raise ValueError('The Qwen4 profile supports text inputs')
+        from serve.cow_qwen4_prompt import Qwen4PromptEncoder
+        encoder=Qwen4PromptEncoder(tokenizer,template_kwargs,model_contract_id)
+        return dict(tokenizer=tokenizer,render=encoder.render,encode_rendered=encoder.encode_rendered,
+            append_user_suffix=encoder.append_user_suffix,
+            append_initial_user_suffix=encoder.append_initial_user_suffix,
+            initial_root_mode=encoder.initial_root_mode,renderer_id=encoder.renderer_id,mixed_renderer=None)
     from tools.gguf_reader import GGUFFile
     from serve.frontend import ChatTemplate
     from serve.cow_prompt_encoder import CowPromptEncoder
-    if tokenizer is None:tokenizer=load_tokenizer(model_path,backend=tokenizer_backend)
     source=GGUFFile(Path(model_path)).metadata.get('tokenizer.chat_template')
     if not isinstance(source,str) or not source: raise ValueError('Model has no chat template')
     with tempfile.TemporaryDirectory(prefix='cow-template-') as directory:
@@ -1005,8 +1024,7 @@ def main():
     grammar_catalog=None
     # Resolve the optional dependency before loading native workers, and use
     # one tokenizer for text, grammar admission and workspace projections.
-    from tools.fastokens_tokenizer import load_tokenizer
-    startup_tokenizer=load_tokenizer(profile['model_path'],backend=args.tokenizer_backend) if args.text else None
+    startup_tokenizer=_model_text_tokenizer(profile['model_path'],args.tokenizer_backend) if args.text else None
     if args.grammar_store is not None and (not args.text or not args.api_key):
         raise ValueError('--grammar-store requires --text and --api-key')
     if args.grammar_registry is not None or args.grammar_store is not None:

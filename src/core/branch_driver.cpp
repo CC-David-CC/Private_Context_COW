@@ -43,7 +43,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   int64_t chunk, void* stream,
                   const std::function<bool(const float*, float*, std::string&)>& head_rows,
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
-                  int64_t decode_steps) {
+                  int64_t decode_steps, const BranchTokenForward& direct) {
     std::string error;
     // Images never leave this process; model identity is fixed by its loaded
     // weights. The API validates the external model/build contract before launch.
@@ -52,29 +52,49 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     Verifier forward;
     // Strata requires capacity for at least two rows even when run() consumes
     // just one. The actual forced forward below always passes T=1.
-    if (!forward.init(weights, geometry, state, hits, head, 2, error)) { error_reply(error); return 1; }
+    if (!direct && !forward.init(weights, geometry, state, hits, head, 2, error)) {
+        error_reply(error); return 1;
+    }
     // The verifier consumes the GPU plan produced by this exact dispatch.
     // Without this binding, resident experts are omitted from both CPU and GPU work.
-    forward.set_pcie_mode(pcie_mode);
-    dispatch.plan = forward.plan_sink();
+    if (!direct) {
+        forward.set_pcie_mode(pcie_mode);
+        dispatch.plan = forward.plan_sink();
+        forward.set_head_sampling(false); // forced inputs; the API owns RNG/grammar
+    }
     struct PlanReset {
         ExpertDispatch& dispatch;
         ~PlanReset() { dispatch.plan = nullptr; }
     } plan_reset{dispatch};
     bool& pool_failed = dispatch.failed;
-    forward.set_head_sampling(false); // forced inputs; the API owns RNG/grammar
     BranchHandleCounters handle_work;
     BranchHandles<BranchSessionImage> images(handle_work);
     ConversationCache ram_cache(size_t(1024) * 1024 * 1024, 8);
     uint64_t ram_hits = 0, ram_misses = 0;
-    std::vector<float> logits((size_t)forward.vocab());
+    const auto vocabulary = direct ? weights.find("output.weight")->ne1 : forward.vocab();
+    const char* prefill_operator = direct ? "serial-prefill" : "batched-prefill";
+    const char* decode_operator = direct ? "direct-decode" : "normal-verifier-decode";
+    std::vector<float> logits(static_cast<size_t>(vocabulary));
+    uint64_t direct_tokens = 0;
+    const auto decode = [&](int32_t token, int64_t position) {
+        if (direct) {
+            if (!direct(std::span(&token, 1), position, logits, error)) return false;
+            ++direct_tokens;
+            return true;
+        }
+        int32_t unused = 0;
+        return forward.run(1, &token, position, pool, user, &unused, error) && !pool_failed &&
+               forward.commit(1, error) && forward.copy_logits(0, logits.data());
+    };
     uint64_t grammar_selection_calls = 0, grammar_selection_logit_bytes = 0, grammar_selection_mask_bytes = 0, sampling_calls = 0, sampling_logit_bytes = 0, sampling_mask_bytes = 0, sampling_ns = 0, sampling_v2_calls = 0, sampling_v2_logit_bytes = 0, sampling_v2_mask_bytes = 0, sampling_v2_ns = 0, sampling_v3_calls = 0, sampling_v3_logit_bytes = 0, sampling_v3_mask_bytes = 0, sampling_v3_ns = 0, dry_penalized_candidates = 0; uint64_t sampling_v4_calls = 0, sampling_v4_logit_bytes = 0, sampling_v4_mask_bytes = 0, sampling_v4_ns = 0, typical_filter_calls = 0, dynatemp_filter_calls = 0, dry_penalized_candidates_v4 = 0; uint64_t sampling_v5_calls = 0, sampling_v5_logit_bytes = 0, sampling_v5_mask_bytes = 0, sampling_v5_ns = 0, sampling_v5_activation_draws = 0, sampling_v5_activated_calls = 0, sampling_v5_removed_candidates = 0, typical_filter_calls_v5 = 0, dynatemp_filter_calls_v5 = 0, dry_penalized_candidates_v5 = 0; uint64_t sampling_adaptive_p_calls = 0, sampling_adaptive_p_logit_bytes = 0, sampling_adaptive_p_mask_bytes = 0, sampling_adaptive_p_ns = 0; uint64_t sampling_mirostat2_calls = 0, sampling_mirostat2_logit_bytes = 0, sampling_mirostat2_mask_bytes = 0, sampling_mirostat2_ns = 0;
-    std::cout << "{\"status\":\"ready\",\"vocab\":" << forward.vocab()
+    std::cout << "{\"status\":\"ready\",\"vocab\":" << vocabulary
               << ",\"capacity\":" << state.max_cells
-              << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1}" << std::endl;
+              << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
+    if (direct) std::cout << ",\"prefill_operator\":\"serial-prefill\",\"generated_operator\":\"direct-decode\"";
+    std::cout << '}' << std::endl;
 
     strata::prefill::Prefill batched;
-    if (chunk <= 0 || !batched.init(weights, geometry, state, source, cache, residency, chunk, stream, error)) {
+    if (!direct && (chunk <= 0 || !batched.init(weights, geometry, state, source, cache, residency, chunk, stream, error))) {
         error_reply(error.empty() ? "missing real batched prefill" : error); return 1;
     }
     std::vector<std::pair<int64_t,int64_t>> request_chunks;
@@ -108,7 +128,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "{\"status\":\"ok\",\"consumed\":0}" << std::endl;
         } else if (command == "vision_info") {
             const auto plan = vision_layout(session.ids(), session.input_images(), state.max_cells,
-                                            forward.vocab(), geometry.n_embd, 1024);
+                                            vocabulary, geometry.n_embd, 1024);
             std::cout << "{\"status\":\"ok\",\"vision_protocol\":\"explicit-image-rows-mrope-v3\","
                       << "\"enabled\":" << (strata::kernels::mrope_table() ? "true" : "false")
                       << ",\"consumed\":" << plan.consumed << ",\"rotary_cursor\":" << plan.rotary_cursor
@@ -126,12 +146,12 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("load_image requires --vision, state, input metadata and frontier paths"); continue;
             }
             cow_vision::RestoreInput expected;
-            try { expected = cow_vision::restore_metadata(metadata, state.max_cells, forward.vocab(), geometry.n_embd); }
+            try { expected = cow_vision::restore_metadata(metadata, state.max_cells, vocabulary, geometry.n_embd); }
             catch (const std::exception& e) { error_reply(e.what()); continue; }
             std::ifstream frontier(logits_path, std::ios::binary | std::ios::ate);
-            const auto bytes = static_cast<std::streamsize>(forward.vocab())*sizeof(float);
+            const auto bytes = static_cast<std::streamsize>(vocabulary)*sizeof(float);
             if (!frontier || frontier.tellg() != bytes) { error_reply("invalid image restore frontier extent"); continue; }
-            std::vector<float> next_logits(static_cast<size_t>(forward.vocab()));
+            std::vector<float> next_logits(static_cast<size_t>(vocabulary));
             frontier.seekg(0); frontier.read(reinterpret_cast<char*>(next_logits.data()), bytes);
             if (!frontier || !session.load_inputs(path, expected.tokens, expected.placements, next_logits, error)) {
                 error_reply(error.empty() ? "incomplete image restore frontier" : error); continue;
@@ -139,19 +159,19 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "{\"status\":\"ok\",\"consumed\":" << session.ids().size() << "}" << std::endl;
         } else if (command == "feed_image") {
             std::string manifest, extra;
-            if (!(in >> std::quoted(manifest)) || (in >> extra) || !strata::kernels::mrope_table()) {
+            if (direct || !(in >> std::quoted(manifest)) || (in >> extra) || !strata::kernels::mrope_table()) {
                 error_reply("feed_image requires --vision and one quoted manifest path"); continue;
             }
             cow_vision::Ingest prepared;
             try {
                 prepared = cow_vision::prepare(manifest, session.ids(), session.input_images(),
-                    state.max_cells, forward.vocab(), geometry.n_embd);
+                    state.max_cells, vocabulary, geometry.n_embd);
             } catch (const std::exception& e) { error_reply(e.what()); continue; }
             const auto position = static_cast<int64_t>(session.ids().size());
             request_chunks.clear();
             std::vector<int64_t> wide(prepared.tokens.begin(), prepared.tokens.end());
             batched.embd_rows = prepared.rows.data();
-            const bool ok = session.begin_inputs(prepared.tokens, prepared.placements, forward.vocab(), error) &&
+            const bool ok = session.begin_inputs(prepared.tokens, prepared.placements, vocabulary, error) &&
                 batched.run(wide.data(), wide.size(), position, error) &&
                 session.finish(prepared.tokens, logits, error);
             batched.embd_rows = nullptr; // finish synchronized all input-row reads before buffer release.
@@ -172,25 +192,38 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             int64_t token;
             bool valid = true;
             while (in >> token) {
-                if (token < 0 || token >= forward.vocab()) { valid = false; break; }
+                if (token < 0 || token >= vocabulary) { valid = false; break; }
                 tokens.push_back((int32_t)token);
             }
             if (!valid || !in.eof() || tokens.empty() || tokens.size() > (size_t)state.max_cells - session.ids().size()) {
                 error_reply("invalid token list or context capacity"); continue;
             }
             request_chunks.clear();
-            std::vector<int64_t> wide(tokens.begin(), tokens.end());
             const auto position = (int64_t)session.ids().size();
-            if (!session.begin(position, (int64_t)tokens.size(), error) ||
-                !batched.run(wide.data(), (int64_t)wide.size(), position, error) ||
-                !session.finish(tokens, logits, error)) {
-                error_reply(error.empty() ? "batched prefill failed" : error); continue;
+            if (!session.begin(position, (int64_t)tokens.size(), error)) {
+                error_reply(error); continue;
             }
-            prefill_tokens = batched.stats().tokens;
-            prefill_chunks = batched.stats().chunks;
+            bool prefilling;
+            if (direct) {
+                prefilling = direct(tokens, position, logits, error);
+            } else {
+                const std::vector<int64_t> wide(tokens.begin(), tokens.end());
+                prefilling = batched.run(wide.data(), (int64_t)wide.size(), position, error);
+            }
+            if (!prefilling || !session.finish(tokens, logits, error)) {
+                error_reply(error.empty() ? "prefill failed" : error); continue;
+            }
+            if (direct) {
+                prefill_tokens += tokens.size();
+                prefill_chunks += tokens.size();
+                for (size_t i = 0; i < tokens.size(); ++i) request_chunks.emplace_back(position + i, 1);
+            } else {
+                prefill_tokens = batched.stats().tokens;
+                prefill_chunks = batched.stats().chunks;
+            }
 
             std::cout << "{\"status\":\"ok\",\"consumed\":" << session.ids().size()
-                      << ",\"operator\":\"batched-prefill\",\"position\":" << position
+                      << ",\"operator\":\"" << prefill_operator << "\",\"position\":" << position
                       << ",\"count\":" << tokens.size() << ",\"chunks\":[";
             for (size_t i=0;i<request_chunks.size();++i) {
                 if(i) std::cout << ',';
@@ -211,7 +244,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("select_mask consumed count mismatch"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("select_mask frontier extent mismatch"); continue;
             }
@@ -256,7 +289,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask parameters are outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask frontier extent mismatch"); continue;
             }
@@ -315,7 +348,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_v2 parameters are outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_v2 frontier extent mismatch"); continue;
             }
@@ -394,7 +427,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_image_dry_v1 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_image_dry_v1 frontier extent mismatch"); continue;
             }
@@ -524,7 +557,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_v3 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_v3 frontier extent mismatch"); continue;
             }
@@ -655,7 +688,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_image_v4 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_image_v4 frontier extent mismatch"); continue;
             }
@@ -804,7 +837,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_v4 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_v4 frontier extent mismatch"); continue;
             }
@@ -941,7 +974,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_v5 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_v5 frontier extent mismatch"); continue;
             }
@@ -1072,7 +1105,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_mirostat2 parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_mirostat2 frontier extent mismatch"); continue;
             }
@@ -1224,7 +1257,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("sample_mask_adaptive_p parameter is outside the protocol range"); continue;
             }
             const auto& frontier = session.logits();
-            const size_t vocab = static_cast<size_t>(forward.vocab());
+            const size_t vocab = static_cast<size_t>(vocabulary);
             if (vocab == 0 || frontier.size() != vocab) {
                 error_reply("sample_mask_adaptive_p frontier extent mismatch"); continue;
             }
@@ -1351,11 +1384,11 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             int64_t limit = 0, eos_count = 0;
             std::vector<int32_t> eos;
             bool valid = bool(in >> limit >> eos_count) && limit > 0 && eos_count >= 0 &&
-                eos_count <= forward.vocab() && !session.ids().empty() &&
+                eos_count <= vocabulary && !session.ids().empty() &&
                 limit <= state.max_cells - (int64_t)session.ids().size();
             for (int64_t i = 0; valid && i < eos_count; ++i) {
                 int64_t token;
-                valid = bool(in >> token) && token >= 0 && token < forward.vocab();
+                valid = bool(in >> token) && token >= 0 && token < vocabulary;
                 if (valid) eos.push_back((int32_t)token);
             }
             std::string extra;
@@ -1370,15 +1403,13 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 }
                 const auto token = (int32_t)std::distance(frontier.begin(), std::max_element(frontier.begin(), frontier.end()));
                 const auto position = (int64_t)session.ids().size();
-                int32_t unused = 0;
                 pool_failed = false;
                 auto stage_timer = std::chrono::steady_clock::now();
                 const bool prepared = session.begin(position, 1, error);
                 decode_prepare_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-stage_timer).count();
                 if (!prepared) { ok = false; break; }
                 stage_timer = std::chrono::steady_clock::now();
-                const bool computed = forward.run(1, &token, position, pool, user, &unused, error) && !pool_failed &&
-                    forward.commit(1, error) && forward.copy_logits(0, logits.data());
+                const bool computed = decode(token, position);
                 decode_compute_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-stage_timer).count();
                 if (!computed) { ok = false; break; }
                 stage_timer = std::chrono::steady_clock::now();
@@ -1399,11 +1430,11 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 if (acknowledgment == "cancel" || std::find(eos.begin(), eos.end(), token) != eos.end()) break;
             }
             if (!ok) { error_reply(error.empty() ? "native greedy forward failed" : error); continue; }
-            std::cout << "{\"status\":\"ok\",\"operator\":\"normal-verifier-decode\",\"position\":"
+            std::cout << "{\"status\":\"ok\",\"operator\":\"" << decode_operator << "\",\"position\":"
                       << start_position << ",\"count\":" << completed_positions.size()
                       << ",\"generated\":" << completed_positions.size()
                       << ",\"consumed\":" << session.ids().size()
-                      << ",\"forward_tokens\":" << (forward.completed_forward_tokens + prefill_tokens)
+                      << ",\"forward_tokens\":" << (forward.completed_forward_tokens + direct_tokens + prefill_tokens)
                       << ",\"chunks\":[";
             for (size_t i = 0; i < completed_positions.size(); ++i) {
                 if (i) std::cout << ',';
@@ -1412,17 +1443,16 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "]}" << std::endl;
         } else if (command == "decode") {
             int32_t token; std::string extra;
-            if (!(in >> token) || (in >> extra) || token < 0 || token >= forward.vocab()) {
+            if (!(in >> token) || (in >> extra) || token < 0 || token >= vocabulary) {
                 error_reply("decode requires one selected token"); continue;
             }
-            const int64_t position = session.ids().size(); int32_t unused = 0; pool_failed = false;
+            const int64_t position = session.ids().size(); pool_failed = false;
             auto timer = std::chrono::steady_clock::now();
             const bool prepared = session.begin(position, 1, error);
             decode_prepare_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-timer).count();
             if (!prepared) { error_reply(error); continue; }
             timer = std::chrono::steady_clock::now();
-            const bool computed = forward.run(1, &token, position, pool, user, &unused, error) &&
-                !pool_failed && forward.commit(1, error) && forward.copy_logits(0, logits.data());
+            const bool computed = decode(token, position);
             decode_compute_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-timer).count();
             if (!computed) { error_reply(error); continue; }
             timer = std::chrono::steady_clock::now();
@@ -1430,7 +1460,8 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             decode_finish_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-timer).count();
             if (!finished) { error_reply(error); continue; }
             ++decode_timed_tokens;
-            std::cout << "{\"status\":\"ok\",\"operator\":\"normal-verifier-decode\",\"position\":" << position << ",\"count\":1,\"consumed\":" << session.ids().size() << ",\"chunks\":[[" << position << ",1]]}" << std::endl;
+            std::cout << "{\"status\":\"ok\",\"operator\":\"" << decode_operator << "\",\"position\":" << position
+                      << ",\"count\":1,\"consumed\":" << session.ids().size() << ",\"chunks\":[[" << position << ",1]]}" << std::endl;
         } else if (command == "capture") {
             auto image = session.freeze(error);
             if (!image) { error_reply(error); continue; }
@@ -1483,7 +1514,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             int64_t token;
             bool valid = bool(input);
             while (input >> token) {
-                if (token < 0 || token >= forward.vocab() || ids.size() >= (size_t)state.max_cells) {
+                if (token < 0 || token >= vocabulary || ids.size() >= (size_t)state.max_cells) {
                     valid = false; break;
                 }
                 ids.push_back((int32_t)token);
@@ -1495,7 +1526,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 std::cout << "{\"status\":\"ok\",\"hit\":false}" << std::endl;
                 continue;
             }
-            if (image->next_logits.size() != (size_t)forward.vocab() ||
+            if (image->next_logits.size() != (size_t)vocabulary ||
                 !session.restore_host(*image, ids, image->next_logits, error)) {
                 error_reply(error.empty() ? "invalid cached frontier extent" : error); continue;
             }
@@ -1526,17 +1557,17 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             int64_t token;
             bool valid = bool(inputs);
             while (inputs >> token) {
-                if (token < 0 || token >= forward.vocab() || ids.size() >= (size_t)state.max_cells) {
+                if (token < 0 || token >= vocabulary || ids.size() >= (size_t)state.max_cells) {
                     valid = false; break;
                 }
                 ids.push_back((int32_t)token);
             }
             std::ifstream frontier(logits_path, std::ios::binary | std::ios::ate);
-            const auto bytes = (std::streamsize)forward.vocab()*sizeof(float);
+            const auto bytes = (std::streamsize)vocabulary*sizeof(float);
             if (!valid || !inputs.eof() || ids.empty() || !frontier || frontier.tellg() != bytes) {
                 error_reply("invalid cold history or frontier extent"); continue;
             }
-            std::vector<float> next_logits((size_t)forward.vocab());
+            std::vector<float> next_logits((size_t)vocabulary);
             frontier.seekg(0);
             frontier.read((char*)next_logits.data(), bytes);
             if (!frontier) { error_reply("incomplete cold frontier"); continue; }
@@ -1585,7 +1616,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             const auto h = branch_digest_counters();
             const auto snapshots = BranchSession::snapshot_counters();
             std::cout << "{\"status\":\"ok\",\"consumed\":" << session.ids().size()
-                      << ",\"forward_tokens\":" << (forward.completed_forward_tokens + prefill_tokens)
+                      << ",\"forward_tokens\":" << (forward.completed_forward_tokens + direct_tokens + prefill_tokens)
                       << ",\"prefill_tokens\":" << prefill_tokens
                       << ",\"prefill_chunks\":" << prefill_chunks << ",\"grammar_selection_calls\":" << grammar_selection_calls << ",\"grammar_selection_logit_bytes\":" << grammar_selection_logit_bytes << ",\"grammar_selection_mask_bytes\":" << grammar_selection_mask_bytes << ",\"sampling_calls\":" << sampling_calls << ",\"sampling_logit_bytes\":" << sampling_logit_bytes << ",\"sampling_mask_bytes\":" << sampling_mask_bytes << ",\"sampling_ns\":" << sampling_ns << ",\"sampling_v2_calls\":" << sampling_v2_calls << ",\"sampling_v2_logit_bytes\":" << sampling_v2_logit_bytes << ",\"sampling_v2_mask_bytes\":" << sampling_v2_mask_bytes << ",\"sampling_v2_ns\":" << sampling_v2_ns << ",\"sampling_v3_calls\":" << sampling_v3_calls << ",\"sampling_v3_logit_bytes\":" << sampling_v3_logit_bytes << ",\"sampling_v3_mask_bytes\":" << sampling_v3_mask_bytes << ",\"sampling_v3_ns\":" << sampling_v3_ns << ",\"sampling_mixed_dry_calls\":" << sampling_mixed_dry_calls << ",\"sampling_mixed_dry_ns\":" << sampling_mixed_dry_ns << ",\"sampling_mixed_dry_logit_bytes\":" << sampling_mixed_dry_logit_bytes << ",\"sampling_mixed_dry_mask_bytes\":" << sampling_mixed_dry_mask_bytes << ",\"sampling_v4_calls\":" << sampling_v4_calls << ",\"sampling_v4_logit_bytes\":" << sampling_v4_logit_bytes << ",\"sampling_v4_mask_bytes\":" << sampling_v4_mask_bytes << ",\"sampling_v4_ns\":" << sampling_v4_ns << ",\"sampling_image_dry_combination_calls\":" << sampling_image_dry_combination_calls << ",\"sampling_v5_calls\":" << sampling_v5_calls << ",\"sampling_v5_logit_bytes\":" << sampling_v5_logit_bytes << ",\"sampling_v5_mask_bytes\":" << sampling_v5_mask_bytes << ",\"sampling_v5_ns\":" << sampling_v5_ns << ",\"sampling_mirostat2_calls\":" << sampling_mirostat2_calls << ",\"sampling_mirostat2_logit_bytes\":" << sampling_mirostat2_logit_bytes << ",\"sampling_mirostat2_mask_bytes\":" << sampling_mirostat2_mask_bytes << ",\"sampling_mirostat2_ns\":" << sampling_mirostat2_ns << ",\"sampling_adaptive_p_calls\":" << sampling_adaptive_p_calls << ",\"sampling_adaptive_p_logit_bytes\":" << sampling_adaptive_p_logit_bytes << ",\"sampling_adaptive_p_mask_bytes\":" << sampling_adaptive_p_mask_bytes << ",\"sampling_adaptive_p_ns\":" << sampling_adaptive_p_ns << ",\"sampling_v5_activation_draws\":" << sampling_v5_activation_draws << ",\"sampling_v5_activated_calls\":" << sampling_v5_activated_calls << ",\"sampling_v5_removed_candidates\":" << sampling_v5_removed_candidates << ",\"typical_filter_calls_v5\":" << typical_filter_calls_v5 << ",\"dynatemp_filter_calls_v5\":" << dynatemp_filter_calls_v5 << ",\"dry_penalized_candidates_v5\":" << dry_penalized_candidates_v5 << ",\"typical_filter_calls\":" << typical_filter_calls << ",\"dynatemp_filter_calls\":" << dynatemp_filter_calls << ",\"dry_penalized_candidates_v4\":" << dry_penalized_candidates_v4 << ",\"dry_penalized_candidates\":" << dry_penalized_candidates
                       << ",\"decode_prepare_ns\":" << decode_prepare_ns

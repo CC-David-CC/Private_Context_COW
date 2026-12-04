@@ -28,6 +28,7 @@ import weakref
 from .store import IntegrityError, InvalidOperation
 from .pools import normalize_gpu_selection
 from .input_spans import InputHistory
+from .execution_receipt import DIRECT_RESUME_CONTRACT, validate_direct_schedule
 from .vision_execution import (VISION_PROTOCOL, RESUME_CONTRACT, POSITION_CONVENTION,
                                input_binding, placements, validate_boundary)
 
@@ -304,7 +305,9 @@ class _NativeRequest:
         self.backend.process.stdin.flush()
 
     def _finish(self, response, *, cancelled=False):
-        if (response.get('status') != 'ok' or response.get('operator') != 'normal-verifier-decode'
+        execution = self.backend.profile['execution']
+        operator = execution.get('generated_operator', 'normal-verifier-decode')
+        if (response.get('status') != 'ok' or response.get('operator') != operator
                 or type(response.get('generated')) is not int or response['generated'] != self.count
                 or type(response.get('consumed')) is not int or response['consumed'] != self.initial+self.count
                 or type(response.get('forward_tokens')) is not int
@@ -320,7 +323,9 @@ class _NativeRequest:
         try:
             local = dict(receipt, position=0,
                          chunks=[[p-self.initial,n] for p,n in receipt['chunks']])
-            validate_operator_schedule([local],self.tokens,1)
+            validate = (validate_direct_schedule if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+                        else validate_operator_schedule)
+            validate([local],self.tokens,1)
         except (ValueError,TypeError) as error:
             raise IntegrityError('Missing or invalid native request receipt') from error
         self.backend.last_execution_receipt = receipt
@@ -477,20 +482,24 @@ class StrataBackend:
         self.stats = dict(consumed_tokens=0, checkpoint_export_bytes=0, checkpoint_import_bytes=0,
             contexts_created=0, contexts_freed=0, lease_acquires=0, lease_releases=0,
             frontier_read_bytes=0, **_validate_model(profile))
-        helper = Path(profile['gguf_reader'])
-        spec = importlib.util.spec_from_file_location('ctt_strata_gguf', helper)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        self._metadata = module.GGUFFile(Path(profile['model_path'])).metadata
-        self._tokens = self._metadata['tokenizer.ggml.tokens']
-        self.vocab_size = len(self._tokens)
-        if self._metadata['general.architecture'] != 'qwen4exp' or self._metadata['tokenizer.ggml.model'] != 'gpt2':
-            raise IntegrityError('Unsupported Strata model/tokenizer architecture')
-        # The inspected tools/strata_tokenizer.py uses this exact GPT-2 byte map.
-        direct = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
-        remaining = [byte for byte in range(256) if byte not in direct]
-        self._byte_map = dict(zip(map(chr, direct + list(range(256, 256 + len(remaining)))), direct + remaining))
+        self._qwen4_tokenizer = None
+        if profile['execution'].get('resume_contract') == DIRECT_RESUME_CONTRACT:
+            self._init_qwen4(command)
+        else:
+            helper = Path(profile['gguf_reader'])
+            spec = importlib.util.spec_from_file_location('ctt_strata_gguf', helper)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            self._metadata = module.GGUFFile(Path(profile['model_path'])).metadata
+            self._tokens = self._metadata['tokenizer.ggml.tokens']
+            self.vocab_size = len(self._tokens)
+            if self._metadata['general.architecture'] != 'qwen4exp' or self._metadata['tokenizer.ggml.model'] != 'gpt2':
+                raise IntegrityError('Unsupported Strata model/tokenizer architecture')
+            # The inspected tools/strata_tokenizer.py uses this exact GPT-2 byte map.
+            direct = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+            remaining = [byte for byte in range(256) if byte not in direct]
+            self._byte_map = dict(zip(map(chr, direct + list(range(256, 256 + len(remaining)))), direct + remaining))
         self._lock = threading.RLock()
         self._active = None
         self._drops = queue.SimpleQueue()
@@ -508,6 +517,9 @@ class StrataBackend:
             ready = self._read()
             if ready.get('status') != 'ready' or ready.get('vocab') != self.vocab_size or ready.get('capacity') != profile['execution']['capacity']:
                 raise IntegrityError('Native geometry differs from pinned profile')
+            if self._qwen4_tokenizer and (ready.get('prefill_operator'), ready.get('generated_operator')) != (
+                    'serial-prefill', 'direct-decode'):
+                raise IntegrityError('Native text operators differ from the pinned Qwen4 profile')
             _validate_selected_token_capability(profile, ready)
             _validate_grammar_selection_capability(profile, ready)
             _validate_sampling_capability(profile,ready)
@@ -547,6 +559,37 @@ class StrataBackend:
 
     def validate_execution_profile(self):
         _validate_execution(self.profile,environment=self._process_environment)
+
+    def _init_qwen4(self, command):
+        from tools.qwen4_tokenizer import Qwen4Tokenizer
+        profile = self.profile
+        execution = profile['execution']
+        checkpoint = Path(profile['model_path'])
+        if (execution.get('generated_operator') != 'direct-decode' or execution.get('prefill_chunk') != 1
+                or execution.get('vision_protocol') is not None or len(command) not in (5, 7)
+                or command[1] != '--qwen4-native' or Path(command[2]) != checkpoint
+                or command[4] != str(execution['capacity'])):
+            raise IntegrityError('Invalid Qwen4 SafeTensors worker binding')
+        pins = profile['model_files']
+        if command[3] not in profile['native_build']['sha256']:
+            raise IntegrityError('Qwen4 worker plan is missing its execution hash')
+        require = ('config.json', 'generation_config.json', 'model.safetensors.index.json',
+                   'tiktoken.model', 'tokenizer_config.json', 'encoding_qwen4.py')
+        if any(str(checkpoint/name) not in pins for name in require):
+            raise IntegrityError('Qwen4 model hash receipt omits required snapshot metadata')
+        index = json.loads((checkpoint/'model.safetensors.index.json').read_text())
+        if any(str(checkpoint/shard) not in pins for shard in set(index['weight_map'].values())):
+            raise IntegrityError('Qwen4 model hash receipt omits a checkpoint shard')
+        self._metadata = json.loads((checkpoint/'config.json').read_text())
+        self._qwen4_tokenizer = Qwen4Tokenizer(checkpoint)
+        self.vocab_size = self._qwen4_tokenizer.vocab_size
+        gen = json.loads((checkpoint/'generation_config.json').read_text())
+        if (self._metadata.get('model_type') != 'qwen4_moe'
+                or self._metadata['text_config']['vocab_size'] != self.vocab_size
+                or gen['eos_token_id'] != execution.get('eos_tokens')):
+            raise IntegrityError('Qwen4 checkpoint vocabulary or stop IDs differ from its profile')
+        self._metadata['general.architecture'] = 'qwen4_moe'
+        self._metadata['qwen4_moe.rope.freq_base'] = self._metadata['text_config']['rope_parameters']['rope_theta']
 
     def metadata(self, key):
         value = self._metadata.get(key)
@@ -708,6 +751,8 @@ class StrataBackend:
     def piece(self, token):
         if type(token) is not int or not 0 <= token < self.vocab_size:
             raise InvalidOperation('Invalid token ID')
+        if getattr(self, '_qwen4_tokenizer', None) is not None:
+            return self._qwen4_tokenizer.token_bytes(token)
         try:
             return bytes(self._byte_map[c] for c in self._tokens[token])
         except KeyError as error:
@@ -792,7 +837,7 @@ class StrataBackend:
         return self._consume(lease, ids, 'feed')
 
     def consume_generated(self, lease, ids):
-        if self.profile['execution'].get('generated_operator') == 'normal-verifier-decode':
+        if self.profile['execution'].get('generated_operator') in ('normal-verifier-decode', 'direct-decode'):
             if len(ids) != 1:
                 raise InvalidOperation('Generated decode requires one consumed token')
             return self._consume(lease, ids, 'decode')
@@ -802,7 +847,7 @@ class StrataBackend:
         self._check(lease)
         execution = self.profile['execution']
         if (execution.get('native_request_protocol') != 'consumed-greedy-ack-v1'
-                or execution.get('generated_operator') != 'normal-verifier-decode'):
+                or execution.get('generated_operator') not in ('normal-verifier-decode', 'direct-decode')):
             raise InvalidOperation('Pinned backend does not support native greedy requests')
         if getattr(self, '_protocol_failed', False):
             raise IntegrityError('Native request protocol failed; restart the backend')
@@ -852,12 +897,16 @@ class StrataBackend:
         if after - before != len(ids) or response['consumed'] != lease.consumed + len(ids):
             raise IntegrityError('Completed native work/frontier mismatch')
         contract = self.profile['execution'].get('resume_contract')
-        if contract in ('identical-native-batches-v1','identical-native-operators-v1',RESUME_CONTRACT):
+        if contract in ('identical-native-batches-v1','identical-native-operators-v1',RESUME_CONTRACT,DIRECT_RESUME_CONTRACT):
             from .execution_receipt import tokens_digest, validate_schedule, validate_operator_schedule
             validate = validate_schedule if contract == 'identical-native-batches-v1' else validate_operator_schedule
             receipt = {key: response.get(key) for key in ('operator','position','count','chunks')}
             receipt['tokens_sha256'] = tokens_digest(ids)
-            expected_operator = 'normal-verifier-decode' if command == 'decode' else 'batched-prefill'
+            if contract == DIRECT_RESUME_CONTRACT:
+                validate = validate_direct_schedule
+                expected_operator = 'direct-decode' if command == 'decode' else 'serial-prefill'
+            else:
+                expected_operator = 'normal-verifier-decode' if command == 'decode' else 'batched-prefill'
             if receipt['operator'] != expected_operator:
                 raise IntegrityError('Native command operator receipt mismatch')
             # Validate the native response against the request before publishing

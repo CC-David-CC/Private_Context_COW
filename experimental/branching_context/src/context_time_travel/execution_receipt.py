@@ -4,6 +4,9 @@ import json
 import struct
 
 
+DIRECT_RESUME_CONTRACT = 'identical-direct-operators-v1'
+
+
 def tokens_digest(ids):
     return hashlib.sha256(struct.pack('<'+'q'*len(ids), *ids)).hexdigest()
 
@@ -19,6 +22,12 @@ def validate_schedule(schedule, history, chunk_limit):
 
 def validate_operator_schedule(schedule, history, chunk_limit):
     return _validate_schedule(schedule, history, chunk_limit, {'batched-prefill','normal-verifier-decode'})
+
+
+def validate_direct_schedule(schedule, history, chunk_limit):
+    if type(chunk_limit) is not int or chunk_limit < 1:
+        raise ValueError('Invalid direct prefill chunk limit')
+    return _validate_schedule(schedule, history, 1, {'serial-prefill', 'direct-decode'})
 
 
 def validate_input_schedule(schedule, history, chunk_limit):

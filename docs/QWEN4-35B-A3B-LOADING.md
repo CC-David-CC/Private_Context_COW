@@ -95,11 +95,41 @@ The reference used Transformers 5.24.1, Torch 2.14.0+cu132 and SafeTensors
 The fixture IDs are `5 123 123 248044 88 248044 248044 88 1045 248319`.
 The CUDA selector also matched a CPU whole-block sort across 16 positions
 spanning the 2,048-cell budget, including ties and each incomplete-tail size.
-The forced-token probe precedes batched prefill, generation, long-context and
-normal PCC client qualification. The existing conversation snapshot test
+The existing conversation snapshot test
 reports `growth never reallocates the retained payload` on both the base
 revision and this build. The Flash Q4 live case still compares byte-for-byte
 after its prefill, capture and decode.
+
+### Native branch worker and HTTP text
+
+The Qwen4 worker uses PCC's existing request protocol and controller. It
+receipts prompt tokens as `serial-prefill` and generated or forced tokens
+as `direct-decode`. One forward consumes one token. Serving uses the pinned
+Qwen4 segment renderer and stop IDs 248046 and 248044.
+
+On the same RTX PRO 6000, a 58-token chat prompt asked for an explanation of
+virtual memory and copy-on-write. Each variant generated 512 tokens twice,
+with identical token IDs on repeat. The counts below come from the consumed
+token stream including acknowledgement overhead, after checkpoint startup.
+The 512-token timing run disabled early stopping. Separate checks cancelled
+after three tokens and stopped on a supplied single-token stop ID.
+
+| Native branch worker | BF16 | FP8 |
+| --- | ---: | ---: |
+| Serial prefill wall seconds | 0.589 | 0.517 |
+| Generated tokens/s, first run | 92.18 | 97.23 |
+| First generated token after prefill, ms | 12.05 | 10.52 |
+| 4,096-token split feed and forced decode, seconds | 35.78 | 36.69 |
+
+Each 4,096-token frontier was byte-identical for a single feed and for
+multiple feeds split across the 2,048-token sparse-attention boundary.
+The cutoff accepted exactly 4,096 tokens and refused one extra decode.
+For each checkpoint, a loopback PCC HTTP client created a text context
+and consumed a 32-token streamed answer through its terminal completion.
+G0 passed 58 tests, the existing HTTP suite passed 15 tests, and the live
+Flash Q4 regression reproduced all 248,320 logits byte for byte.
+These measurements cover serial prefill. Batched model execution and an
+independent medium-context trace are pending.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -218,3 +248,15 @@ ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure
 
 To exercise file-backed FP8 rows, add `--ngram-placement file` when generating
 the load plan and use fresh paths for the plan and readback directory.
+
+The profile builder hashes the model shards, native worker, selected Python
+runtime sources, and execution plan. The plan is part of the execution
+identity, so placing the same FP8 n-gram weights differently keeps the model
+identity and changes the execution identity.
+
+```sh
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096
+PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 -m serve.cow_http \
+  --profile "$WORK/profile.json" --store "$WORK/store" --text
+```

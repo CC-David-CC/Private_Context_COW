@@ -7,7 +7,10 @@ from pathlib import Path
 import sys
 from types import ModuleType
 
-from safetensors_source import json_object
+if __package__:
+    from .safetensors_source import json_object
+else:
+    from safetensors_source import json_object
 
 
 ENCODER_SHA256 = "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"
@@ -68,6 +71,8 @@ def _specials(data):
 
 
 class Qwen4Tokenizer:
+    vocab_size = VOCAB_SIZE
+
     def __init__(self, directory):
         from tiktoken import Encoding
 
@@ -107,3 +112,6 @@ class Qwen4Tokenizer:
 
     def decode(self, ids, errors="replace"):
         return self.encoding.decode(ids, errors=errors)
+
+    def token_bytes(self, token):
+        return self.encoding.decode_single_token_bytes(token)

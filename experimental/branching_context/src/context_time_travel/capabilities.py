@@ -6,6 +6,8 @@ model/profile, payload, controller and input checks still apply at admission.
 from dataclasses import asdict, dataclass
 import re
 
+from .execution_receipt import DIRECT_RESUME_CONTRACT
+
 
 class CapabilityError(ValueError):
     pass
@@ -72,10 +74,15 @@ def describe_dense(profile):
 
 def describe_strata(profile, ready):
     e = _identity(profile)
+    direct = e.get('resume_contract') == DIRECT_RESUME_CONTRACT
+    operator = 'direct-decode' if direct else 'normal-verifier-decode'
     if (profile.get('backend') != 'strata'
-            or e.get('resume_contract') not in ('identical-native-operators-v1', 'identical-mixed-native-operators-v1')
-            or e.get('generated_operator') != 'normal-verifier-decode'):
+            or e.get('resume_contract') not in ('identical-native-operators-v1', 'identical-mixed-native-operators-v1',
+                                                DIRECT_RESUME_CONTRACT)
+            or e.get('generated_operator') != operator):
         raise CapabilityError('Unknown Strata continuation protocol')
+    if direct and (ready.get('prefill_operator'),ready.get('generated_operator')) != ('serial-prefill',operator):
+        raise CapabilityError('Native capability differs from the pinned token operators')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:
