@@ -147,6 +147,51 @@
     "cold_controller_exact": true,
     "cold_frontier_sha256": "a45438160bcebfff73edc21de5da8ebf0af0086441e2969191c66789fd7f7846"
   },
+  "durable_stream_cumulative_gate_attempt": {
+    "g0_passed": 58,
+    "g1_passed": 27,
+    "g1_status": "pass",
+    "g1_execution_profile_id": "9c8f9eaba970ead83bb1b1547331b08dee5c0dbdfc3f50f39d982446216207d7",
+    "checkpoint_cache_bytes": 17179869184,
+    "g2_test_count": 19,
+    "g2_passed": 11,
+    "g2_failures": 2,
+    "g2_errors": 6,
+    "g2_status": "fail",
+    "g3_through_g5_cumulative_status": "not run",
+    "gate_log_sha256": "eca98bb48747f11df1c003f827d9da2fd45b336af64b6516596aa67bf4d48705",
+    "numerical_report_sha256": "fa12a0227641ded489c0c1cb7e4d52a91099f0ccab24504035ee728fa114c3c8",
+    "max_absolute_error_in_recorded_comparisons": 0.0
+  },
+  "persisted_source_crash_probe": {
+    "raw_summary_sha256": "6521ce2c0a8e1a713178d58e540d4a84d57f276358ae184d572d458e3e885fe0",
+    "before_snapshot_publish_exit": 73,
+    "after_token_consume_exit": 73,
+    "source_tip_preserved": true,
+    "no_new_published_snapshots": true,
+    "strict_restart_forwards": 0,
+    "exact_source_logits": true
+  },
+  "plain_sampled_rebuild": {
+    "runtime_revision": "d0f7011a4bd657822af6e6b5e1d8feef44190e26",
+    "source_precisions": ["BF16", "FP8"],
+    "raw_summary_sha256_each": "664b089302bd988d3896bf1a8e140c8e0b23e4e92ec3cd5aa9d6add4cf6c55dd",
+    "rebuild_forwards_each": 22,
+    "strict_restart_forwards_each": 0,
+    "retained_rng_draw_cursor": 8,
+    "resumed_tokens_each": 6,
+    "exact_resumed_snapshot_and_logits": true,
+    "inconsistent_controller_refused_before_forward_work": true,
+    "focused_cpu_tests_passed": 28
+  },
+  "bf16_router_input_diagnostic": {
+    "raw_summary_sha256": "6ebe93c82f1cc178045934bffc998c80fc4f4800f29b545d3fcc4f29291e0f1e",
+    "positions": [76, 277],
+    "first_changed_layers": [36, 24],
+    "fp64_reference_input_margins": [0.000017733776073391994, 0.000005707436831592361],
+    "fp64_native_input_margins": [-0.00002079216081085633, -0.0000009201690236437798],
+    "input_changes_preserve_divergent_routes_at_fp64_precision": true
+  },
   "regressions": {
     "combined_cuda_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
     "optimized_cuda_source_revision": "1f62ff7f4bbfbab72ffa931de230009d1befb8d4",

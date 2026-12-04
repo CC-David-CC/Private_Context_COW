@@ -187,6 +187,12 @@ state identity. Earlier derived states need their original profile or explicit
 reconstruction. The Flash Q4 SHA-256 was reproduced, and both CUDA RoPE and
 eight-head QSA parity tests passed.
 
+Recomputing the two contested router dot products in FP64 on the measured
+inputs preserved each worker's expert choice. The position-76 margin was
+`+1.77e-5` with the reference input and `-2.08e-5` with the native input.
+The position-277 margins were `+5.71e-6` and `-9.20e-7`. The first route
+disagreements were already present in the router inputs.
+
 ### Hot fork evidence
 
 The native worker uses the existing CUDA VMM page tables for attention K/V
@@ -806,6 +812,21 @@ After deliberate numerical eviction, strict restore failed before forward
 work. Explicit reconstruction replayed 16,464 positions and reproduced
 all 248,320 logits byte for byte.
 
+The existing G2 crash worker also ran from a separately persisted FP8
+source. Both injected termination points exited with code 73. The branch
+tip and canonical snapshot set were preserved. A third worker reopened the
+source with zero prefix forwards and exact logits.
+
+### Explicit reconstruction of sampled text
+
+Both official checkpoints rebuilt a plain sampled text branch after
+deliberate numerical eviction. Each rebuild replayed 22 consumed positions
+and preserved the saved RNG cursor of eight draws. Resuming produced the
+same six sampled tokens, snapshot identity and full logits. A fresh worker
+then strictly restored the new checkpoint with zero prefix forwards and
+the same controller. A missing strict checkpoint and an inconsistent
+retained controller were refused before any forward work.
+
 ### Durable Python token streams
 
 The execution profile option `--durable-token-stream` saves the numerical
@@ -900,8 +921,12 @@ initial 1 GiB cache evicted their unpersisted source images. The remaining
 direct stream case clears its sole materialization and expects a subsequent
 logit read to reconstruct it implicitly. The strict read refused it.
 That case passed separately with the durable Python stream option above.
-The initial cumulative runner stopped at G1. The HTTP checkpoint and explicit
-reconstruction results above cover a separate bounded workflow.
+The full rerun then passed all 27 G1 cases on the file-backed FP8 profile
+with durable streams, the corrected fixture, and the 16 GiB checkpoint
+cache. G2 passed 11 of 19 cases. Several legacy G2 fixtures open an
+unpersisted source in a child process or expect a logit read to rebuild
+state implicitly after eviction. Those cases fail on the explicit
+reconstruction contract. The cumulative runner stopped at G2.
 
 ## Reproduce
 
@@ -990,6 +1015,10 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-file.model" "$BUILD/st
   "$WORK/durable-stream.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
   --fp8-indexer --defer-branch-pools --durable-token-stream
 python3 tools/test_qwen4_durable_stream.py "$WORK/durable-stream.json" "$WORK/durable-stream-fault"
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-file.model" "$BUILD/strata-branch" \
+  "$WORK/sampled-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --defer-branch-pools
+python3 tools/test_qwen4_sampled_rebuild.py "$WORK/sampled-profile.json" "$WORK/sampled-rebuild"
 ```
 
 For BranchWrite, build the FP8 profile with `--capacity 16384 --prefill-chunk 32`
