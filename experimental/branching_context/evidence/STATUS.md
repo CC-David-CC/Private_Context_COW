@@ -1,3 +1,9 @@
+The FP8 vLLM worker completed the BranchWrite two-candidate coding workflow
+across a server restart. Both repairs passed their two tests, and all eight
+model calls used zero prefix forwards. Both checkpoint precisions also
+qualified the explicit greedy settings sent by the coding client.
+[Workflow receipt](runs/qwen4-vllm-grammar-text-20261204.json)
+
 Both Qwen4 vLLM reference profiles resumed a partial BranchWrite grammar
 in a new server with five new forwards, zero prefix replay and an exact
 match on all 248,320 final logits. An explicit rebuild without a numerical

@@ -90,5 +90,141 @@
     "Tool-based coding",
     "Image and video",
     "Sampling and MTP"
-  ]
+  ],
+  "explicit_greedy": {
+    "vllm_commit": "ea5a83085b35a8580f134c139496cbf0bcbccb2c",
+    "pcc_commit": "00ba9de3f9d9fd9281c710a3bbfbaa263a098af8",
+    "execution_profile_ids": {
+      "fp8": "e7a6e1a9cfacc703f34f18ce6633e7f8b5df3cae9ce54edc36a1d59e9b734768",
+      "bf16": "06eaa514caaaf1113974a398ea8ee061d7ca8ce289d7b85fc55b0b3c37f64bd5"
+    },
+    "command_option": "--explicit-greedy",
+    "controller_schema": 3,
+    "next_draw_at_partial_boundary": 0,
+    "max_raw_logit_error_against_implicit_greedy_terminal": 0,
+    "matched_independent_torch_lengths": [
+      67,
+      2055
+    ],
+    "warm_forward_tokens": 5,
+    "cold_forward_tokens": 5,
+    "cold_prefix_forwards": 0,
+    "explicit_reconstruction_forwards": 30,
+    "reconstructed_checkpoint_bytes_match": true,
+    "policy_and_grammar_cpu_tests": 42,
+    "additional_sampler_cpu_tests": 36,
+    "g0_tests_passed": 58
+  },
+  "coding_workflow_fp8": {
+    "partial": "step_budget_exhausted",
+    "partial_exit": 3,
+    "selected": "first",
+    "candidates": [
+      {
+        "inventory": "62850defeeb0b4aee293bae16de6fc9d7990d69201f25409c87c24ec14d62796",
+        "name": "first",
+        "result_sha256": "adb501ca6130d6318aa552ca2673d73236bb3e08a1e5ae7c1c8aa68550e0ec4b",
+        "verified": true,
+        "world": "first"
+      },
+      {
+        "inventory": "fc9da88543f9505613bc855d5c84c0acbb4488fe78bc9898ead6d00ca4dc5c88",
+        "name": "second",
+        "result_sha256": "da7968c64212e1553085db1a7c7bb210294ecaeaa4e4ff2fba02ae9636e96550",
+        "verified": true,
+        "world": "second"
+      }
+    ],
+    "repairs": {
+      "first": "def add(a, b):\n    return a + b\n",
+      "second": "def add(a, b):\n    return sum((a, b))\n"
+    },
+    "profile": "c4386ffa99f6619fc63cfb7ed9b6a23a095502d166b7f1e72ec150d1ce62b1aa",
+    "commit_sources": "explicit_greedy",
+    "mtp_depth": 0,
+    "capacity_tokens": 6144,
+    "thinking": "off",
+    "initial_budget_steps": 80,
+    "resume_budget_steps": 450,
+    "distinct_server_processes": true,
+    "independent_tests_passed_per_candidate": 2,
+    "model_calls": {
+      "before_restart": [
+        {
+          "source_positions": 361,
+          "final_positions": 1381,
+          "new_forwards": 1020,
+          "generated": 18,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        },
+        {
+          "source_positions": 361,
+          "final_positions": 1382,
+          "new_forwards": 1021,
+          "generated": 18,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        },
+        {
+          "source_positions": 1381,
+          "final_positions": 2052,
+          "new_forwards": 671,
+          "generated": 37,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        },
+        {
+          "source_positions": 1382,
+          "final_positions": 2048,
+          "new_forwards": 666,
+          "generated": 40,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        },
+        {
+          "source_positions": 2052,
+          "final_positions": 2694,
+          "new_forwards": 642,
+          "generated": 23,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        }
+      ],
+      "after_restart": [
+        {
+          "source_positions": 2048,
+          "final_positions": 2691,
+          "new_forwards": 643,
+          "generated": 23,
+          "prefix_forwards": 0,
+          "full_rows_exported": 3
+        },
+        {
+          "source_positions": 2694,
+          "final_positions": 3378,
+          "new_forwards": 684,
+          "generated": 62,
+          "prefix_forwards": 0,
+          "full_rows_exported": 3
+        },
+        {
+          "source_positions": 2691,
+          "final_positions": 3365,
+          "new_forwards": 674,
+          "generated": 63,
+          "prefix_forwards": 0,
+          "full_rows_exported": 2
+        }
+      ]
+    },
+    "commands": [
+      "branchwrite connect \"$URL\"",
+      "branchwrite code \"$PROJECT\" --connection \"$CONNECTION\" --state \"$STATE\" --branch calculator-repair --thinking off --instructions compact --read test_calculator.py --edit calculator.py --test-command \"python3 -m unittest -q\" --shell-timeout 20 --max-steps 80 --explore --approach \"$DIRECT_ADDITION\" --approach \"$TUPLE_SUM\" --select-candidate first --task \"$TASK\"",
+      "branchwrite resume \"$STATE\" --max-steps 450",
+      "python3 -m unittest -q"
+    ],
+    "driver_note": "The first harness treated exit 3 as an error. The CLI recorded its expected bounded stop. The fresh server resumed that exact workflow after reading its saved status. Both candidates completed.",
+    "source_calculator_bytes_preserved": true
+  }
 }

@@ -335,6 +335,13 @@ required explicit reconstruction, which reproduced its entire payload in
 30 forwards on each profile.
 [Grammar and reconstruction receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-grammar-text-20261204.json)
 
+On the vLLM FP8 worker, the BranchWrite CLI also completed the two-candidate
+calculator repair across a server restart. Both private workspaces passed
+their two tests and BranchWrite selected the first. All eight model calls
+forwarded exactly the newly appended and generated positions. Both FP8
+and BF16 passed the explicit greedy grammar-controller restart.
+[CLI and controller results](../experimental/branching_context/evidence/runs/qwen4-vllm-grammar-text-20261204.json)
+
 ### BranchWrite still-image workflow
 
 Both official source checkpoints produced the same 333 vision tensors. The
