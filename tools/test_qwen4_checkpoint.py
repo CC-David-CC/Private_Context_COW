@@ -182,15 +182,62 @@ def verify_weight_views(ck):
     return count
 
 
+def verify_device_weights(ck, directory):
+    """Compare native load transforms with Torch indexing and format conversions."""
+    import torch
+
+    g = ck.geometry
+    order = torch.arange(g.gdn_value_heads).reshape(g.gdn_key_heads, -1).T.reshape(-1)
+    width = g.gdn_head_dim
+    lanes = (order[:, None] * width + torch.arange(width)).reshape(-1)
+    qk = 2 * g.gdn_key_heads * width
+    qkv = torch.cat((torch.arange(qk), qk + lanes))
+    transforms = {
+        "blk.0.attn_qkv.weight": lambda v: v[qkv],
+        "blk.0.attn_gate.weight": lambda v: v[lanes],
+        "blk.0.ssm_out.weight": lambda v: v[:, lanes],
+        "blk.0.ssm_conv1d.weight": lambda v: v[qkv].float(),
+        "blk.0.ssm_alpha.weight": lambda v: v[order],
+        "blk.0.ssm_beta.weight": lambda v: v[order],
+        "blk.0.ssm_dt.bias": lambda v: v[order].float(),
+        "blk.0.ssm_a": lambda v: -v[order].float().exp(),
+        "blk.0.ssm_norm.weight": lambda v: v.float(),
+        "blk.0.hc_attn_norm.weight": lambda v: 1.0 + v.float(),
+        "blk.1.ple_conv1d.weight": lambda v: v.half(),
+        "blk.1.ple_norm_conv.weight": lambda v: 1.0 + v.float(),
+        "blk.3.indexer.q_norm.weight": lambda v: 1.0 + v.float(),
+        "output_hc_norm.weight": lambda v: 1.0 + v.float(),
+    }
+    max_exp_error = 0.0
+    for name, transform in transforms.items():
+        source = ck.trunk[name].values
+        with source.path.open("rb") as shard:
+            raw = bytearray(source.read(shard))
+        values = torch.frombuffer(raw, dtype=torch.bfloat16).reshape(source.shape)
+        expect = transform(values).contiguous()
+        actual = bytearray((directory / name).read_bytes())
+        if name == "blk.0.ssm_a":
+            observed = torch.frombuffer(actual, dtype=torch.float32)
+            torch.testing.assert_close(observed, expect, rtol=3.6e-7, atol=0.0)
+            max_exp_error = (observed - expect).abs().max().item()
+        elif actual != expect.view(torch.uint8).numpy().tobytes():
+            raise AssertionError(f"device weight differs from Torch reference for {name}")
+    return {"exact": len(transforms) - 1, "negative_exp_max_abs_error": max_exp_error}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference-checkpoint", type=Path,
                         help="check the official local checkpoint with Transformers, Torch and SafeTensors")
+    parser.add_argument("--native-readback", type=Path, help="compare qwen4_model_readback against Torch")
     args, remaining = parser.parse_known_args()
     if args.reference_checkpoint is None:
         unittest.main(argv=[__file__, *remaining])
     else:
         model = Qwen4Checkpoint(args.reference_checkpoint)
-        print(json.dumps({"source_precision": model.precision,
-                          "tokenizer": verify_tokenizer(args.reference_checkpoint),
-                          "exact_weight_checks": verify_weight_views(model)}))
+        report = {"source_precision": model.precision,
+                  "tokenizer": verify_tokenizer(args.reference_checkpoint),
+                  "exact_weight_checks": verify_weight_views(model)}
+        if args.native_readback is not None:
+            report["native_readback"] = verify_device_weights(model, args.native_readback)
+        print(json.dumps(report))

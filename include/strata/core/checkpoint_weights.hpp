@@ -4,9 +4,11 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <istream>
 #include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace strata::core {
@@ -23,14 +25,24 @@ struct CheckpointTensor {
     std::array<uint64_t, 2> scale_block{};
     bool device_resident = false;
     const void* device_data = nullptr;
+    uint64_t device_storage_bytes = 0;
 };
 
-/// Byte-exact staging of source-native weights. File-backed entries are kept as
+struct CheckpointUpload {
+    uint64_t bytes = 0;
+    std::function<void(std::span<const char>, std::span<char>)> convert;
+};
+
+using CheckpointUploadFormat = std::function<CheckpointUpload(const std::string&, const CheckpointTensor&)>;
+
+/// Staging of source-native weights, with optional bounded per-tensor transforms.
+/// File-backed entries are kept as
 /// ranges so the active weight allocation can fit independently of model size.
 class CheckpointWeights {
 public:
     CheckpointWeights(const std::filesystem::path& directory, std::istream& plan,
-                      int device, uint64_t reserve_bytes, bool verify_uploads = false);
+                      int device, uint64_t reserve_bytes, bool verify_uploads = false,
+                      const CheckpointUploadFormat& format = {});
 
     const std::map<std::string, CheckpointTensor>& tensors() const { return tensors_; }
     uint64_t device_bytes() const { return arena_->capacity(); }

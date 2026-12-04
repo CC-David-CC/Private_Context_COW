@@ -349,6 +349,18 @@ class Qwen4Checkpoint:
             out.write(row + "\n")
         return len(rows)
 
+    def write_model_plan(self, out):
+        """Bind the checked source ranges to the engine's trunk geometry."""
+        g = self.geometry
+        values = (g.hidden, g.trunk_layers, g.mtp_layers, g.qsa_interval,
+                  g.query_heads, g.kv_heads, g.head_dim, g.index_heads, g.index_dim,
+                  g.gdn_key_heads, g.gdn_value_heads, g.gdn_head_dim, g.conv_kernel,
+                  g.residual_streams, g.residual_rank, g.experts, g.experts_used, g.expert_width,
+                  g.ple_layer, g.vocab, g.context)
+        out.write(f"strata-qwen4-model-v1 {self.precision}\n")
+        out.write(" ".join(str(value) for value in values) + "\n")
+        return self.write_load_plan(out)
+
 
 IDENTITY_FILES = (
     "config.json", "model.safetensors.index.json", "tiktoken.model", "tokenizer_config.json",
@@ -360,7 +372,9 @@ IDENTITY_FILES = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("--load-plan", type=Path, help="write checked source ranges for strata-load")
+    plan_options = parser.add_mutually_exclusive_group()
+    plan_options.add_argument("--load-plan", type=Path, help="write checked source ranges for strata-load")
+    plan_options.add_argument("--model-plan", type=Path, help="write checked ranges and native model geometry")
     parser.add_argument("--hash-sources", action="store_true", help="stream SHA-256 for all checkpoint shards")
     args = parser.parse_args()
     try:
@@ -388,6 +402,10 @@ def main():
             with args.load_plan.open("x", encoding="utf-8", newline="\n") as out:
                 receipt["mapped_ranges"] = model.write_load_plan(out)
             receipt["load_plan_sha256"] = hashlib.sha256(args.load_plan.read_bytes()).hexdigest()
+        if args.model_plan is not None:
+            with args.model_plan.open("x", encoding="utf-8", newline="\n") as out:
+                receipt["mapped_ranges"] = model.write_model_plan(out)
+            receipt["model_plan_sha256"] = hashlib.sha256(args.model_plan.read_bytes()).hexdigest()
     except (OSError, TypeError, KeyError, ValueError) as exc:
         parser.exit(1, f"Qwen4 checkpoint: {exc}\n")
     print(json.dumps(receipt, sort_keys=True))

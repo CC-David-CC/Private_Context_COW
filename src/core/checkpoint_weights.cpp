@@ -14,6 +14,7 @@ namespace {
 
 constexpr uint64_t alignment = 256;
 constexpr size_t staging_bytes = 8 << 20;
+constexpr size_t max_transform_bytes = 64 << 20;
 constexpr size_t max_rank = 8;
 constexpr size_t sample_bytes = 64;
 
@@ -130,10 +131,10 @@ uint64_t check_ranges(Shards& shards) {
             if (!tensor->device_resident) continue;
             const auto pad = (alignment - capacity % alignment) % alignment;
             const auto available = std::numeric_limits<size_t>::max() - capacity;
-            if (pad > available || tensor->bytes > available - pad) {
+            if (pad > available || tensor->device_storage_bytes > available - pad) {
                 throw std::runtime_error("checkpoint device size overflow");
             }
-            capacity += pad + tensor->bytes;
+            capacity += pad + tensor->device_storage_bytes;
         }
     }
     if (!capacity) throw std::runtime_error("checkpoint range plan has no device weights");
@@ -143,10 +144,22 @@ uint64_t check_ranges(Shards& shards) {
 } // namespace
 
 CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std::istream& plan,
-                                     int device, uint64_t reserve_bytes, bool verify_uploads) {
+                                     int device, uint64_t reserve_bytes, bool verify_uploads,
+                                     const CheckpointUploadFormat& format) {
     Shards shards;
     read_plan(directory, plan, tensors_, shards);
     check_scales(tensors_);
+    std::map<const CheckpointTensor*, CheckpointUpload> transforms;
+    for (auto& [name, tensor] : tensors_) {
+        if (!tensor.device_resident) continue;
+        tensor.device_storage_bytes = tensor.bytes;
+        auto upload = format ? format(name, tensor) : CheckpointUpload{};
+        if (!upload.convert) continue;
+        if (!upload.bytes || upload.bytes > max_transform_bytes || tensor.bytes > max_transform_bytes)
+            throw std::runtime_error("checkpoint transform exceeds its staging limit for " + name);
+        tensor.device_storage_bytes = upload.bytes;
+        transforms.emplace(&tensor, std::move(upload));
+    }
     const auto capacity = check_ranges(shards);
     const auto info = device_info(device);
     if (reserve_bytes > info.free_bytes || capacity > info.free_bytes - reserve_bytes) {
@@ -155,33 +168,48 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
     }
     arena_ = std::make_unique<DeviceArena>(capacity, device);
     std::vector<char> staging(staging_bytes);
+    std::vector<char> converted;
     for (const auto& [file, ranges] : shards) {
         std::ifstream reader(file, std::ios::binary);
         if (!reader) throw std::runtime_error("cannot open checkpoint shard " + file.filename().string());
         for (auto* tensor : ranges) {
             if (!tensor->device_resident) continue;
-            auto* target = static_cast<char*>(arena_->alloc(tensor->bytes, alignment));
+            auto* target = static_cast<char*>(arena_->alloc(tensor->device_storage_bytes, alignment));
             reader.seekg(static_cast<std::streamoff>(tensor->offset));
-            for (uint64_t copied = 0; copied < tensor->bytes;) {
-                const auto count = std::min<uint64_t>(staging.size(), tensor->bytes - copied);
-                if (!reader.read(staging.data(), static_cast<std::streamsize>(count))) {
-                    throw std::runtime_error("short read from checkpoint shard " + file.filename().string());
-                }
-                copy_checked(target + copied, staging.data(), count, cudaMemcpyHostToDevice);
+            const auto upload_piece = [&](const char* data, uint64_t count, uint64_t copied) {
+                copy_checked(target + copied, data, count, cudaMemcpyHostToDevice);
                 if (verify_uploads && copied == 0) {
                     const auto sample = std::min<uint64_t>(sample_bytes, count);
-                    verify_sample(target, staging.data(), sample);
+                    verify_sample(target, data, sample);
                     readback_bytes_ += sample;
                 }
-                if (verify_uploads && copied + count == tensor->bytes && tensor->bytes > sample_bytes) {
-                    const auto sample = std::min<uint64_t>({sample_bytes, count, tensor->bytes - sample_bytes});
-                    verify_sample(target + tensor->bytes - sample, staging.data() + count - sample, sample);
+                const auto extent = tensor->device_storage_bytes;
+                if (verify_uploads && copied + count == extent && extent > sample_bytes) {
+                    const auto sample = std::min<uint64_t>({sample_bytes, count, extent - sample_bytes});
+                    verify_sample(target + extent - sample, data + count - sample, sample);
                     readback_bytes_ += sample;
                 }
-                copied += count;
+            };
+            const auto read_piece = [&](uint64_t count) {
+                if (!reader.read(staging.data(), static_cast<std::streamsize>(count)))
+                    throw std::runtime_error("short read from checkpoint shard " + file.filename().string());
+            };
+            if (const auto it = transforms.find(tensor); it != transforms.end()) {
+                staging.resize(std::max<uint64_t>(staging_bytes, tensor->bytes));
+                converted.resize(tensor->device_storage_bytes);
+                read_piece(tensor->bytes);
+                it->second.convert(std::span(staging.data(), tensor->bytes), converted);
+                upload_piece(converted.data(), converted.size(), 0);
+            } else {
+                for (uint64_t copied = 0; copied < tensor->bytes;) {
+                    const auto count = std::min<uint64_t>(staging_bytes, tensor->bytes - copied);
+                    read_piece(count);
+                    upload_piece(staging.data(), count, copied);
+                    copied += count;
+                }
             }
             tensor->device_data = target;
-            bytes_uploaded_ += tensor->bytes;
+            bytes_uploaded_ += tensor->device_storage_bytes;
             ++ranges_uploaded_;
         }
     }

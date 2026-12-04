@@ -28,6 +28,7 @@
 #endif
 #ifdef STRATA_BRANCH_DRIVER
 #include "strata/core/branch_driver.hpp"
+#include "strata/core/qwen4_model.hpp"
 #endif
 #ifdef STRATA_FRESH_DRIVER
 #include "strata/core/fresh_driver.hpp"
@@ -688,6 +689,9 @@ struct Options {
 };
 
 void usage() {
+#ifdef STRATA_BRANCH_DRIVER
+    std::puts("strata-branch --qwen4-load-only CHECKPOINT MODEL_PLAN");
+#endif
     std::fprintf(stderr,
                  "strata generate --pack DIR --tokens \"1,2,3\" [options]\n"
                  "\n"
@@ -1748,6 +1752,15 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+#ifdef STRATA_BRANCH_DRIVER
+    if (argc > 1 && std::strcmp(argv[1], "--qwen4-load-only") == 0) {
+        if (argc != 4) {
+            std::fprintf(stderr, "usage: strata-branch --qwen4-load-only CHECKPOINT MODEL_PLAN\n");
+            return 2;
+        }
+        return strata::core::qwen4_load_only(argv[2], argv[3]);
+    }
+#endif
 #if (defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)) && !defined(_WIN32)
     // AMD, a file-backed arena (STRATA_ARENA_MMAP): ROCclr copies a pageable source of 1 MiB or more by locking its
     // pages in place (a GPU userptr), and keeps them - so every expert the VRAM fill copied from the mapped

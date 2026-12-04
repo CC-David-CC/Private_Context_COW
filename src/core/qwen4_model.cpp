@@ -1,0 +1,267 @@
+#include "strata/core/qwen4_model.hpp"
+
+#include "strata/kernels/bf16_bits.hpp"
+#include "strata/kernels/f16_bits.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string_view>
+
+namespace strata::core {
+namespace {
+
+constexpr std::string_view trunk_prefix = "trunk/";
+
+bool dense_trunk(std::string_view key) {
+    return key.starts_with(trunk_prefix) && key.find('/', trunk_prefix.size()) == key.npos;
+}
+
+std::string_view weight_role(std::string_view key) {
+    key.remove_prefix(trunk_prefix.size());
+    if (key.starts_with("blk.")) {
+        const auto separator = key.find('.', 4);
+        if (separator == key.npos) throw std::runtime_error("invalid trunk layer name");
+        key.remove_prefix(separator + 1);
+    }
+    return key;
+}
+
+enum class FloatConversion { None, Widen, AddOne, NegativeExp, Fp16 };
+
+FloatConversion float_conversion(std::string_view role) {
+    if (role == "ssm_a") return FloatConversion::NegativeExp;
+    if (role == "ssm_dt.bias" || role == "ssm_norm.weight" || role == "ssm_conv1d.weight")
+        return FloatConversion::Widen;
+    if (role.ends_with("_norm.weight") || role.starts_with("ple_norm_")) return FloatConversion::AddOne;
+    if (role == "ple_conv1d.weight") return FloatConversion::Fp16;
+    return FloatConversion::None;
+}
+
+/// Checkpoint value heads are grouped by their Q/K head. Strata's recurrence
+/// uses modulo pairing. Change the layout on upload so the same state kernels
+/// can index V, gate vectors and the output projection consistently.
+void tile_value_heads(std::span<const char> source, std::span<char> result, std::string_view role,
+                      const ModelGeometry& g, uint64_t row_bytes) {
+    const size_t qk = g.ssm_state_size * g.ssm_k_heads;
+    const size_t value_heads = g.ssm_v_heads;
+    const size_t heads_per_key = g.ssm_v_heads / g.ssm_k_heads;
+    const auto source_head = [&](size_t head) {
+        return (head % g.ssm_k_heads) * heads_per_key + head / g.ssm_k_heads;
+    };
+    if (role == "ssm_out.weight") {
+        const size_t block = g.ssm_state_size * sizeof(uint16_t);
+        for (size_t row = 0; row < source.size(); row += row_bytes) {
+            for (size_t h = 0; h < value_heads; ++h)
+                std::memcpy(result.data() + row + h * block, source.data() + row + source_head(h) * block, block);
+        }
+        return;
+    }
+    const size_t prefix = (role == "ssm_conv1d.weight" || role == "attn_qkv.weight") ? 2 * qk * row_bytes : 0;
+    const bool vector = role == "ssm_a" || role == "ssm_dt.bias" ||
+                        role == "ssm_alpha.weight" || role == "ssm_beta.weight";
+    const size_t block = row_bytes * (vector ? 1 : g.ssm_state_size);
+    std::memcpy(result.data(), source.data(), prefix);
+    for (size_t h = 0; h < value_heads; ++h)
+        std::memcpy(result.data() + prefix + h * block, source.data() + prefix + source_head(h) * block, block);
+}
+
+bool tiled_role(std::string_view role) {
+    return role == "attn_qkv.weight" || role == "attn_gate.weight" || role == "ssm_out.weight" ||
+           role == "ssm_conv1d.weight" || role == "ssm_alpha.weight" || role == "ssm_beta.weight" ||
+           role == "ssm_a" || role == "ssm_dt.bias";
+}
+
+CheckpointUpload trunk_upload(const std::string& name, const CheckpointTensor& tensor, const ModelGeometry& g) {
+    if (!dense_trunk(name)) return {};
+    if (tensor.dtype != SourceDType::Bf16 || tensor.shape.empty() || tensor.shape.size() > 3 ||
+        (tensor.shape.size() == 3 && tensor.shape[1] != 1))
+        throw std::runtime_error("unsupported Qwen4 trunk weight layout for " + name);
+    const auto role = weight_role(name);
+    const auto conversion = float_conversion(role);
+    const bool tile = tiled_role(role) && g.ssm_k_heads != g.ssm_v_heads;
+    if (!tile && conversion == FloatConversion::None) return {};
+    const uint64_t count = tensor.bytes / sizeof(uint16_t);
+    const bool widened = conversion != FloatConversion::None && conversion != FloatConversion::Fp16;
+    if (widened && count > UINT64_MAX / sizeof(float))
+        throw std::runtime_error("Qwen4 checkpoint transform extent overflow for " + name);
+    const uint64_t bytes = widened ? count * sizeof(float) : tensor.bytes;
+    const uint64_t row_bytes = sizeof(uint16_t) * (tensor.shape.size() == 1 ? 1 : tensor.shape.back());
+    if (tile) {
+        const auto rows = static_cast<int64_t>(tensor.shape.front());
+        const auto columns = static_cast<int64_t>(tensor.shape.back());
+        const bool expected = role == "ssm_out.weight" ? rows == g.n_embd && columns == g.ssm_value_dim
+            : role == "attn_qkv.weight" || role == "ssm_conv1d.weight" ? rows == g.ssm_conv_channels
+            : role == "attn_gate.weight" ? rows == g.ssm_value_dim : rows == g.ssm_v_heads;
+        if (!expected) throw std::runtime_error("invalid GDN head layout for " + name);
+    }
+    return {bytes, [&, role, conversion, tile, row_bytes, count](std::span<const char> src, std::span<char> dst) {
+        if (conversion == FloatConversion::None) {
+            tile_value_heads(src, dst, role, g, row_bytes);
+            return;
+        }
+        std::vector<char> tiled;
+        if (tile) {
+            tiled.resize(src.size());
+            tile_value_heads(src, tiled, role, g, row_bytes);
+            src = tiled;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            uint16_t raw;
+            std::memcpy(&raw, src.data() + i * sizeof(raw), sizeof(raw));
+            float value = strata::kernels::f32_from_bf16(raw);
+            if (conversion == FloatConversion::AddOne) value += 1.0f;
+            if (conversion == FloatConversion::NegativeExp) value = -std::exp(value);
+            if (!std::isfinite(value)) throw std::runtime_error("nonfinite checkpoint value for " + name);
+            if (conversion == FloatConversion::Fp16) {
+                const auto narrowed = strata::kernels::f16_from_f32(value);
+                if ((narrowed & 0x7c00) == 0x7c00) throw std::runtime_error("FP16 overflow for " + name);
+                std::memcpy(dst.data() + i * sizeof(narrowed), &narrowed, sizeof(narrowed));
+            } else {
+                std::memcpy(dst.data() + i * sizeof(value), &value, sizeof(value));
+            }
+        }
+    }};
+}
+
+WeightRef trunk_ref(std::string_view role, const CheckpointTensor& tensor) {
+    if (!tensor.device_data) throw std::runtime_error("trunk weight must be device resident");
+    WeightRef ref;
+    ref.data = tensor.device_data;
+    ref.bytes = tensor.device_storage_bytes;
+    ref.src_off = tensor.offset;
+    ref.src_bytes = tensor.bytes;
+    ref.ne0 = tensor.shape.back();
+    ref.ne1 = tensor.shape.size() == 1 ? 1 : tensor.shape.front();
+    ref.elements = ref.ne0 * ref.ne1;
+    const auto conversion = float_conversion(role);
+    ref.kind = conversion == FloatConversion::None ? WeightKind::Bf16InF32
+             : conversion == FloatConversion::Fp16 ? WeightKind::Verbatim : WeightKind::F32;
+    return ref;
+}
+
+void require_shape(const WeightTable& weights, const std::string& name, int64_t ne0, int64_t ne1) {
+    const auto* ref = weights.find(name);
+    if (!ref || ref->ne0 != ne0 || ref->ne1 != ne1) throw std::runtime_error("invalid Qwen4 tensor shape for " + name);
+}
+
+const CheckpointTensor& require_resident(const CheckpointWeights& source, const std::string& name,
+                                         std::initializer_list<uint64_t> shape, SourceDType dtype) {
+    const auto& tensors = source.tensors();
+    const auto found = tensors.find(name);
+    if (found == tensors.end() || found->second.dtype != dtype || !found->second.device_data ||
+        !std::equal(shape.begin(), shape.end(), found->second.shape.begin(), found->second.shape.end()))
+        throw std::runtime_error("invalid resident Qwen4 weight " + name);
+    return found->second;
+}
+
+} // namespace
+
+Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& plan,
+                       int device, uint64_t reserve_bytes, bool verify_uploads) {
+    std::string line, version, extra;
+    std::getline(plan, line);
+    std::istringstream header(line);
+    if (!(header >> version >> precision_) || (header >> extra) || version != "strata-qwen4-model-v1" ||
+        (precision_ != "bf16" && precision_ != "fp8"))
+        throw std::runtime_error("invalid Qwen4 model plan header");
+    std::getline(plan, line);
+    std::istringstream values(line);
+    auto& g = geometry_;
+    const std::array fields{&g.n_embd, &g.n_layers, &mtp_layers_, &g.qsa_interval,
+        &g.n_head, &g.n_head_kv, &g.head_dim, &g.idx_q_heads, &g.idx_key_dim,
+        &g.ssm_k_heads, &g.ssm_v_heads, &g.ssm_state_size, &g.ssm_d_conv,
+        &g.hc, &g.hc_lr, &g.n_expert, &experts_used_, &g.n_ff, &ple_layer_, &vocabulary_, &max_context_};
+    for (auto* field : fields) {
+        if (!(values >> *field) || *field < 0 || *field > (1 << 20))
+            throw std::runtime_error("invalid Qwen4 model plan dimension");
+        if (!*field && field != &ple_layer_ && field != &mtp_layers_)
+            throw std::runtime_error("zero Qwen4 model plan dimension");
+    }
+    if ((values >> extra) || g.n_layers > 256 || g.n_embd > 8192 || g.n_expert > 1024 ||
+        g.ssm_k_heads > 128 || g.ssm_v_heads > 128 || g.ssm_state_size > 256 ||
+        g.n_layers < g.qsa_interval || g.n_head % g.n_head_kv || g.ssm_v_heads % g.ssm_k_heads ||
+        g.n_layers <= ple_layer_ || mtp_layers_ > 1 || experts_used_ > g.n_expert)
+        throw std::runtime_error("inconsistent Qwen4 model plan geometry");
+    g.ssm_value_dim = g.ssm_state_size * g.ssm_v_heads;
+    g.ssm_conv_channels = 2 * g.ssm_state_size * g.ssm_k_heads + g.ssm_value_dim;
+
+    source_ = std::make_unique<CheckpointWeights>(directory, plan, device, reserve_bytes, verify_uploads,
+        [&](const std::string& name, const CheckpointTensor& tensor) { return trunk_upload(name, tensor, g); });
+    for (const auto& [key, tensor] : source_->tensors()) {
+        if (dense_trunk(key)) weights_.table_.emplace(key.substr(trunk_prefix.size()), trunk_ref(weight_role(key), tensor));
+    }
+    std::string error;
+    if (!check_all(weights_, g, error)) throw std::runtime_error(error);
+    require_shape(weights_, "token_embd.weight", g.n_embd, vocabulary_);
+    require_shape(weights_, "output.weight", g.n_embd, vocabulary_);
+    require_shape(weights_, "output_hc_norm.weight", g.hc_dim(), 1);
+    require_shape(weights_, "output_hc_down.weight", g.hc_dim(), g.hc_lr);
+    require_shape(weights_, "output_hc_up.weight", g.hc_lr, g.hc_dim());
+    const auto ple = "blk." + std::to_string(ple_layer_) + ".ple_";
+    require_shape(weights_, ple + "key.weight", g.n_embd, g.hc_dim());
+    require_shape(weights_, ple + "value.weight", g.n_embd, g.n_embd);
+    require_shape(weights_, ple + "conv1d.weight", g.ssm_d_conv, g.hc_dim());
+    for (const auto* role : {"norm_conv.weight", "norm_key.weight", "norm_query.weight"})
+        require_shape(weights_, ple + role, g.hc_dim(), 1);
+
+    const auto h = static_cast<uint64_t>(g.n_embd);
+    const auto ff = static_cast<uint64_t>(g.n_ff);
+    const bool fp8 = precision_ == "fp8";
+    const auto type = fp8 ? SourceDType::Fp8E4M3 : SourceDType::Bf16;
+    constexpr uint64_t block = 128;
+    const auto block_count = [](uint64_t n) { return (n + block - 1) / block; };
+    experts_.reserve(g.n_layers * g.n_expert);
+    for (int64_t layer = 0; layer < g.n_layers; ++layer) {
+        const auto prefix = "trunk/blk." + std::to_string(layer) + ".ffn_";
+        for (int64_t expert = 0; expert < g.n_expert; ++expert) {
+            Qwen4Expert bound;
+            const std::array roles{"gate", "up", "down"};
+            for (size_t i = 0; i < roles.size(); ++i) {
+                const auto name = prefix + roles[i] + "_exps.weight/" + std::to_string(expert);
+                const auto rows = i == 2 ? h : ff;
+                const auto cols = i == 2 ? ff : h;
+                const auto& tensor = require_resident(*source_, name, {rows, cols}, type);
+                bound.matrix[i] = tensor.device_data;
+                if (fp8) {
+                    if (tensor.scale_block != std::array{block, block})
+                        throw std::runtime_error("invalid Qwen4 expert scale block for " + name);
+                    const auto& scales = require_resident(*source_, tensor.scale,
+                        {block_count(rows), block_count(cols)}, SourceDType::F32);
+                    bound.scale[i] = static_cast<const float*>(scales.device_data);
+                }
+            }
+            experts_.push_back(bound);
+        }
+    }
+}
+
+std::span<const Qwen4Expert> Qwen4Model::experts(int64_t layer) const {
+    if (layer < 0 || layer >= geometry_.n_layers) throw std::out_of_range("Qwen4 expert layer");
+    return std::span(experts_).subspan(layer * geometry_.n_expert, geometry_.n_expert);
+}
+
+int qwen4_load_only(const char* checkpoint, const char* plan) {
+    try {
+        const auto start = std::chrono::steady_clock::now();
+        std::ifstream artifact(plan);
+        const Qwen4Model model(checkpoint, artifact, 0, 2ull << 30, true);
+        const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "{\"status\":\"loaded\",\"source_precision\":\"" << model.precision()
+                  << "\",\"trunk_layers\":" << model.geometry().n_layers << ",\"mtp_layers\":" << model.mtp_layers()
+                  << ",\"dense_weights\":" << model.weights().all().size() << ",\"ranges\":" << model.source().tensors().size()
+                  << ",\"routed_experts\":" << model.geometry().n_layers * model.experts(0).size()
+                  << ",\"arena_bytes\":" << model.source().device_bytes() << ",\"readback_bytes\":"
+                  << model.source().readback_bytes() << ",\"seconds\":" << seconds << "}\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "strata qwen4: " << error.what() << '\n';
+        return 1;
+    }
+}
+
+} // namespace strata::core

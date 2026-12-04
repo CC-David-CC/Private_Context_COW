@@ -137,6 +137,7 @@ public:
 
 private:
     friend class NativeDense;
+    friend class Qwen4Model;
     std::map<std::string, WeightRef> table_;
     LoadReport report_;
 };

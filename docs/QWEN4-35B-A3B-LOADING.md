@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B checkpoint staging
 
-This is partial evidence for check-in 01. The native loader read both official
-checkpoints and placed the selected weights on a Blackwell GPU. Qwen4 model
-execution and PCC service admission are pending. The Flash Q4 comparison covered
+This covers native checkpoint loading for check-in 01 on CUDA Blackwell. The
+PCC branch executable loaded both official checkpoints and bound their trunk
+weights to the engine's native weight table. Qwen4 inference and PCC service
+admission are pending. The Flash Q4 comparison covered
 one 18-token prefill, one snapshot capture, and one forced decode frontier.
 
 ## Source and placement
@@ -20,7 +21,31 @@ and F32 128×128 block scales for routed experts. Its GPU-resident n-gram table
 keeps E4M3 bytes and the separate scalar BF16 scale. The loader indexes MTP and
 vision weights as file-backed ranges for both profiles. The measured path
 performs no per-token math. Model-specific inference transforms and operators
-still need implementation and verification.
+remain separate from loading. The model loader permutes the GDN value heads to
+the engine's modulo pairing order and prepares F32 norms and decay coefficients,
+plus the FP16 PLE convolution. The same staging path uploads those transformed
+tensors directly, while keeping expert payloads and FP8 scales in source format.
+
+## Native model initialization
+
+Both variants resolved 901 dense tensors and 10,240 routed experts across 40
+trunk layers. The descriptor keeps the single MTP layer separate. Each run
+read back the head and tail of every uploaded array.
+
+| Native load measurement | BF16 | FP8 |
+| --- | ---: | ---: |
+| Elapsed seconds with readback | 13.49 | 9.95 |
+| GPU arena bytes | 70,078,590,976 | 58,354,660,352 |
+| Peak GPU use observed, MiB | 67,417 | 56,235 |
+| Peak process RSS observed, KiB | 504,684 | 528,496 |
+| Source payload kept file-backed, bytes | 43,571,309,816 | 1,805,282,272 |
+
+The separate Torch comparison read back 14
+complete transformed tensors per format. Thirteen were byte-exact and the
+largest absolute error in the remaining GDN decay tensor was zero on both
+runs. A zero model dimension was refused before GPU allocation. Flash Q4
+again matched the baseline byte for byte after the loader was linked into
+`strata-branch`.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -119,8 +144,14 @@ cmake --build "$BUILD" --target strata-load strata-branch
 python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --hash-sources \
   --load-plan "$WORK/qwen4.ranges" > "$WORK/qwen4-source.json"
 "$BUILD/strata-load" --checkpoint-ranges "$CHECKPOINT" "$WORK/qwen4.ranges"
+python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --model-plan "$WORK/qwen4.model" \
+  > "$WORK/qwen4-model-source.json"
+"$BUILD/strata-branch" --qwen4-load-only "$CHECKPOINT" "$WORK/qwen4.model"
+cmake --build "$BUILD" --target qwen4_model_readback
+"$BUILD/qwen4_model_readback" "$CHECKPOINT" "$WORK/qwen4.model" "$WORK/native-readback"
 python3 tools/test_qwen4_checkpoint.py
-HF_HUB_OFFLINE=1 python3 tools/test_qwen4_checkpoint.py --reference-checkpoint "$CHECKPOINT"
+HF_HUB_OFFLINE=1 python3 tools/test_qwen4_checkpoint.py --reference-checkpoint "$CHECKPOINT" \
+  --native-readback "$WORK/native-readback"
 python3 experimental/branching_context/scripts/verify.py --gate G0 --no-write
 cmake --build "$BUILD" --target qsa_prompt_attn_parity
 ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure
