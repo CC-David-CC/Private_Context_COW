@@ -48,8 +48,11 @@ def _tmpfs_mount(mounts, directory):
     return False
 
 
-def _state_scratch():
+def _state_scratch(configured_directory=None):
     # This is transient transport, never the durable checkpoint directory.
+    if configured_directory:
+        parent = Path(configured_directory).resolve(strict=True)
+        return tempfile.TemporaryDirectory(prefix='ctt-strata-', dir=parent), 'configured-filesystem'
     # Use the existing native format on a verified RAM filesystem when present.
     # Other platforms retain their ordinary private temporary directory.
     candidate = Path('/dev/shm')
@@ -515,7 +518,8 @@ class StrataBackend:
         self._active = None
         self._drops = queue.SimpleQueue()
         self._process_identity = uuid.uuid4().bytes
-        self._scratch, self.state_staging_storage = _state_scratch()
+        self._scratch, self.state_staging_storage = _state_scratch(
+            profile['execution']['environment'].get('STRATA_STATE_STAGING_DIR'))
         self._directory = Path(self._scratch.name)
         self._log = tempfile.TemporaryFile()
         self._sequence = 0
@@ -622,6 +626,13 @@ class StrataBackend:
         if indexer_dtype == 'fp8':
             if args[:1] != ['--fp8-indexer']:
                 raise IntegrityError('Qwen4 worker command omits the pinned FP8 indexer')
+            args = args[1:]
+        deferred = execution.get('defer_branch_pools', False)
+        if type(deferred) is not bool:
+            raise IntegrityError('Invalid Qwen4 branch allocation option')
+        if deferred:
+            if args[:1] != ['--defer-branch-pools']:
+                raise IntegrityError('Qwen4 worker command omits branch-owned allocation')
             args = args[1:]
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')

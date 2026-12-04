@@ -66,7 +66,7 @@ struct SessionResources {
 struct SessionSizes {
     uint64_t state, embedding, logits, experts, parts, ple, batch, positions, window;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, QsaCacheFormat cache)
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, QsaStateOptions cache)
         : state(session_bytes(m.geometry(), cells, m.experts_used(), 0, -1, cache)),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
@@ -88,7 +88,7 @@ using TeachDraft = std::function<bool(int32_t token, int64_t position, const flo
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
-                      bool vision = false, int64_t verify = 0, QsaCacheFormat cache = {})
+                      bool vision = false, int64_t verify = 0, QsaStateOptions cache = {})
         : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, cache),
           buffers_(sizes_.total(), device) {
         auto& s = resources_.state;
@@ -285,7 +285,7 @@ private:
 class DirectDraftSession {
 public:
     DirectDraftSession(const Qwen4Model& model, const Qwen4MtpWeights& weights, int64_t capacity, int device,
-                       QsaCacheFormat cache = {})
+                       QsaStateOptions cache = {})
         : draft_(weights), embedding_bytes_(draft_.geometry.n_embd * sizeof(float)),
           residual_bytes_(draft_.geometry.hc_dim() * sizeof(float)), logits_bytes_(model.vocabulary() * sizeof(float)),
           resources_bytes_(session_bytes(draft_.geometry, capacity, model.experts_used(), 0, -1, cache)),
@@ -543,7 +543,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         int next = 5, device = 0;
         int32_t draft_tail = 1;
         bool last_only = false;
-        QsaCacheFormat cache;
+        QsaStateOptions cache;
         while (next < argc && std::string_view(argv[next]).starts_with("--")) {
             const std::string_view option(argv[next++]);
             if (option == "--last" && !mtp) { last_only = true; continue; }
@@ -623,7 +623,7 @@ int qwen4_greedy_probe(int argc, char** argv) {
         const auto depth = parse_id(argv[6]);
         if (!limit || depth > 4) throw std::invalid_argument("invalid generation limit or draft depth");
         int next = 7;
-        QsaCacheFormat cache;
+        QsaStateOptions cache;
         if (std::string_view(argv[next]) == "--nvfp4-kv") { cache.nvfp4 = true; ++next; }
         if (next < argc && std::string_view(argv[next]) == "--fp8-indexer") { cache.fp8_indexer = true; ++next; }
         if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(0);
@@ -758,9 +758,10 @@ int qwen4_greedy_probe(int argc, char** argv) {
 }
 
 int qwen4_branch(int argc, char** argv) {
-    if (argc < 5 || argc > 13) {
+    if (argc < 5 || argc > 14) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
-                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--fp8-indexer] [--vision | --mtp-state | --mtp-depth DEPTH]\n";
+                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--fp8-indexer] [--defer-branch-pools]"
+                     " [--vision | --mtp-state | --mtp-depth DEPTH]\n";
         return 2;
     }
     try {
@@ -768,7 +769,7 @@ int qwen4_branch(int argc, char** argv) {
         int device = 0;
         int64_t chunk = 1;
         bool vision = false;
-        QsaCacheFormat cache;
+        QsaStateOptions cache;
         bool mtp_state = false;
         int32_t depth = 0;
         for (int i = 5; i < argc; ++i) {
@@ -776,6 +777,7 @@ int qwen4_branch(int argc, char** argv) {
             if (option == "--vision") { vision = true; continue; }
             if (option == "--nvfp4-kv") { cache.nvfp4 = true; continue; }
             if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
+            if (option == "--defer-branch-pools") { cache.branch_owned_pools = true; continue; }
             if (option == "--mtp-state") { mtp_state = true; continue; }
             if (++i == argc) throw std::invalid_argument("missing Qwen4 worker option value");
             const auto value = parse_id(argv[i]);

@@ -123,6 +123,9 @@ def describe_strata(profile, ready):
     if direct and (mixed or state_format != 'execution-profile-bound') and (
             state_format != qwen4_state_format(e) or ready.get('state_format') != state_format):
         raise CapabilityError('Native checkpoint codec differs from the pinned profile')
+    deferred = e.get('defer_branch_pools', False)
+    if direct and (type(deferred) is not bool or deferred is not ready.get('defer_branch_pools', False)):
+        raise CapabilityError('Native branch allocation differs from the pinned profile')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:

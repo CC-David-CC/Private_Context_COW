@@ -172,7 +172,7 @@ bool BranchSession::bind(std::string& error) {
                 auto b = std::make_unique<Binding>();
                 b->state = &q; b->part = p; b->original = pool_pointer(q, p); b->bytes = parts[p]; b->draft = draft;
                 b->per_cell = p == 4 ? index_row : parts[p] / cells;
-                if (!b->original || !b->memory.reserve(parts[p]))
+                if ((b->original == nullptr) != q.branch_owned_pools || !b->memory.reserve(parts[p]))
                     return fail(error, "cannot allocate private session mapping");
                 // Bind is required on an initialized empty session before any
                 // graph capture or consumed state. Reserve stable virtual

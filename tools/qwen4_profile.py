@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--prefill-chunk', type=int, default=1)
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
+    parser.add_argument('--defer-branch-pools', action='store_true', help='Let branch pages own attention cache allocations')
     parser.add_argument('--fp8-indexer', action='store_true', help='Use unscaled E4M3 for QSA indexer queries and pooled keys')
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
@@ -139,6 +140,9 @@ def main():
         execution['indexer_dtype'] = 'fp8'
         execution['state_format'] = execution['state_format'].removesuffix('-v1') + '-fp8-indexer-v1'
         contract['state_kind'] = execution['state_format']
+    if args.defer_branch_pools:
+        command.append('--defer-branch-pools')
+        execution['defer_branch_pools'] = True
     hardware = subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version,memory.total',
                                         '--format=csv,noheader'], text=True).strip()
     write_json(receipt, dict(model_files=model_files))

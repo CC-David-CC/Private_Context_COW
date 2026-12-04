@@ -645,6 +645,45 @@ its four-client aggregate rate. The earlier 318 tok/s estimate is the
 single-forward weight-bandwidth estimate. This serving comparison includes
 kernel launch costs, cache work, model scheduling and request publication.
 
+### On-demand branch cache allocation
+
+The `--defer-branch-pools` profile uses the native branch allocator for
+attention K/V and pooled indexer keys from the first forward. On a single
+96 GiB RTX PRO 6000 with the FP8 checkpoint, GPU-resident n-grams, FP16
+attention K/V and FP8 indexer keys, a worker configured for 1,048,576 cells
+used 56,753 MiB at startup. The same profile with full-capacity session pools
+used 77,553 MiB. The difference was 20,800 MiB. Both workers produced the
+same logical checkpoint and all 248,320 logits byte for byte after consuming
+2,055 tokens. Restoring their 2,051-token ancestor added zero forwards.
+
+Hot pages stay in GPU memory. The COW service uses the configured RAM pool
+and durable filesystem store for retained state. The native file transport
+uses its own short-lived staging directory. Set `STRATA_STATE_STAGING_DIR`
+before generating the profile to stage temporary files on a selected
+filesystem if the default RAM filesystem has insufficient space. The setting
+is part of the execution profile environment.
+
+Four authenticated HTTP clients released from the same barrier each answered
+a separate retrieval question from one 16,384-token warehouse journal.
+They retrieved all four expected codes. The root used 170 physical 2 MiB
+pages and stayed at its original tip. Each branch copied 10 tail pages,
+allocated 20 additional pages, and restored 66,179,112 bytes of recurrent
+state from the hot model cache. No branch read a cold native state file.
+Each client ran 80 forwards, comprising its 16-token suffix and 64 output
+tokens. Each independent fresh replay ran 16,464 forwards and matched
+all 248,320 logits from the served branch's durable frontier byte for byte.
+First token latency ranged from 0.22 to 5.00 seconds, and completion from
+1.92 to 6.68 seconds with the worker scheduling one active request at a time.
+
+In a separate exact-capacity test at 16,384 cells, PCC consumed 15,872 prefix
+cells and 512 output cells before refusing one additional token. A fresh
+worker loaded the 396,382,768-byte prefix checkpoint in 0.229 seconds with
+zero prefix forwards and reproduced every output token and final logit.
+That boundary test used FP8 source weights, FP16 attention K/V and the FP8
+indexer. The allocation comparison used a configured million-cell capacity.
+The progressive run has also written a 65,536-cell checkpoint. Its full
+capacity and restart results are pending.
+
 ### QSA head grouping
 
 The eight-head group shares the existing split-K attention arithmetic and uses
@@ -822,4 +861,23 @@ python3 tools/test_qwen4_mtp_checkpoint.py "$CHECKPOINT" "$WORK/qwen4-mtp.model"
   "$BUILD/strata-branch" "$WORK/nvfp4-cancel" --nvfp4-kv --prefix 2047 --speculation-depth 4
 python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   "$WORK/nvfp4-cow" --nvfp4-kv
+```
+
+The long-context text tools use an FP8 load plan with GPU n-grams on one
+CUDA worker. The four-client command creates and shuts down its own local
+authenticated service. Run the fresh oracle after that service exits so
+each replay has the GPU to itself. The raw capacity probe can retain
+milestone files with `--milestone-files` and restart from a retained file
+with `--resume-prefix`.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/experimental/branching_context/src"
+export STRATA_QWEN4_FP8_NATIVE=1
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/concurrent-profile.json" --revision "$(git rev-parse HEAD)" --capacity 32768 \
+  --prefill-chunk 32 --fp8-indexer --defer-branch-pools
+python3 tools/test_qwen4_concurrent_cow.py "$WORK/concurrent-profile.json" "$WORK/four-clients"
+python3 tools/test_qwen4_concurrent_oracle.py "$WORK/concurrent-profile.json" "$WORK/four-clients" "$WORK/fresh"
+python3 tools/test_qwen4_long_context.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/long-context" --capacity 16384 --fp8-indexer --defer-branch-pools
 ```
