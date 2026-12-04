@@ -87,6 +87,20 @@ void build_rope_table(int n_rot, const RopeScaling& sc, int max_pos, float* cos_
 
 namespace {
 
+struct InverseFrequencies {
+    static constexpr int max_pairs = 64;
+    float value[max_pairs];
+};
+
+template <bool Sine>
+__global__ void rope_table_f32_kernel(InverseFrequencies inverse, float* out, size_t elements, int pairs) {
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= elements) return;
+    const float angle = __fmul_rn(static_cast<float>(i / pairs), inverse.value[i % pairs]);
+    if constexpr (Sine) out[i] = sinf(angle);
+    else out[i] = cosf(angle);
+}
+
 // ONE THREAD PER ROW, not per (row, pair).  The first version had one thread per pair and did the tail copy
 // with 	hreadIdx.x strided loops - so up to 32 threads wrote into the SAME row, with no barrier between the
 // copy and the rotation, and a thread's copy of orow[i] could land AFTER another thread had rotated it.  A
@@ -113,6 +127,23 @@ __global__ void rope_neox_kernel(const float* __restrict__ x, float* __restrict_
 }
 
 }  // namespace
+
+bool build_rope_table_f32_device(int n_rot, float theta, int max_pos, float* cos_tab, float* sin_tab) {
+    const int pairs = n_rot / 2;
+    if (pairs <= 0 || n_rot % 2 || pairs > InverseFrequencies::max_pairs || max_pos <= 0 ||
+        !std::isfinite(theta) || theta <= 1.0f || !cos_tab || !sin_tab) return false;
+    InverseFrequencies inverse{};
+    for (int i = 0; i < pairs; ++i)
+        inverse.value[i] = 1.0f / std::pow(theta, static_cast<float>(i) / pairs);
+    const size_t elements = size_t(max_pos) * pairs;
+    constexpr unsigned threads = 256;
+    const auto blocks = static_cast<unsigned>((elements + threads - 1) / threads);
+    // Separate kernels match the reference's independent cosine and sine passes.
+    rope_table_f32_kernel<false><<<blocks, threads>>>(inverse, cos_tab, elements, pairs);
+    if (cudaGetLastError() != cudaSuccess) return false;
+    rope_table_f32_kernel<true><<<blocks, threads>>>(inverse, sin_tab, elements, pairs);
+    return cudaGetLastError() == cudaSuccess && cudaDeviceSynchronize() == cudaSuccess;
+}
 
 void rope_neox_apply(const float* x, float* out, int64_t rows, int head_dim, int n_rot, const float* cos_tab,
                      const float* sin_tab, const int* pos, void* stream) {

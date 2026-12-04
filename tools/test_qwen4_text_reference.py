@@ -19,7 +19,10 @@ def main():
     parser.add_argument("native_logits", type=Path)
     parser.add_argument("tokens", type=int, nargs="+")
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
+    parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
     args = parser.parse_args()
+    if args.medium_gate and (not args.last or len(args.tokens) != 2055):
+        parser.error("--medium-gate requires --last and a 2,055-token input")
     checkpoint = args.checkpoint
     tokens = torch.tensor([args.tokens], device="cuda")
     meta = json.loads((checkpoint / "config.json").read_text())
@@ -143,7 +146,13 @@ def main():
             "nonfinite": (torch.count_nonzero(~torch.isfinite(raw)) +
                           torch.count_nonzero(~torch.isfinite(logits))).item(),
         }
+        if args.medium_gate:
+            report['medium_gate_pass'] = (report['logits'] == 248320 and report['nonfinite'] == 0
+                and report['reference_argmax'] == report['native_argmax']
+                and max(report['max_abs']) <= 0.05 and max(report['rms']) <= 0.005)
         print(json.dumps(report), flush=True)
+        if args.medium_gate and not report['medium_gate_pass']:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

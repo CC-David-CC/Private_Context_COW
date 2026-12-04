@@ -83,6 +83,7 @@ def main():
         capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=args.prefill_chunk,
         prefill_operator='serial-prefill' if args.prefill_chunk == 1 else 'layer-prefill', generated_operator='direct-decode',
         state_format='qwen4-gdn-qsa-ple-v1',
+        rotary_table='fp32-device',
         resume_contract='identical-direct-operators-v1', native_request_protocol='consumed-greedy-ack-v1',
         selected_token_protocol='consumed-selected-receipt-v1', grammar_selection_protocol='finite-mask-argmax-v1',
         sampling_protocol='full-vocab-adaptive-p-u53-v7', eos_tokens=tokens,

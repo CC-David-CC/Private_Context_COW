@@ -149,6 +149,33 @@ its eighth and ninth expert scores by 0.000178 and the workers chose
 different eighth experts. Medium cross-engine numerical qualification
 remains open.
 
+### FP32 rotary table
+
+The Qwen4 branch worker now rounds inverse frequencies and angles in FP32
+and evaluates cosine and sine in separate device kernels. The first 2,055
+positions at 32 rotary pairs matched all 131,520 pinned Torch values exactly
+on Blackwell. A host FP32 table differed by up to one ULP and did not pass
+the FP8 medium comparison.
+
+| Revised text implementation | BF16 | FP8 |
+| --- | ---: | ---: |
+| Max absolute error across the original ten short frontiers | 0.001563 | 0.001790 |
+| Largest per-frontier RMS error in the short fixture | 0.000275 | 0.000316 |
+| Max absolute error at the original 2,055-token frontier | 0.768453 | 0.019760 |
+| RMS error at the original 2,055-token frontier | 0.136949 | 0.003245 |
+| Frozen 2,055-token numeric check | Fail | Pass |
+
+Top-one and top-five set agreement held across all the reported comparisons.
+The BF16 medium fixture diverged first at token position 76, layer 36. Its
+eighth and ninth reference expert scores differed by `1.81e-5` and native
+rounded scores reversed their order. At position 277, layer 24, another
+route changed across a `4.29e-6` score margin. The BF16 result remains outside
+the frozen bounds and its deviation increased with the revised table. The
+revision pins the new rotary arithmetic in the execution profile and raw
+state identity. Earlier derived states need their original profile or explicit
+reconstruction. The Flash Q4 SHA-256 was reproduced, and both CUDA RoPE and
+eight-head QSA parity tests passed.
+
 ### Hot fork evidence
 
 The native worker uses the existing CUDA VMM page tables for attention K/V
@@ -340,6 +367,15 @@ python3 experimental/branching_context/scripts/verify.py --gate G0 --no-write
 cmake --build "$BUILD" --target qsa_prompt_attn_parity
 ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure
 "$BUILD/qsa_prompt_attn_parity" 4096 8 1 12
+```
+
+The medium fixture has a repeated 2,051-token prefix and a four-token suffix.
+The verifier exits with an error when the frozen criteria fail.
+
+```sh
+set -- $(python3 -c 'p=[5,123,123,248044,88,248044,1045,248319,2096,400,493]; print(*((p*187)[:2051]+[924,541,18,248044]))')
+"$BUILD/strata-branch" --qwen4-logits "$CHECKPOINT" "$WORK/qwen4.model" "$WORK/medium.f32" --last "$@"
+HF_HUB_OFFLINE=1 python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK/medium.f32" --last --medium-gate "$@"
 ```
 
 To exercise file-backed FP8 rows, add `--ngram-placement file` when generating

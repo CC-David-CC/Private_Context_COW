@@ -877,16 +877,20 @@ uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, Q
             st.host.v_pool = hc.take<uint16_t>(hrows * s.head_dim);
         }
     }
-    // THE ROPE TABLE IS BUILT ON THE HOST IN FLOAT64 and uploaded once, because the reference computes its
-    // frequencies in float64 and reproducing that on device means double-precision `pow`/`cos` that need not
-    // agree with the host's libm.  A table shorter than the sequence would have the rotation read past it.
-    // The process's rope scaling (none by default) is INSIDE the table - the rotation kernels cannot tell.
+    // Flash builds its table in host FP64. Qwen4 uses rounded FP32 angles and device trigonometry.
+    // The full-capacity table includes any configured scaling and is shared across QSA layers.
     if (share_rope == nullptr) {
-        std::vector<float> hc((size_t) max_cells * (s.n_rot / 2)), hs((size_t) max_cells * (s.n_rot / 2));
-        strata::kernels::build_rope_table((int) s.n_rot, strata::kernels::rope_scaling(), (int) max_cells,
-                                          hc.data(), hs.data());
-        cudaMemcpy(st.cos_tab, hc.data(), hc.size() * 4, cudaMemcpyHostToDevice);
-        cudaMemcpy(st.sin_tab, hs.data(), hs.size() * 4, cudaMemcpyHostToDevice);
+        const auto& scaling = strata::kernels::rope_scaling();
+        if (g.qsa_rope_fp32) {
+            if (scaling.type != strata::kernels::RopeScalingType::None ||
+                !strata::kernels::build_rope_table_f32_device((int)s.n_rot, (float)scaling.freq_base,
+                                                             (int)max_cells, st.cos_tab, st.sin_tab)) return 0;
+        } else {
+            std::vector<float> hc((size_t) max_cells * (s.n_rot / 2)), hs((size_t) max_cells * (s.n_rot / 2));
+            strata::kernels::build_rope_table((int) s.n_rot, scaling, (int) max_cells, hc.data(), hs.data());
+            cudaMemcpy(st.cos_tab, hc.data(), hc.size() * 4, cudaMemcpyHostToDevice);
+            cudaMemcpy(st.sin_tab, hs.data(), hs.size() * 4, cudaMemcpyHostToDevice);
+        }
         st.owns_rope = true;
         if (s.n_rot == 64)   // the native and prompt-path rope kernels read it (mrope.hpp, STRATA_ROPE_TABLE=1)
             strata::kernels::rope_table_set(st.cos_tab, st.sin_tab, (int) max_cells, strata::kernels::rope_scaling());
@@ -1074,7 +1078,7 @@ const auto normalize_rotate = [&](float* data, const WeightRef* norm, int rows, 
     try {
         if (native_qsa_enabled()) native_qsa_rms_norm_weighted(data, (const float*) norm->data, data, cols, rows, RMS_EPS, stream);
         else rms_norm_weighted(data, (const float*) norm->data, rows, cols, RMS_EPS, stream);
-        if (native_rope_enabled()) native_rope_apply(data, data, rows, cols, (int) s.n_rot, rope_scaling(), st.pos_dev, stream);
+        if (native_rope_enabled() && !g.qsa_rope_fp32) native_rope_apply(data, data, rows, cols, (int) s.n_rot, rope_scaling(), st.pos_dev, stream);
         else rope_neox_apply(data, data, rows, cols, (int) s.n_rot, st.cos_tab, st.sin_tab, st.pos_dev, stream);
         return true;
     } catch (const std::exception& error) {

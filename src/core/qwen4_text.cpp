@@ -272,7 +272,7 @@ int qwen4_branch(int argc, char** argv) {
         const Qwen4Model model(checkpoint, plan, device, 2ull << 30);
         if (capacity < 1 || capacity > model.max_context()) throw std::invalid_argument("invalid Qwen4 context capacity");
         const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
-        const auto state_contract = "qwen4-gdn-qsa-ple-v1/" + model.precision() + "/" +
+        const auto state_contract = "qwen4-gdn-qsa-ple-v1/rope-fp32/" + model.precision() + "/" +
             checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk);
         DirectTextSession run(model, capacity, device, chunk);
         ExpertDispatch dispatch{};

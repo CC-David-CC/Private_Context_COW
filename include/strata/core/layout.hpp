@@ -44,6 +44,7 @@ struct ModelGeometry {
     int64_t idx_q_heads = 4;
     int64_t idx_key_dim = 128;
     bool qsa_whole_blocks = false; ///< Spend the indexer budget on complete blocks, then append the tail.
+    bool qsa_rope_fp32 = false;    ///< Round inverse frequencies and angles to FP32 before rotation.
 
     // gated residual, on every layer
     int64_t hc = 4;

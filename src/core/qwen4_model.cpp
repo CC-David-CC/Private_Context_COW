@@ -260,6 +260,7 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
     g.ssm_value_dim = g.ssm_state_size * g.ssm_v_heads;
     g.ssm_conv_channels = 2 * g.ssm_state_size * g.ssm_k_heads + g.ssm_value_dim;
     g.qsa_whole_blocks = true;
+    g.qsa_rope_fp32 = true;
 
     const uint64_t table_bytes = uint64_t(g.n_layers) * g.n_expert * sizeof(kernels::RoutedExpertWeights);
     if (table_bytes > UINT64_MAX - reserve_bytes) throw std::runtime_error("Qwen4 device reserve overflow");
