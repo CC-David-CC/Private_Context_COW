@@ -69,6 +69,21 @@ class BackendCapabilityTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             describe_strata(value, dict(ready, state_format='qwen4exp-gdn-qsa-ple-v1'))
 
+    def test_qwen4_recurrent_graphs_require_matching_worker_handshake(self):
+        value = profile('strata')
+        value['execution'].update(resume_contract='identical-direct-operators-v1',
+            prefill_operator='layer-prefill', generated_operator='direct-decode',
+            state_format='qwen4-gdn-qsa-ple-v1', recurrent_graphs=True)
+        ready = {key: value['execution'][key] for key in ('prefill_operator', 'generated_operator',
+            'selected_token_protocol', 'sampling_protocol', 'state_format', 'recurrent_graphs')}
+        self.assertEqual(describe_strata(value, ready).state_format, ready['state_format'])
+        for reported in (False, 1):
+            with self.subTest(reported=reported), self.assertRaises(CapabilityError):
+                describe_strata(value, dict(ready, recurrent_graphs=reported))
+        del value['execution']['recurrent_graphs']
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, ready)
+
     def test_qwen4_nvfp4_requires_matching_format_and_distinct_codec(self):
         value = profile('strata')
         value['execution'].update(resume_contract='identical-direct-operators-v1',

@@ -14,6 +14,7 @@ def main():
         parser.add_argument(name,type=Path)
     parser.add_argument('--capacity',type=int,default=1048576)
     parser.add_argument('--prefill-chunk',type=int,default=32)
+    parser.add_argument('--recurrent-graphs',action='store_true')
     args=parser.parse_args()
     args.output.mkdir(mode=0o700)
     prefix=args.saved_prefix.resolve()
@@ -23,6 +24,8 @@ def main():
         parser.error('Expected a saved prefix with eight to 512 positions remaining')
     command=[args.binary.resolve(),'--qwen4-native',args.checkpoint.resolve(),args.plan.resolve(),str(args.capacity),
              '--prefill-chunk',str(args.prefill_chunk),'--fp8-indexer','--defer-branch-pools']
+    if args.recurrent_graphs:
+        command.append('--recurrent-graphs')
     state_load='load '+' '.join(json.dumps(str(path)) for path in paths)
     suffixes=((5,123,1045,248044),(88,493,2096,18),(123,924,541,248319),(81,130,12,18))
     expected={}

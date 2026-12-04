@@ -126,6 +126,9 @@ def describe_strata(profile, ready):
     deferred = e.get('defer_branch_pools', False)
     if direct and (type(deferred) is not bool or deferred is not ready.get('defer_branch_pools', False)):
         raise CapabilityError('Native branch allocation differs from the pinned profile')
+    graphs = e.get('recurrent_graphs', False)
+    if direct and (type(graphs) is not bool or graphs is not ready.get('recurrent_graphs', False)):
+        raise CapabilityError('Native recurrent graphs differ from the pinned profile')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:

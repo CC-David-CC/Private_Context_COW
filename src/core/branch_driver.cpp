@@ -45,7 +45,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
                   int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract,
                   QsaState* qwen4_draft, const std::function<uint64_t()>& draft_forward_tokens,
-                  const BranchGreedyWindow& greedy_window, size_t speculative_depth) {
+                  const BranchGreedyWindow& greedy_window, size_t speculative_depth, bool recurrent_graphs) {
     std::string error;
     // Hot handles belong to this process. File imports also check the native
     // state contract after the API validates the model and execution profile.
@@ -101,6 +101,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
         if (qsa.kv_nvfp4) std::cout << ",\"kv_dtype\":\"nvfp4\"";
         if (qsa.idx_fp8) std::cout << ",\"indexer_dtype\":\"fp8\"";
         if (qsa.branch_owned_pools) std::cout << ",\"defer_branch_pools\":true";
+        if (recurrent_graphs) std::cout << ",\"recurrent_graphs\":true";
     }
     if (greedy_window) std::cout << ",\"speculative_operator\":\"mtp-verified-decode\",\"speculative_depth\":"
                                  << speculative_depth;

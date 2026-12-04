@@ -57,6 +57,7 @@ def main():
     parser.add_argument('output',type=Path)
     parser.add_argument('--depth', type=int, choices=range(5), default=0)
     parser.add_argument('--nvfp4', action='store_true')
+    parser.add_argument('--recurrent-graphs', action='store_true')
     args=parser.parse_args()
     args.output.mkdir(mode=0o700)
     all_ids=prompts(Qwen4Tokenizer(args.checkpoint))
@@ -66,6 +67,8 @@ def main():
         command.extend(['--mtp-depth',str(args.depth)])
     if args.nvfp4:
         command.append('--nvfp4-kv')
+    if args.recurrent_graphs:
+        command.append('--recurrent-graphs')
     with worker(command,args.output) as request:
         execute(request, all_ids[0], 32)
         samples=[]

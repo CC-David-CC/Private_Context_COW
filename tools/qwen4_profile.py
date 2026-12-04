@@ -49,6 +49,7 @@ def main():
                         help='Save each direct Python stream boundary before yielding it')
     parser.add_argument('--fp8-indexer', action='store_true', help='Use unscaled E4M3 for QSA indexer queries and pooled keys')
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
+    parser.add_argument('--recurrent-graphs', action='store_true', help='Capture recurrent segments for direct CUDA text decode')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
     parser.add_argument('--videos', action='store_true', help='Enable two-frame MP4 input on the image profile')
     parser.add_argument('--head-lora', type=Path, help='Attach an approved BF16 Qwen4 output-head adapter')
@@ -59,6 +60,8 @@ def main():
         parser.error('--prefill-chunk must be within the context capacity')
     if args.videos and not args.images:
         parser.error('--videos requires --images')
+    if args.recurrent_graphs and (args.images or args.mtp_depth):
+        parser.error('--recurrent-graphs requires text without MTP')
     if args.images and (args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
         parser.error('MTP and compressed cache profiles currently support native text input')
     if args.head_lora and (args.images or args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
@@ -156,6 +159,10 @@ def main():
     if args.defer_branch_pools:
         command.append('--defer-branch-pools')
         execution['defer_branch_pools'] = True
+    if args.recurrent_graphs:
+        command.append('--recurrent-graphs')
+        execution['oracle_command'].append('--recurrent-graphs')
+        execution['recurrent_graphs'] = True
     if args.durable_token_stream:
         execution['durable_token_stream'] = True
     if args.head_lora:

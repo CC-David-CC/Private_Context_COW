@@ -636,6 +636,11 @@ class StrataBackend:
             if args[:1] != ['--defer-branch-pools']:
                 raise IntegrityError('Qwen4 worker command omits branch-owned allocation')
             args = args[1:]
+        graphs = execution.get('recurrent_graphs', False)
+        if type(graphs) is not bool or (graphs and (mixed or depth or args[:1] != ['--recurrent-graphs'])):
+            raise IntegrityError('Qwen4 recurrent graphs differ from the pinned execution profile')
+        if graphs:
+            args = args[1:]
         adapter = execution.get('head_lora')
         adapters = profile['model_contract'].get('adapters', [])
         if adapter is not None:
