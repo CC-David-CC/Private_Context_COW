@@ -5,6 +5,13 @@ physical pages each from the 1,048,064-token root and reproduced all logits.
 The authenticated HTTP campaign completed 100 requests from a 16,384-token
 root with zero repeated prefix work. [Receipt](runs/qwen4-million-context-20261204.json)
 
+2026-12-04: The opt-in Qwen4 recurrent CUDA Graph profile improved FP8
+raw decode from 106.40 to 107.96 tok/s on five 512-token trials per arm.
+Both source checkpoints matched their native control frontiers. The FP8
+worker repeated the near-limit fork receipts with zero prefix forwards.
+The BF16 independent 2,055-token and NVFP4 medium checks exceed frozen
+bounds. [Receipt](runs/qwen4-million-context-20261204.json)
+
 2026-10-26: grammar-completion replay metadata CPU controls pass. Both
 explicit committed-text replay and coordinator restart preserve separate grammar
 completion/stopping flags from canonical history, without new forward work.

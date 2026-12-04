@@ -193,6 +193,23 @@ inputs preserved each worker's expert choice. The position-76 margin was
 The position-277 margins were `+5.71e-6` and `-9.20e-7`. The first route
 disagreements were already present in the router inputs.
 
+A separate BF16 trace retained native and Torch Q, K, V and pre-gate
+attention outputs at positions 76 and 277 across the first six QSA layers.
+For FP16 KV at layer 3, position 76, the pre-cache V inputs differed by
+`5.10e-7` RMS and the expanded FP16 values differed by `1.00e-5` RMS.
+FP64 attention with each engine's own inputs reproduced their output
+difference of `2.61e-6` RMS. Native attention differed from the same-input
+FP64 computation by at most `9.35e-8` RMS across the 12 sampled FP16 cases.
+The 2,055-token BF16 frontier still exceeded the frozen logit bounds.
+
+An isolated comparison tried the existing CUDA QSA norm and gate, the
+unfused CUDA GDN path, and the fused CUDA GDN path against the same Torch
+frontier. With FP16 KV the best result came from fused GDN, with `0.04719`
+maximum absolute error and `0.00927` RMS. The RMS limit remains `0.005`.
+All three alternatives increased the RMS with NVFP4 KV. These runs were
+arithmetic diagnostics. The released text profile retains its measured
+arithmetic and frozen gate results.
+
 ### Hot fork evidence
 
 The native worker uses the existing CUDA VMM page tables for attention K/V
@@ -598,6 +615,13 @@ coordinate landed in adjacent NVFP4 codes and differed by `0.40625`
 after expansion. The first expert-set change followed at layer 38, where
 the reference's eighth and ninth scores differed by `2.86e-5`.
 
+In the 2,055-token BF16 trace, the first QSA layer's V coordinate at position
+219 was `0.0390625447` in PCC and `0.0390623063` in Torch. NVFP4 rounding
+expanded those values to `0.078125` and `0`, respectively. At query position
+277 the two attention outputs differed by `9.25e-6` RMS. Using the same
+quantized inputs as each worker, a separate FP64 computation reproduced
+that difference. The native same-input error was `5.65e-8` RMS.
+
 With FP8 weights, the NVFP4 MTP checkpoint at 2,051 tokens was 82,114,216
 bytes versus 115,340,200 with FP16 K/V. Restores in the original worker and
 a new process did zero target or draft prefix forwards. Their compatible
@@ -702,6 +726,31 @@ generated IDs and forced frontier logits byte for byte. The CUDA candidate
 also reproduced all 248,320 Flash Q4 baseline logits. These measurements
 cover raw decode with a GPU-resident n-gram table and FP16 KV. The HTTP
 measurements use the configuration listed in the preceding table.
+
+### Recurrent CUDA Graphs
+
+`tools/qwen4_profile.py --recurrent-graphs` opts a direct text worker into
+CUDA Graph replay for the recurrent layer segments. The worker prepares
+the graphs at startup. Attention uses the live position and branch page
+table between segments. The option is pinned in both the worker and the
+execution profile. This profile supports text requests without MTP.
+
+On the RTX PRO 6000, five fixed 512-output-token trials with the FP8 source,
+GPU-resident n-grams and FP16 KV improved raw median decode from 106.40 to
+107.96 tok/s. Median end-to-end throughput rose from 103.94 to 105.38 tok/s
+and median warmed time to first token moved from 122.15 to 122.04 ms. Each
+trial reproduced the generated IDs. The BF16 and FP8 runs with graphs also
+matched all ten short frontiers and the 2,055-token native control frontier
+byte for byte. These measurements use the native worker pipe.
+
+The graph worker loaded the 1,048,064-token FP8 native checkpoint in two
+separate processes. Four branches in each order reproduced their previous
+full logits, shared 10,370 pages apiece and copied 30 pages on append.
+Cold load consumed zero prefix forwards. A pinned PCC graph profile also
+rebuilt the 22-token sampled history, restored RNG cursor 8, and reproduced
+six continuation tokens, their snapshot and full logits. Its strict restart
+performed zero prefix forwards. The CUDA build passed six targeted regressions
+and reproduced the 248,320-logit Flash Q4 baseline.
 
 ### On-demand branch cache allocation
 
@@ -978,6 +1027,14 @@ STRATA_QWEN4_FP8_NATIVE=1 python3 tools/test_qwen4_decode.py \
   "$CHECKPOINT" "$WORK/qwen4-file.model" "$BUILD/strata-branch" "$WORK/decode-file"
 STRATA_QWEN4_FP8_NATIVE=1 python3 tools/test_qwen4_decode.py \
   "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" "$WORK/decode-gpu"
+```
+
+For the optional CUDA Graph comparison, use the same FP8 checkpoint and
+GPU n-gram plan, with a fresh output directory for each run.
+
+```sh
+STRATA_QWEN4_FP8_NATIVE=1 python3 tools/test_qwen4_decode.py \
+  "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" "$WORK/decode-graphs" --recurrent-graphs
 ```
 
 The profile builder hashes the model shards, native worker, selected Python

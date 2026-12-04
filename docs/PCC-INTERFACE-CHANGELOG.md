@@ -279,3 +279,13 @@ explicitly for the new profile.
 The direct Python stream writes one checkpoint per yielded token. Use the
 HTTP request workflow for request-level durable publication.
 [Recovery checks](QWEN4-35B-A3B-LOADING.md#durable-python-token-streams)
+
+## Qwen4 recurrent CUDA Graphs
+
+Build the direct text profile with `tools/qwen4_profile.py --recurrent-graphs`
+to replay recurrent layer segments as CUDA Graphs. The worker reports
+`recurrent_graphs=true` at startup and PCC checks that value against the
+profile. The option has its own execution identity and uses the existing
+checkpoint codec. The measured profile uses text without MTP. Use the pinned
+execution profile for strict PCC checkpoint restoration.
+[Decode measurements](QWEN4-35B-A3B-LOADING.md#recurrent-cuda-graphs)
