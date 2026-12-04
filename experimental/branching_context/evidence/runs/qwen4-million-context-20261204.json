@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "model": "Qwen4-35B-A3B-FP8",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 96 GiB, driver 620.36.87",
+  "native_worker_sha256": "da44c1fb234ba6e3fa1b7ce4876806579f3afea933082e102c489240129dca1d",
+  "model_plan_sha256": "cd488197f83e509355035a1db06e7c96a285383da45950b1248f7cd1a98ca36b",
+  "raw_capacity_fixture_sha256": "046ffd8b0664320064521dfbbd37fbb5ad97a9025e27641dece15c2f2cba6607",
+  "raw_progress_sha256": [
+    "c8054336f01241427db4d9dab03c7cf60a50c338bb8b190210f907d7202cca3b",
+    "fddaadbd962f5957202002868800e2949ed8ff43b53206f3f06746c116a512e7",
+    "004f91c5026868a272b4702a8bd439c271c81330107d9f7e402c4cbbc374aad4"
+  ],
+  "profile": {
+    "capacity": 1048576,
+    "attention_kv": "fp16",
+    "indexer": "fp8",
+    "ngram_placement": "gpu",
+    "expert_conversion": "paired-e4m3",
+    "branch_pages_allocated_on_demand": true,
+    "tokens_per_feed": 4096,
+    "native_prefill_chunk": 32,
+    "mtp_depth": 0
+  },
+  "capacity_probe": {
+    "prefix_tokens": 1048064,
+    "generated_tokens": 512,
+    "total_consumed": 1048576,
+    "prefill_chunk_seconds_total": 8146.353,
+    "generation_seconds": 6.716,
+    "gpu_memory_at_capacity_mib": 77577,
+    "retrieval_offsets": [17, 524032, 1048014],
+    "retrieval_matches": 3,
+    "additional_position_refused_in_both_processes": true,
+    "generated_ids_sha256": "abe9da0926c08d420b519086897dcd0b2599adcafd9b3c424a2884df9007dee6",
+    "final_frontier_sha256": "a31ed16541e10de62917ee72d0596aaa29fed3eda12ae78a5122dfe3941d74b6",
+    "final_logits_compared": 248320
+  },
+  "strict_native_restart": {
+    "earlier_restart_positions": [262144, 524288],
+    "checkpoint_prefix_tokens": 1048064,
+    "checkpoint_bytes": 21870105136,
+    "checkpoint_write_seconds": 4.250,
+    "prefix_frontier_sha256": "9af3cb269b308abb06ec7f373132bfe9d50fa42efa57054038968ae8455c0b1f",
+    "checkpoint_load_seconds": 8.104,
+    "prefix_forwards": 0,
+    "continuation_seconds": 6.762,
+    "identical_generated_ids": true,
+    "identical_final_logits": true
+  },
+  "near_limit_forks": {
+    "prefix_tokens": 1048064,
+    "physical_pages": 10400,
+    "page_bytes": 2097152,
+    "branches": 4,
+    "cold_process_openings": 2,
+    "shared_pages_per_branch": 10370,
+    "copied_pages_per_branch": 30,
+    "prefix_forwards_per_opening": 0,
+    "new_forwards_per_branch": 8,
+    "identical_output_ids_after_reordering": true,
+    "frontier_sha256_in_original_order": [
+      "9238c948f373d9d3514f7cf392a86ff579b36aa8bc842e8f40cfb2d86d042835",
+      "1b339ad9de926f86ae4b00f963ec84b7906a743c844dc9e4310c30d9ee5c5cde",
+      "23b32c034337dfd1f987f2b5f8914f9cc680f2ec3e1b743a37e3385a7e3de068",
+      "4b69090961975a1f1bd8fd1f3b7e5f33f637bcdd807bbdafe5eadefeb7abf051"
+    ],
+    "retained_root_exact": true,
+    "all_pages_released": true
+  },
+  "authenticated_http_soak": {
+    "shared_prefix_tokens": 16384,
+    "clients_per_round": 4,
+    "rounds": 25,
+    "matching_responses": 100,
+    "request_prefix_forwards": 0,
+    "new_forwards_per_request": 80,
+    "fresh_replay_forwards_per_request": 16464,
+    "first_token_range_seconds": [0.216, 5.136],
+    "completion_range_seconds": [2.016, 6.942],
+    "active_round_seconds": 171.548,
+    "canonical_snapshots": 101,
+    "unique_native_payloads": 5
+  },
+  "regressions": {
+    "combined_cuda_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
+    "cuda_ctest_passed": 6,
+    "flash_q4_logits_compared": 248320,
+    "flash_q4_frontier_sha256": "6d50f928790d4b1bc55b33996fc89c112a05773272f4addcc3f3880f7b41c2e7",
+    "flash_q4_frontier_exact": true,
+    "fresh_oracle_revision": "035417c970faca11d95d3fe5fa6a2b6ec808b302",
+    "disk_staging_checkpoint_bytes": 67423320,
+    "disk_staging_frontier_sha256": "92760b6020b324f3c9280ca0705e35377286a090a8a0a4da5d36265af6892180",
+    "disk_staging_independent_forwards": 10,
+    "disk_staging_restore_forwards": 0,
+    "disk_staging_frontier_exact": true
+  }
+}

@@ -7,6 +7,11 @@ one snapshot capture, and one forced decode frontier.
 
 ## Source and placement
 
+The upstream Strata Q4 work helped verify the 40-block trunk, the separate
+MTP layer and eight query heads per KV head. PCC binds the official BF16
+and FP8 SafeTensors ranges directly and runs its own branch worker.
+[Strata PR #7774, head ac85058](https://github.com/Niko1221/Strata/tree/ac85058cad203cbd5aa2ea726fe2156a162eb0ef)
+
 The importer resolves both source layouts to the same trunk, MTP, vision, and
 n-gram tensor roles. It checks SafeTensors index membership, payload coverage,
 shape, dtype, block scale shape and values, and padded n-gram extents. It emits
@@ -689,6 +694,12 @@ before generating the profile to stage temporary files on a selected
 filesystem if the default RAM filesystem has insufficient space. The setting
 is part of the execution profile environment.
 
+With file-backed FP8 n-grams, the FP8 indexer and configured disk staging, a
+fresh ten-token oracle matched all 248,320 native logits byte for byte. A
+separate process held the 67,423,320-byte durable checkpoint and restored
+the same frontier with zero prefix forwards. Temporary staging files were
+released when the worker closed.
+
 Four authenticated HTTP clients released from the same barrier each answered
 a separate retrieval question from one 16,384-token warehouse journal.
 They retrieved all four expected codes. The root used 170 physical 2 MiB
@@ -706,9 +717,56 @@ cells and 512 output cells before refusing one additional token. A fresh
 worker loaded the 396,382,768-byte prefix checkpoint in 0.229 seconds with
 zero prefix forwards and reproduced every output token and final logit.
 That boundary test used FP8 source weights, FP16 attention K/V and the FP8
-indexer. The allocation comparison used a configured million-cell capacity.
-The progressive run has also written a 65,536-cell checkpoint. Its full
-capacity and restart results are pending.
+indexer.
+
+The four-client fixture also ran for 25 consecutive rounds from the same
+16,384-token root. All 100 requests returned their expected codes and ran
+zero prefix forwards. Each round started four synchronized clients. Time to
+first token ranged from 0.216 to 5.136 seconds and completion from 2.016
+to 6.942 seconds. The 25 active round intervals totaled 171.55 seconds.
+The store retained 101 canonical snapshots across five unique native payloads
+and released all outstanding pins and reservations.
+
+### Progressive long-context recovery
+
+The FP8 worker used GPU-resident n-grams, FP16 attention K/V, FP8 indexer
+keys and on-demand branch pages. It advanced through chunks of 4,096 input
+tokens, using internal prefill groups of 32. The GPU figures include
+weights and worker allocations. File sizes are the native state payload.
+
+| Consumed input cells | GPU use, MiB | Checkpoint bytes | Write time, seconds |
+| ---: | ---: | ---: | ---: |
+| 4,096 | 56,855 | | |
+| 16,384 | 57,095 | 407,034,416 | 0.144 |
+| 65,536 | 58,077 | 1,429,592,624 | 0.314 |
+| 131,072 | 59,377 | 2,793,003,568 | 0.603 |
+| 262,144 | 61,977 | 5,519,825,456 | 1.148 |
+| 524,288 | 67,177 | 10,973,469,232 | 2.138 |
+| 1,048,064 | 77,557 | 21,870,105,136 | 4.250 |
+
+Independent native workers reopened the 262,144- and 524,288-token
+checkpoints with zero prefix forwards and exactly the saved frontier.
+Across the three worker runs, the prefill chunks took 8,146.35 seconds in
+total. The final worker consumed 512 generated tokens in 6.72 seconds,
+reaching exactly 1,048,576 positions with 77,577 MiB of GPU memory in use.
+The answer retrieved all three inspection codes from input offsets 17,
+524,032 and 1,048,014. A fresh worker loaded the final prefix in 8.10
+seconds with zero prefix forwards, then reproduced all 512 IDs and the
+248,320 final logits byte for byte in 6.76 seconds. Both workers refused
+one additional token and retained the full-capacity position.
+
+Four native forks from the 1,048,064-token saved prefix retained 10,370 of
+the root's 10,400 physical 2 MiB pages each and copied 30 tail pages each.
+Every fork executed four forced suffix tokens and four generated tokens.
+A fresh process reopened the root with zero prefix forwards and ran the
+forks in reverse order. Each branch reproduced its output IDs and all
+248,320 logits. Both workers reproduced the retained root frontier and
+released all branch pages. The authenticated HTTP soak above used a
+16,384-token root.
+
+The combined CUDA build passed six QSA, branch-page, session and snapshot
+tests. Its live Flash Q4 regression reproduced the baseline 248,320 logits
+byte for byte.
 
 ### Frozen BF16 output-head LoRA
 
@@ -962,6 +1020,18 @@ python3 tools/test_qwen4_concurrent_cow.py "$WORK/concurrent-profile.json" "$WOR
 python3 tools/test_qwen4_concurrent_oracle.py "$WORK/concurrent-profile.json" "$WORK/four-clients" "$WORK/fresh"
 python3 tools/test_qwen4_long_context.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   "$WORK/long-context" --capacity 16384 --fp8-indexer --defer-branch-pools
+```
+
+Use the same model plan and worker for both the million-cell probe and its
+near-limit forks. Pass the saved prefix stem to inspect physical ownership
+and repeat the four continuations in a new native process.
+
+```sh
+python3 tools/test_qwen4_long_context.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/million" --capacity 1048576 --prefill-chunk 32 --output-budget 512 \
+  --fp8-indexer --defer-branch-pools --milestone-files
+python3 tools/test_qwen4_limit_branches.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/million/prefix" "$WORK/million-forks"
 ```
 
 For head LoRA, use the BF16 checkpoint and an unadapted text profile. Set

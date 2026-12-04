@@ -1,3 +1,10 @@
+2026-12-04: Qwen4-35B-A3B-FP8 reached 1,048,576 native positions on one
+RTX PRO 6000 Blackwell, with all three retrieval checks and exact restart
+after 512 generated tokens. Four reordered native forks shared 10,370
+physical pages each from the 1,048,064-token root and reproduced all logits.
+The authenticated HTTP campaign completed 100 requests from a 16,384-token
+root with zero repeated prefix work. [Receipt](runs/qwen4-million-context-20261204.json)
+
 2026-10-26: grammar-completion replay metadata CPU controls pass. Both
 explicit committed-text replay and coordinator restart preserve separate grammar
 completion/stopping flags from canonical history, without new forward work.

@@ -75,6 +75,12 @@ def main():
     if args.fp8_indexer: command.append('--fp8-indexer')
     if args.nvfp4_kv: command.append('--nvfp4-kv')
     if args.defer_branch_pools: command.append('--defer-branch-pools')
+    (out/'run-config.json').write_text(json.dumps(dict(checkpoint=str(args.checkpoint.resolve()),
+        model_plan=str(args.plan.resolve()),model_plan_sha256=sha(args.plan),
+        binary=str(args.binary.resolve()),binary_sha256=sha(args.binary),capacity=args.capacity,
+        prefill_chunk=args.prefill_chunk,feed_count=args.feed_count,output_budget=args.output_budget,
+        fp8_indexer=args.fp8_indexer,nvfp4_kv=args.nvfp4_kv,defer_branch_pools=args.defer_branch_pools),
+        sort_keys=True)+'\n')
     baseline=gpu_memory()
     def generate(request, budget):
         output=[]
