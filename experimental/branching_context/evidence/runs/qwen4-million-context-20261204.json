@@ -81,9 +81,28 @@
     "canonical_snapshots": 101,
     "unique_native_payloads": 5
   },
+  "authenticated_http_pressure": {
+    "python_runtime_revision": "5739c4ea4ac76df703eb7911a489ac3a0fff0366",
+    "native_build_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
+    "raw_summary_sha256": "01787c874e44cf54e4b103099416ddafcf2245fed04aec023d73362e2c29b748",
+    "ram_budget_bytes": 2147483648,
+    "shared_prefix_tokens": 16384,
+    "stale_capacity_and_ram_refusal_forwards": 0,
+    "cancelled_suffix_tokens_offered": 8192,
+    "cancelled_suffix_tokens_discarded": 256,
+    "branch_tip_unchanged_on_cancel": true,
+    "retry_new_forwards": 80,
+    "retry_output_tokens": 64,
+    "strict_restart_forwards": 0,
+    "missing_materialization_strictly_refused": true,
+    "rebuild_forwards": 16464,
+    "rebuilt_frontier_exact": true
+  },
   "regressions": {
     "combined_cuda_revision": "c5a922608fc663e661c255e28ad12a72887e3310",
     "cuda_ctest_passed": 6,
+    "g0_tests_passed": 58,
+    "focused_http_and_native_tests_passed": 160,
     "flash_q4_logits_compared": 248320,
     "flash_q4_frontier_sha256": "6d50f928790d4b1bc55b33996fc89c112a05773272f4addcc3f3880f7b41c2e7",
     "flash_q4_frontier_exact": true,

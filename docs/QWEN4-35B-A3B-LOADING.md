@@ -783,6 +783,21 @@ The combined CUDA build passed six QSA, branch-page, session and snapshot
 tests. Its live Flash Q4 regression reproduced the baseline 248,320 logits
 byte for byte.
 
+### Request cancellation and bounded admission
+
+A streamed text request with an 8,192-token suffix was cancelled during
+prefill from a 16,384-token branch root. The worker discarded the 256
+tokens it had consumed and preserved the branch tip. Retrying a shorter
+request took 80 forwards and reproduced the expected 64 generated IDs.
+The service used a 2 GiB RAM pool. Stale branch revisions, requests over
+the context capacity, and an oversized RAM reservation were refused
+without forward work.
+
+A separate worker restored the retry checkpoint with zero forwards.
+After deliberate numerical eviction, strict restore failed before forward
+work. Explicit reconstruction replayed 16,464 positions and reproduced
+all 248,320 logits byte for byte.
+
 ### Frozen BF16 output-head LoRA
 
 PCC captures the output head's input and logits from the native BF16 text
@@ -1033,6 +1048,7 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-
   --prefill-chunk 32 --fp8-indexer --defer-branch-pools
 python3 tools/test_qwen4_concurrent_cow.py "$WORK/concurrent-profile.json" "$WORK/four-clients"
 python3 tools/test_qwen4_concurrent_oracle.py "$WORK/concurrent-profile.json" "$WORK/four-clients" "$WORK/fresh"
+python3 tools/test_qwen4_pressure.py "$WORK/concurrent-profile.json" "$WORK/four-clients" "$WORK/pressure"
 python3 tools/test_qwen4_long_context.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   "$WORK/long-context" --capacity 16384 --fp8-indexer --defer-branch-pools
 ```
