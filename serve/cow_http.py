@@ -47,7 +47,7 @@ def _model_text_tokenizer(model_path, backend):
     return load_tokenizer(model_path,backend=backend)
 
 
-def model_text_components(model_path,template_kwargs=None,*,model_contract_id=None,mixed_inputs=False,
+def model_text_components(model_path,template_kwargs=None,*,model_contract_id=None,mixed_inputs=False,video=False,
                           tokenizer_backend='python',tokenizer=None):
     """Load only tokenizer/template metadata; computation stays on its worker."""
     from tools.qwen4_tokenizer import Qwen4Tokenizer
@@ -58,11 +58,12 @@ def model_text_components(model_path,template_kwargs=None,*,model_contract_id=No
         mixed_renderer=None
         if mixed_inputs:
             from serve.cow_vision import CowVisionPromptEncoder
-            mixed_renderer=CowVisionPromptEncoder(encoder,renderer_id=encoder.renderer_id)
+            mixed_renderer=CowVisionPromptEncoder(encoder,renderer_id=encoder.renderer_id,video=video)
         return dict(tokenizer=tokenizer,render=encoder.render,encode_rendered=encoder.encode_rendered,
             append_user_suffix=encoder.append_user_suffix,
             append_initial_user_suffix=encoder.append_initial_user_suffix,
             initial_root_mode=encoder.initial_root_mode,renderer_id=encoder.renderer_id,mixed_renderer=mixed_renderer)
+    if video:raise ValueError('The bounded video protocol requires Qwen4')
     from tools.gguf_reader import GGUFFile
     from serve.frontend import ChatTemplate
     from serve.cow_prompt_encoder import CowPromptEncoder
@@ -116,7 +117,7 @@ def vision_preparer_from_config(store,mixed_renderer,profile,path):
     if len(raw)>64*1024:raise ValueError('Image producer configuration exceeds 64 KiB')
     config=json.loads(raw)
     required={'schema','executable','projector','pinned_sha256','embedding_width','original_bytes_limit'}
-    optional={'threads','max_rows','min_rows','flash_attn','timeout','use_gpu'}
+    optional={'threads','max_rows','min_rows','flash_attn','timeout','use_gpu','video_tools'}
     execution=profile['execution']
     if (type(config) is not dict or not required<=set(config) or set(config)-required-optional-{'encoder_model'}
             or type(config.get('schema')) is not int or config['schema']!=1
@@ -126,9 +127,11 @@ def vision_preparer_from_config(store,mixed_renderer,profile,path):
     if (mixed_renderer is None or execution.get('resume_contract')!='identical-mixed-native-operators-v1'
             or config['embedding_width']!=execution.get('embedding_width')):
         raise ValueError('Image producer differs from the supported mixed worker profile')
-    from serve.cow_vision import CowImageNormalizer
+    from serve.cow_vision import CowImageNormalizer,VIDEO_PROTOCOL
     from serve.cow_vision_encoder import CowNativeVisionEncoder
     from serve.cow_vision_preparer import CowVisionPreparer
+    if (config.get('video_tools') is not None)!=(execution.get('video_protocol')==VIDEO_PROTOCOL):
+        raise ValueError('Video tools differ from the selected worker profile')
     encoder=CowNativeVisionEncoder(executable=config['executable'],projector=config['projector'],
         model=config.get('encoder_model',profile['model_path']),pinned_sha256=config['pinned_sha256'],width=config['embedding_width'],
         **{key:config[key] for key in optional if key in config})
@@ -286,6 +289,7 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
     # Startup supplies the already validated active profile. Never publish the
     # profile itself: it also carries host paths, build inputs and model files.
     description = None
+    video_prepared=bool(api_key and getattr(getattr(text_adapter,'vision_preparer',None),'video',False))
     if connection_info is not None:
         keys = {'model_contract_id', 'execution_profile_id', 'eos_tokens'}
         if type(connection_info) is not dict or set(connection_info) != keys:
@@ -303,6 +307,7 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
             execution_profile_id=connection_info['execution_profile_id'], eos_tokens=list(eos),
             capabilities=dict(text=text_adapter is not None, inline_grammars=grammar_catalog is not None))
         if training_service is not None:description['capabilities']['native_training']=True
+        if video_prepared:description['capabilities']['two_frame_video']=True
     active_stops={}
     active_stops_lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):
@@ -446,6 +451,7 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
                         report['features']['tokenizer_fastokens']=feature(True,
                             getattr(getattr(text_adapter,'tokenizer',None),'backend_name','python')=='fastokens',
                             qualification='experimental')
+                    if video_prepared:report['features']['bounded_video_input']=feature(True,True,qualification='experimental')
                     return self.json(200,dict(schema=1,service='context-cow',
                         model_contract_id=description['model_contract_id'],
                         execution_profile_id=description['execution_profile_id'],**report))
@@ -623,6 +629,9 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
                 except (ValueError,KeyError,TypeError) as error:return self.json(400,dict(error=str(error)))
             if urlsplit(self.path).path=='/cow/images':
                 return self.image_upload()
+            if urlsplit(self.path).path=='/cow/videos':
+                if not video_prepared:return self.json(404,dict(error='Video preparation is not configured'))
+                return self.image_upload(kind='video')
             try:
                 path=urlsplit(self.path).path
                 if path=='/cow/grammars' and grammar_catalog is None:
@@ -905,7 +914,7 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
                     with active_stops_lock:
                         if active_stops.get(registered_operation, (None,None))[0] is stop:
                             active_stops.pop(registered_operation,None)
-        def image_upload(self):
+        def image_upload(self,*,kind='image'):
             # Raw bounded bytes, not JSON/base64, paths or remote URLs. The
             # shared pool reservation covers incoming bytes until admission.
             if text_adapter is None or getattr(text_adapter,'vision_preparer',None) is None:
@@ -928,8 +937,9 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
                     raise ValueError('Invalid image Content-Length')
                 size=int(length)
                 if size>16*1024**2:raise ValueError('Image body exceeds 16 MiB')
-                if values['Content-Type'] not in ('application/octet-stream','image/png','image/jpeg'):
-                    raise ValueError('Use an image/png, image/jpeg or application/octet-stream body')
+                allowed=('video/mp4',) if kind=='video' else ('application/octet-stream','image/png','image/jpeg')
+                if values['Content-Type'] not in allowed:
+                    raise ValueError('Unsupported upload Content-Type')
                 digest=values['X-COW-Content-SHA256']
                 if re.fullmatch('[0-9a-f]{64}',digest) is None:
                     raise ValueError('Invalid image content digest')
@@ -938,7 +948,8 @@ def make_server(adapter,host='127.0.0.1',port=0,api_key=None,*,text_adapter=None
                     try:raw=self.rfile.read(size)
                     except _SOCKET_ERRORS as error:raise _ClientDisconnected from error
                     if len(raw)!=size:raise ValueError('Incomplete image body')
-                    receipt=text_adapter.upload_image(namespace,raw,digest)
+                    options=dict(kind=kind) if kind=='video' else {}
+                    receipt=text_adapter.upload_image(namespace,raw,digest,**options)
                 return self.json(200,receipt)
             except _ClientDisconnected:return
             except Exception as error:
@@ -1047,9 +1058,12 @@ def main():
     if profile.get('backend') in ('qwen35-llama.cpp','llama-dense-llama.cpp'):
         from context_time_travel.qwen35_backend import device_name_for_worker
         for gpu in config.gpus:device_name_for_worker(profile,gpu)
+    from serve.cow_vision import VIDEO_PROTOCOL
+    video=profile['execution'].get('video_protocol')==VIDEO_PROTOCOL
     components=model_text_components(profile['model_path'],profile['execution'].get('text_template_kwargs'),
         model_contract_id=profile['model_contract_id'],
         mixed_inputs=profile['execution'].get('resume_contract')=='identical-mixed-native-operators-v1',
+        video=video,
         tokenizer_backend=args.tokenizer_backend,tokenizer=startup_tokenizer) if args.text else None
     preparer=None
     if args.vision_config is not None:

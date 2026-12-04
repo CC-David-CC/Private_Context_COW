@@ -10,6 +10,7 @@
 //
 // Resident: prints "READY <n_embd>", then per stdin line
 //   ENC <image path> <output path>   ->  "OK <n_tokens> <nx> <ny> <ms>"  or  "ERR <message>"
+//   ENC_VIDEO "<two-frame video path>" "<output path>" -> "OKV <n_tokens> <nx> <ny> <ms> <native_fps>"
 //   QUIT
 // The output file is  int32 {0x31455653 'SVE1', n_tokens, nx, ny, n_embd}  then float32 [n_tokens][n_embd],
 // row i at grid position (x = i % nx, y = i / nx).  The text model is opened vocab-only (no weights).
@@ -25,10 +26,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -56,7 +59,15 @@ bool parse_enc(const std::string& line, std::string& img, std::string& out) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string mmproj, model;
+    if (argc == 2 && std::strcmp(argv[1], "--video-capabilities") == 0) {
+#if defined(STRATA_VISION_VIDEO)
+        std::puts("two-frame-cfr-mp4-qwen4-v1");
+        return 0;
+#else
+        return 2;
+#endif
+    }
+    std::string mmproj, model, video_tools;
     bool gpu = false;
     int threads = 0, max_tokens = 0, min_tokens = 0;
     llama_flash_attn_type fa = LLAMA_FLASH_ATTN_TYPE_AUTO;
@@ -69,6 +80,7 @@ int main(int argc, char** argv) {
         };
         if (a == "--mmproj") mmproj = next();
         else if (a == "--model") model = next();
+        else if (a == "--video-tools") video_tools = next();
         else if (a == "--gpu") gpu = true;
         else if (a == "--threads") threads = std::atoi(next().c_str());
         else if (a == "--max-tokens") max_tokens = std::atoi(next().c_str());
@@ -83,7 +95,7 @@ int main(int argc, char** argv) {
     }
     if (mmproj.empty() || model.empty()) {
         std::fprintf(stderr, "usage: strata-vision --mmproj <mmproj.gguf> --model <model.gguf> [--gpu] [--threads N] "
-                             "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto]\n");
+                             "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto] [--video-tools directory]\n");
         return 2;
     }
     // On the CPU the GPU stays unseen: a CUDA build otherwise opens a context there (measured: 0.4-0.7 GB of VRAM,
@@ -189,25 +201,93 @@ int main(int argc, char** argv) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
         if (line == "QUIT") break;
         std::string img, out;
-        if (!parse_enc(line, img, out)) { std::printf("ERR expected: ENC <image> <output>\n"); std::fflush(stdout); continue; }
+        const bool video = line.rfind("ENC_VIDEO ", 0) == 0;
         const auto t0 = std::chrono::steady_clock::now();
-        mtmd_helper_bitmap_wrapper bw = mtmd_helper_bitmap_init_from_file(ctx, img.c_str(), false,
-                                                                            mtmd_helper_init_opt_default());
-        if (!bw.bitmap) { std::printf("ERR cannot read the image %s\n", img.c_str()); std::fflush(stdout); continue; }
-        mtmd_input_chunks* chunks = mtmd_input_chunks_init();
-        const std::string prompt = mtmd_default_marker();
+        std::array<mtmd::bitmap_ptr, 2> frames;
+        float video_fps = 0;
+        if (video) {
+            if (video_tools.empty()) {
+                std::printf("ERR video tools were not configured\n");
+                std::fflush(stdout);
+                continue;
+            }
+            std::string extra;
+            std::istringstream request(line.substr(10));
+            if (!(request >> std::quoted(img) >> std::quoted(out)) || (request >> extra) || img.empty() || out.empty()) {
+                std::printf("ERR expected: ENC_VIDEO with quoted input and output paths\n");
+                std::fflush(stdout);
+                continue;
+            }
+            auto params = mtmd_helper_video_init_params_default();
+            params.fps_target = 0;
+            params.timestamp_interval_ms = 0;
+            params.ffmpeg_bin_dir = video_tools.c_str();
+            mtmd_helper::video_ptr clip(mtmd_helper_video_init(ctx, img.c_str(), params));
+            const auto info = clip ? mtmd_helper_video_get_info(clip.get()) : mtmd_helper_video_info{};
+            if (!clip || info.fps != 2 ||
+                info.width < 64 || info.height < 64 || info.width > 512 || info.height > 512 ||
+                info.width % 32 || info.height % 32 || info.n_frames > 2) {
+                std::printf("ERR expected a two-frame 2 fps video with 32-aligned dimensions from 64 to 512\n");
+                std::fflush(stdout);
+                continue;
+            }
+            // The pinned helper emits a generic text header. PCC renders the
+            // Qwen4 timestamp and control tokens from the actual clip instead.
+            mtmd_bitmap* first = nullptr;
+            char* header = nullptr;
+            const auto start = mtmd_helper_video_read_next(clip.get(), &first, &header);
+            bool exact_two = start == 0 && first == nullptr && header && std::strcmp(header, "Video:") == 0;
+            if (first) mtmd_bitmap_free(first);
+            std::free(header);
+            for (auto& frame : frames) {
+                mtmd_bitmap* bitmap = nullptr;
+                char* text = nullptr;
+                const auto status = mtmd_helper_video_read_next(clip.get(), &bitmap, &text);
+                frame.reset(bitmap);
+                exact_two = exact_two && status == 0 && frame && text == nullptr &&
+                    mtmd_bitmap_get_nx(frame.get()) == info.width && mtmd_bitmap_get_ny(frame.get()) == info.height;
+                std::free(text);
+            }
+            mtmd_bitmap* extra_frame = nullptr;
+            char* extra_text = nullptr;
+            const auto terminal = mtmd_helper_video_read_next(clip.get(), &extra_frame, &extra_text);
+            exact_two = exact_two && terminal == -1 && extra_frame == nullptr && extra_text == nullptr;
+            if (extra_frame) mtmd_bitmap_free(extra_frame);
+            std::free(extra_text);
+            if (!exact_two) {
+                std::printf("ERR the video must decode to exactly two frames\n");
+                std::fflush(stdout);
+                continue;
+            }
+            for (const auto& frame : frames) mtmd_bitmap_set_mergeable(frame.get(), true);
+            video_fps = info.fps;
+        } else {
+            if (!parse_enc(line, img, out)) {
+                std::printf("ERR expected: ENC <image> <output>\n"); std::fflush(stdout); continue;
+            }
+            auto bitmap = mtmd_helper_bitmap_init_from_file(ctx, img.c_str(), false, mtmd_helper_init_opt_default());
+            mtmd_helper::video_ptr video_context(bitmap.video_ctx);
+            frames[0].reset(bitmap.bitmap);
+            if (!frames[0] || video_context) {
+                frames[0].reset();
+                std::printf("ERR expected a readable still image\n"); std::fflush(stdout); continue;
+            }
+        }
+        mtmd::input_chunks_ptr chunks(mtmd_input_chunks_init());
+        const std::string marker = mtmd_default_marker();
+        const std::string prompt = video ? marker + marker : marker;
         mtmd_input_text txt{prompt.c_str(), prompt.size(), false, true};
-        const mtmd_bitmap* bm[1] = {bw.bitmap};
+        const mtmd_bitmap* bm[2] = {frames[0].get(), frames[1].get()};
         std::string err;
         const mtmd_input_chunk* ichunk = nullptr;
-        if (mtmd_tokenize(ctx, chunks, &txt, bm, 1) != 0) err = "the image could not be preprocessed";
+        if (mtmd_tokenize(ctx, chunks.get(), &txt, bm, video ? 2 : 1) != 0) err = "the image could not be preprocessed";
         if (err.empty()) {
             try {
-                const auto index = strata_vision::single_image_chunk_index(mtmd_input_chunks_size(chunks),
+                const auto index = strata_vision::single_image_chunk_index(mtmd_input_chunks_size(chunks.get()),
                     [&](size_t c) {
-                        return mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks, c)) == MTMD_INPUT_CHUNK_TYPE_IMAGE;
+                        return mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks.get(), c)) == MTMD_INPUT_CHUNK_TYPE_IMAGE;
                     });
-                ichunk = mtmd_input_chunks_get(chunks, index);
+                ichunk = mtmd_input_chunks_get(chunks.get(), index);
             } catch (const std::invalid_argument& error) {
                 err = error.what();
             }
@@ -231,14 +311,12 @@ int main(int argc, char** argv) {
                 std::fclose(f);
                 if (!ok) err = "short write to " + out;
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-                if (ok) std::printf("OK %d %d %d %.0f\n", n, nx, ny, ms);
+                if (ok && video) std::printf("OKV %d %d %d %.0f %.9g\n", n, nx, ny, ms, video_fps);
+                else if (ok) std::printf("OK %d %d %d %.0f\n", n, nx, ny, ms);
             }
         }
         if (!err.empty()) std::printf("ERR %s\n", err.c_str());
         std::fflush(stdout);
-        mtmd_input_chunks_free(chunks);
-        mtmd_bitmap_free(bw.bitmap);
-        if (bw.video_ctx) mtmd_helper_video_free(bw.video_ctx);
     }
     mtmd_free(ctx);
     llama_model_free(text);

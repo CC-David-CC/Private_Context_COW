@@ -6,8 +6,11 @@ lives here. The worker supplies leased image spans from the canonical store.
 from dataclasses import dataclass
 import hashlib
 import io
+import json
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import warnings
 import zlib
 
@@ -16,6 +19,20 @@ from context_time_travel.store import InvalidOperation, _json_bytes
 
 
 def _sha(raw):return hashlib.sha256(raw).hexdigest()
+
+
+VIDEO_PROTOCOL='two-frame-cfr-mp4-qwen4-v1'
+VIDEO_TIMESTAMP='<0.2 seconds>'
+
+
+def media_placements(messages):
+    return [(part['type'],part[part['type']+'_id']) for message in messages
+            if isinstance(message['content'],list) for part in message['content'] if part['type']!='text']
+
+
+def media_display(parts):
+    return ''.join(part['text'] if part['type']=='text' else
+                   '['+part['type']+' sha256:'+part[part['type']+'_id']+']' for part in parts)
 
 
 @dataclass(frozen=True)
@@ -83,21 +100,49 @@ class CowImageNormalizer:
             raise InvalidOperation('Invalid, truncated or oversized image') from error
 
 
+def normalize_video(raw,ffprobe,*,directory,max_bytes):
+    if (type(raw) is not bytes or not 16<=len(raw)<=max_bytes or raw[4:8]!=b'ftyp'
+            or raw[8:12] not in (b'isom',b'iso2',b'mp41',b'mp42',b'avc1')):
+        raise InvalidOperation('Expected bounded MP4 bytes')
+    with tempfile.TemporaryDirectory(prefix='video-probe-',dir=directory) as folder:
+        path=Path(folder)/'input.mp4';path.write_bytes(raw)
+        try:
+            result=subprocess.run([str(ffprobe),'-v','error','-f','mov','-protocol_whitelist','file',
+                '-max_streams','1','-read_intervals','%+#3','-show_entries',
+                'stream=codec_type,width,height,r_frame_rate,avg_frame_rate,nb_frames:stream_side_data=rotation:'
+                'packet=pts_time,duration_time','-of','json',str(path)],
+                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=5)
+            metadata=json.loads(result.stdout)
+            stream,=metadata['streams']
+            width,height=stream['width'],stream['height']
+            packets=sorted((packet['pts_time'],packet['duration_time']) for packet in metadata['packets'])
+            if (stream['codec_type']!='video' or stream['nb_frames']!='2' or stream['r_frame_rate']!='2/1'
+                    or stream['avg_frame_rate']!='2/1' or stream.get('side_data_list')
+                    or any(not 64<=dimension<=512 or dimension%32 for dimension in (width,height))
+                    or packets!=[('0.000000','0.500000'),('0.500000','0.500000')]):
+                raise ValueError('Unsupported MP4 grid or timing')
+        except (OSError,subprocess.SubprocessError,TypeError,ValueError,KeyError) as error:
+            raise InvalidOperation('Expected exactly two 2 fps MP4 frames with 32-aligned dimensions from 64 to 512') from error
+    digest=_sha(raw)
+    return NormalizedImage(raw,width,height,digest,digest,'video/mp4')
+
+
 class CowVisionPromptEncoder:
     """Replace only template-produced image slots with explicit image spans.
 
     Literal special-looking text uses the existing Service prompt protections.
     Upload identities are references, never filesystem paths or fetched URLs.
     """
-    def __init__(self,encoder,*,renderer_id):
+    def __init__(self,encoder,*,renderer_id,video=False):
         if type(renderer_id) is not str or re.fullmatch('[0-9a-f]{64}',renderer_id) is None:
             raise ValueError('Mixed renderer requires a pinned identity')
-        self.encoder,self.base_renderer_id=encoder,renderer_id
-        self.renderer_id=_sha(_json_bytes(dict(schema='cow-mixed-renderer-v1',
-            base_renderer_id=renderer_id,implementation_sha256=_sha(Path(__file__).read_bytes()))))
+        self.encoder,self.base_renderer_id,self.video=encoder,renderer_id,video
+        identity=dict(schema='cow-mixed-renderer-v1',base_renderer_id=renderer_id,
+                      implementation_sha256=_sha(Path(__file__).read_bytes()))
+        if video:identity['video_protocol']=VIDEO_PROTOCOL
+        self.renderer_id=_sha(_json_bytes(identity))
 
-    @staticmethod
-    def validate(messages):
+    def validate(self,messages):
         if not isinstance(messages,(list,tuple)) or not messages:
             raise InvalidOperation('Mixed messages must be a nonempty list')
         clean=[];images=0
@@ -115,12 +160,15 @@ class CowVisionPromptEncoder:
                 if (type(part) is dict and set(part)=={'type','text'}
                         and part['type']=='text' and isinstance(part['text'],str)):
                     parts.append(dict(part))
-                elif (type(part) is dict and set(part)=={'type','image_id'} and part['type']=='image'
-                        and type(part['image_id']) is str and re.fullmatch('[0-9a-f]{64}',part['image_id'])):
-                    if message['role']=='system':raise InvalidOperation('System messages cannot contain images')
-                    images+=1;parts.append(dict(part))
-                    if images>8:raise InvalidOperation('At most eight image placements are supported')
-                else:raise InvalidOperation('Unsupported mixed part or image identity')
+                    continue
+                kind=part.get('type') if type(part) is dict else None
+                key='video_id' if kind=='video' else 'image_id'
+                if (kind not in (('image','video') if self.video else ('image',)) or set(part)!={'type',key}
+                        or type(part[key]) is not str or not re.fullmatch('[0-9a-f]{64}',part[key])):
+                    raise InvalidOperation('Unsupported mixed part or media identity')
+                if message['role']=='system':raise InvalidOperation('System messages cannot contain media')
+                images+=1;parts.append(dict(part))
+                if images>8:raise InvalidOperation('At most eight media placements are supported')
             clean.append(dict(role=message['role'],content=parts))
         return clean
 
@@ -150,42 +198,54 @@ class CowVisionPromptEncoder:
             raise InvalidOperation('Thinking image suffix anchor token prefix is not stable')
         return complete.segment(len(ids))
 
+    def _markers(self):
+        names=('vision_start','vision_end','image_pad')+('video_pad',)*self.video
+        markers={}
+        for name in names:
+            tokens=self.encoder.tok.encode('<|'+name+'|>',parse_special=True)
+            if len(tokens)!=1:raise InvalidOperation('Template requires single vision marker IDs')
+            markers[name]=tokens[0]
+        if len(set(markers.values()))!=len(markers):raise InvalidOperation('Vision marker identities overlap')
+        return markers
+
+    def pad_tokens(self):
+        return {name.removesuffix('_pad'):token for name,token in self._markers().items() if name.endswith('_pad')}
+
     def encode(self,messages,image_spans,*,add_generation_prompt):
         if type(add_generation_prompt) is not bool:raise InvalidOperation('Invalid generation-prompt mode')
         clean=self.validate(messages)
-        refs=[part['image_id'] for message in clean if isinstance(message['content'],list)
-              for part in message['content'] if part['type']=='image']
+        refs=media_placements(clean)
         spans=canonical_inputs(image_spans)
         if len(spans)!=len(refs) or any(span['kind']!='image' for span in spans):
-            raise InvalidOperation('Image spans differ from requested placements')
-        markers=[]
-        for literal in ('<|vision_start|>','<|image_pad|>','<|vision_end|>'):
-            tokens=self.encoder.tok.encode(literal,parse_special=True)
-            if len(tokens)!=1:raise InvalidOperation('Template requires single vision marker IDs')
-            markers.append(tokens[0])
-        start,pad,end=markers
-        if len(set(markers))!=3:raise InvalidOperation('Vision marker identities overlap')
-        for ref,span in zip(refs,spans):
-            if span['original_sha256']!=ref or span['pad_token_id']!=pad:
-                raise InvalidOperation('Image order, identity or pad token differs')
+            raise InvalidOperation('Media spans differ from requested placements')
+        markers=self._markers();start,end=markers['vision_start'],markers['vision_end']
+        pads={markers['image_pad']}
+        if self.video:pads.add(markers['video_pad'])
+        for (kind,ref),span in zip(refs,spans):
+            if span['original_sha256']!=ref or span['pad_token_id']!=markers[kind+'_pad']:
+                raise InvalidOperation('Media order, identity or pad token differs')
         template_messages=[]
         for message in clean:
             content=message['content']
             if isinstance(content,list):
-                content=[dict(type='image',source=part['image_id']) if part['type']=='image' else dict(part)
-                         for part in content]
+                parts=[]
+                for part in content:
+                    kind=part['type']
+                    if kind=='video':parts.append(dict(type='text',text=VIDEO_TIMESTAMP))
+                    parts.append(dict(part) if kind=='text' else dict(type=kind,source=part[kind+'_id']))
+                content=parts
             template_messages.append(dict(role=message['role'],content=content))
         rendered=self.encoder.render(template_messages,add_generation_prompt=add_generation_prompt)
         ids=tuple(self.encoder.encode_rendered(template_messages,rendered,add_generation_prompt))
         result=[];text=[];image=0
         for index,token in enumerate(ids):
-            if token!=pad:
+            if token not in pads:
                 text.append(token);continue
             if (index==0 or index+1==len(ids) or ids[index-1]!=start or ids[index+1]!=end
-                    or image==len(spans)):
-                raise InvalidOperation('Unexpected native image slot in rendered prompt')
+                    or image==len(spans) or token!=spans[image]['pad_token_id']):
+                raise InvalidOperation('Unexpected native media slot in rendered prompt')
             result.extend([dict(kind='text',tokens=text),spans[image]])
             text=[];image+=1
-        if image!=len(spans):raise InvalidOperation('Rendered prompt is missing an image slot')
+        if image!=len(spans):raise InvalidOperation('Rendered prompt is missing a media slot')
         result.append(dict(kind='text',tokens=text))
         return InputHistory(result)

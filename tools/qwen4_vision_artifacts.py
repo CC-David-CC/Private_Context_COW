@@ -1,4 +1,4 @@
-"""Build the native still-image projector, vocabulary metadata, and PCC encoder config."""
+"""Build the native Qwen4 vision projector, vocabulary metadata, and PCC encoder config."""
 
 import argparse
 import json
@@ -29,12 +29,16 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument('--threads', type=int, default=8)
     parser.add_argument('--use-gpu', action='store_true')
+    parser.add_argument('--video-tools', type=Path, help='Pin ffmpeg and ffprobe for two-frame video inputs')
     args = parser.parse_args()
     snapshot, llama, encoder = (path.resolve(strict=True) for path in
         (args.checkpoint, args.llama_source, args.strata_vision))
     converter = llama / 'convert_hf_to_gguf.py'
     if args.threads < 1 or not encoder.is_file() or not os.access(encoder, os.X_OK) or not converter.is_file():
         parser.error('Expected a positive thread count, the native encoder, and its pinned llama.cpp source')
+    video_tools=args.video_tools.resolve(strict=True) if args.video_tools else None
+    if video_tools and any(not os.access(video_tools/name,os.X_OK) for name in ('ffmpeg','ffprobe')):
+        parser.error('Video tools directory must contain executable ffmpeg and ffprobe')
     model = Qwen4Checkpoint(snapshot)
     config = json.loads((snapshot / 'config.json').read_text())
     if config.get('architectures') != ['Qwen4MoeForConditionalGeneration']:
@@ -66,11 +70,15 @@ def main():
             '--outfile', scratch / vocabulary.name], env=environment, check=True)
         (scratch / projector.name).rename(projector)
         (scratch / vocabulary.name).rename(vocabulary)
-    files = {str(path): file_sha(path) for path in (encoder, projector, vocabulary)}
-    write_json(output / 'encoder.json', dict(schema=1, executable=str(encoder), projector=str(projector),
+    inputs=[encoder,projector,vocabulary]
+    if video_tools: inputs.extend(video_tools/name for name in ('ffmpeg','ffprobe'))
+    files = {str(path): file_sha(path) for path in inputs}
+    settings=dict(schema=1, executable=str(encoder), projector=str(projector),
         encoder_model=str(vocabulary), embedding_width=model.geometry.hidden, pinned_sha256=files,
         original_bytes_limit=64 * 1024**2, max_rows=1024, min_rows=64,
-        threads=args.threads, use_gpu=args.use_gpu, flash_attn='off'))
+        threads=args.threads, use_gpu=args.use_gpu, flash_attn='off')
+    if video_tools: settings['video_tools']=str(video_tools)
+    write_json(output / 'encoder.json',settings)
 
 
 if __name__ == '__main__':

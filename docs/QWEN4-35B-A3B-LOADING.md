@@ -317,12 +317,38 @@ focused vision, grammar, and HTTP checks and all 58 G0 checks passed.
 In this configuration the text weights and routed experts stay on the GPU
 and the CPU projector loads its own derived F32 vision weights. The native
 text worker reads retained embeddings through the existing image artifacts
-store. Video and the OpenAI compatibility port remain unqualified for this
-profile.
+store.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
 The local shard checksum lists are retained with the run outputs.
+
+### Bounded two-frame video
+
+The FP8 video profile accepts a single-stream MP4 clip with exactly two
+frames at 2 fps. Width and height must be multiples of 32 between 64 and 512.
+The pinned CPU projector decodes both frames and uses the temporal patch
+weights to produce one grid. A 256 × 256 clip produced 64 rows and 131,072
+FP32 values. Against the pinned Torch video encoder the maximum absolute
+embedding error was 0.004742 and the RMS was 0.000455. The native embeddings
+differed measurably from encoding either frame as a still image. The official
+processor yielded the same `<0.2 seconds>` marker and the same three-axis
+positions as the mixed renderer. Literal `<|video_pad|>` in user text stayed
+ordinary text.
+
+The authenticated PCC conformance client uploaded the clip, forked two
+distinct text follow-ups and rejected a forged upload digest. Both forks
+retained the original video span. A new worker strictly restored a fork
+with zero prefix forwards. After the materialization was removed, explicit
+reconstruction consumed 134 cells and recovered identical full logits,
+history and controller. A separate cold projector call reproduced the
+embedding file byte for byte. The pinned BranchWrite client at
+`1aaa28e968bdad83a364f055c46ea5f3e0d32874` exposes image attachment. The video
+fixture used the PCC HTTP route directly.
+
+An independent Torch replay of those 134 cells reproduced the native
+position digest, argmax and top-five token set. All 248,320 logits were
+finite. The maximum absolute logit error was 0.002069 and RMS was 0.000406.
 
 ### Native MTP draft and greedy verification
 
@@ -821,6 +847,21 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src:$BRANCHWRITE" \
   python3 tools/test_qwen4_branchwrite_image.py "$WORK/image-profile.json" \
   "$WORK/vision/encoder.json" "$WORK/image-test"
+```
+
+For video, build `strata-vision` with its pinned mtmd video support. Supply the
+directory containing FFmpeg and FFprobe as `FFMPEG_BIN_DIR` and a two-frame
+2 fps sample as `CLIP`. The encoder profile pins both programs.
+
+```sh
+python3 tools/qwen4_vision_artifacts.py "$CHECKPOINT" "$LLAMA_SOURCE" \
+  "$VISION_BUILD/strata-vision" "$WORK/video-vision" --video-tools "$FFMPEG_BIN_DIR"
+export PYTHONPATH="$PWD:$PWD/experimental/branching_context/src"
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/video-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --images --videos
+python3 tools/test_qwen4_video.py "$WORK/video-profile.json" "$WORK/video-vision/encoder.json" \
+  "$CLIP" "$WORK/video-test"
 ```
 
 Build a separate plan to exercise draft weights and the verifier. The second

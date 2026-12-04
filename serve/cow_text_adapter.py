@@ -253,6 +253,7 @@ class CowTextAdapter:
     def _mixed_user_request(self,branch,content,revision,operation,max_tokens,kind,canonical,controller,cancelled,
                             grammar_state=None,settings=None,seed=None):
         """Resolve only the new user input; a committed retry needs no producer."""
+        from .cow_vision import media_display,media_placements
         from .cow_vision_preparer import CowVisionPreparer
         coordinator=self.token_adapter.coordinator
         if not isinstance(canonical,InputHistory) or self.mixed_renderer is None:
@@ -263,10 +264,10 @@ class CowTextAdapter:
         try:messages=self.mixed_renderer.validate([dict(role='user',content=content)])
         except InvalidOperation as error:raise UnsupportedTextRequest(str(error)) from error
         parts=messages[0]['content']
-        if not isinstance(parts,list) or not any(part['type']=='image' for part in parts):
-            raise UnsupportedTextRequest('Mixed question parts must include an image')
+        if not isinstance(parts,list) or not media_placements(messages):
+            raise UnsupportedTextRequest('Mixed question parts must include a media placement')
         namespace=self._namespace(branch)
-        display=''.join(part['text'] if part['type']=='text' else '[image sha256:'+part['image_id']+']' for part in parts)
+        display=media_display(parts)
         presentation=self._presentation(namespace,kind,[dict(role='user',content=display)],operation,
             self._message_id(operation,'assistant'),canonical=canonical,seed=seed)
         grammar_options=({} if grammar_state is None else
@@ -316,7 +317,7 @@ class CowTextAdapter:
         self.vision_preparer.store.get_namespace(namespace_id)
         return self.token_adapter.coordinator.pool.reserve(size)
 
-    def upload_image(self,namespace_id,original,expected_sha256):
+    def upload_image(self,namespace_id,original,expected_sha256,*,kind='image'):
         """Verify client byte identity before granting a normalized upload."""
         if self.vision_preparer is None:
             raise UnsupportedTextRequest('Image preparation is not configured')
@@ -324,7 +325,8 @@ class CowTextAdapter:
                 or type(original) is not bytes or hashlib.sha256(original).hexdigest()!=expected_sha256):
             raise UnsupportedTextRequest('Image content digest does not match the uploaded bytes')
         coordinator=self.token_adapter.coordinator
-        return self.vision_preparer.upload(namespace_id,original,pool=coordinator.pool,disk=coordinator.disk)
+        options=dict(kind=kind) if kind!='image' else {}
+        return self.vision_preparer.upload(namespace_id,original,pool=coordinator.pool,disk=coordinator.disk,**options)
 
     def classify_root(self, namespace_id, root_id, canonical, controller, presentations):
         """Derive initial-root capability from verified annotation and token tail."""

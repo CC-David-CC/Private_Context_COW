@@ -48,11 +48,14 @@ def main():
     parser.add_argument('--fp8-indexer', action='store_true', help='Use unscaled E4M3 for QSA indexer queries and pooled keys')
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
+    parser.add_argument('--videos', action='store_true', help='Enable two-frame MP4 input on the image profile')
     parser.add_argument('--mtp-depth', type=int, choices=range(1, 5), help='Pin greedy MTP verification depth')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
     if not 1 <= args.prefill_chunk <= args.capacity:
         parser.error('--prefill-chunk must be within the context capacity')
+    if args.videos and not args.images:
+        parser.error('--videos requires --images')
     if args.images and (args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
         parser.error('MTP and compressed cache profiles currently support native text input')
     root = Path(__file__).resolve().parents[1]
@@ -128,6 +131,9 @@ def main():
         for name in ('input_spans', 'input_schedule_projection', 'vision_artifacts', 'vision_execution'):
             path = f'experimental/branching_context/src/context_time_travel/{name}.py'
             build['selected_runtime_source_closure']['files_sha256'][path] = file_sha(root/path)
+    if args.videos:
+        from serve.cow_vision import VIDEO_PROTOCOL
+        execution['video_protocol']=VIDEO_PROTOCOL
     if args.nvfp4_kv:
         command.append('--nvfp4-kv')
         execution['oracle_command'].append('--nvfp4-kv')

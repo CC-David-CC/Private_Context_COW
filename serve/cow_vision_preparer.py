@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 
-from context_time_travel.store import IntegrityError, InvalidOperation, _json_bytes
+from context_time_travel.store import IntegrityError, InvalidOperation, _json_bytes, _private_directory
 from context_time_travel.vision_artifacts import ImageArtifacts, RetainedImageArtifacts
+from .cow_vision import VIDEO_PROTOCOL, media_display, media_placements, normalize_video
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,8 @@ class CowVisionPreparer:
                  upload_idle_seconds=1800,clock_ns=None):
         if store._principal is not None:raise PermissionError('Image preparation requires the canonical owner')
         self.store,self.normalizer,self.renderer,self.encoder=store,normalizer,renderer,encoder
+        self.video=getattr(encoder,'video_tools',None) is not None
+        if self.video!=getattr(renderer,'video',False):raise InvalidOperation('Video renderer and producer differ')
         self.original_bytes_limit,self.upload_idle_seconds=original_bytes_limit,upload_idle_seconds
         self.clock_ns=clock_ns
         self.encoder_profile_id=hashlib.sha256(_json_bytes(dict(schema='cow-image-producer-v1',
@@ -58,19 +61,39 @@ class CowVisionPreparer:
             original_bytes_limit=self.original_bytes_limit,upload_idle_seconds=self.upload_idle_seconds,
             clock_ns=self.clock_ns)
 
-    def _normalization_budget(self,size):
+    def _normalization_budget(self,size,kind):
         # Bound original, decoder workspace/rotation/conversion and normalized
         # output before Pillow runs. Persistent byte leases use actual lengths.
-        return size+32*self.normalizer.max_pixels+64*1024**2
+        return size+(32*1024**2 if kind=='video' else 32*self.normalizer.max_pixels+64*1024**2)
 
-    def upload(self,namespace_id,original,*,pool,disk):
+    def _normalize(self,original,kind,disk):
+        if kind=='image':return self.normalizer.normalize(original)
+        if not self.video:raise InvalidOperation('Video preparation is not configured')
+        self.encoder._validate_files()
+        directory=self.store.root/'image-staging';_private_directory(directory)
+        with disk.reserve(len(original)):
+            normalized=normalize_video(original,self.encoder.video_tools/'ffprobe',directory=directory,
+                                       max_bytes=self.normalizer.max_bytes)
+        self.encoder._validate_files()
+        return normalized
+
+    def _encode(self,model,normalized,kind,pool,disk,cancelled):
+        options=dict(video=True) if kind=='video' else {}
+        return self.encoder.encode(normalized,store=model.store,pool=pool,disk=disk,
+                                   gpu_id=model.gpu_id,cancelled=cancelled,**options)
+
+    def upload(self,namespace_id,original,*,pool,disk,kind='image'):
         self.store.get_namespace(namespace_id)
         if type(original) is not bytes or not 0<len(original)<=self.normalizer.max_bytes:
             raise InvalidOperation('Upload exceeds the original image byte bound')
-        with pool.reserve(self._normalization_budget(len(original))):
-            normalized=self.normalizer.normalize(original)
+        with pool.reserve(self._normalization_budget(len(original),kind)):
+            normalized=self._normalize(original,kind,disk)
             receipt=self.artifacts(pool,disk).upload(namespace_id,original)
         original_media_type='image/png' if original.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg'
+        if kind=='video':
+            receipt['video_id']=receipt.pop('image_id')
+            receipt.update(frames=2,frames_per_second=2)
+            original_media_type='video/mp4'
         return dict(receipt,width=normalized.width,height=normalized.height,media_type=original_media_type,
             normalized_media_type=normalized.media_type,
             normalized_sha256=normalized.normalized_sha256,normalizer_id=self.normalizer.identity)
@@ -90,8 +113,8 @@ class CowVisionPreparer:
             if (request['kind'] not in ('initial_turn','user_turn') or not request['add_generation_prompt']
                     or len(result['messages'])!=1 or result['messages'][0]['role']!='user'
                     or not isinstance(result['messages'][0]['content'],list)
-                    or not any(part['type']=='image' for part in result['messages'][0]['content'])):
-                raise InvalidOperation('Image suffix requires one new user message and a generation frame')
+                    or not media_placements(result['messages'])):
+                raise InvalidOperation('Media suffix requires one new user message and a generation frame')
             result['kind']=request['kind']
         return result
 
@@ -101,8 +124,7 @@ class CowVisionPreparer:
         for index,message in enumerate(request['messages']):
             content=message['content']
             if isinstance(content,list):
-                content=''.join(part['text'] if part['type']=='text' else '[image sha256:'+part['image_id']+']'
-                                for part in content)
+                content=media_display(content)
             messages.append(dict(id=CowTextAdapter._message_id(operation_id,f'input-{index}'),role=message['role'],content=content))
         kind=request.get('kind','root')
         return dict(schema=1,namespace_id=request['namespace_id'],kind=kind,messages=messages,
@@ -120,10 +142,10 @@ class CowVisionPreparer:
         if presentation!=expected:
             raise InvalidOperation('Image presentation differs from trusted request projection')
         artifacts=self.artifacts(pool,disk)
-        refs=[part['image_id'] for message in request['messages'] if isinstance(message['content'],list)
-              for part in message['content'] if part['type']=='image']
+        placements=media_placements(request['messages'])
         with ExitStack() as held:
-            grants=tuple(held.enter_context(artifacts.lease_uploaded(request['namespace_id'],identity)) for identity in refs)
+            grants=tuple((kind,held.enter_context(artifacts.lease_uploaded(request['namespace_id'],identity)))
+                         for kind,identity in placements)
             yield _AdmittedImages(hashlib.sha256(_json_bytes(request)).hexdigest(),artifacts,grants)
 
     @contextmanager
@@ -135,6 +157,7 @@ class CowVisionPreparer:
         execution=model.profile['execution']
         if (execution.get('resume_contract')!='identical-mixed-native-operators-v1'
                 or execution.get('embedding_width')!=self.encoder.width
+                or self.video!=(execution.get('video_protocol')==VIDEO_PROTOCOL)
                 or type(getattr(model,'gpu_id',None)) is not int):
             raise InvalidOperation('Worker does not support this image encoder profile')
         if request['schema']==2:
@@ -148,23 +171,23 @@ class CowVisionPreparer:
         elif source_snapshot is not None:
             raise InvalidOperation('Root preparation cannot consume an existing source')
         artifacts=admission.artifacts;images=[];encodings=[];sources=[]
-        pad,=self.renderer.encoder.tok.encode('<|image_pad|>',parse_special=True)
+        pads=self.renderer.pad_tokens()
         with ExitStack() as held:
-            for grant in admission.grants:
+            for kind,grant in admission.grants:
                 if cancelled is not None and cancelled():raise CancelledError('Image preparation cancelled')
-                with pool.reserve(self._normalization_budget(grant['bytes'])):
+                with pool.reserve(self._normalization_budget(grant['bytes'],kind)):
                     original=artifacts._original(grant['image_id'])
-                    normalized=self.normalizer.normalize(original)
+                    normalized=self._normalize(original,kind,disk)
                     held.enter_context(pool.reserve(len(original)+len(normalized.payload)))
                 def encode(raw):
-                    result=self.encoder.encode(raw,store=model.store,pool=pool,disk=disk,
-                        gpu_id=model.gpu_id,cancelled=cancelled)
+                    result=self._encode(model,raw,kind,pool,disk,cancelled)
                     encodings.append(result.receipt)
                     return result.embedding.payload
                 item=held.enter_context(artifacts.prepare(original=original,normalized=normalized.payload,
-                    encode=encode,pad_token_id=pad))
+                    encode=encode,pad_token_id=pads[kind]))
                 images.append(item.span);sources.append(dict(original_sha256=item.span['original_sha256'],
                     embedding_sha256=item.embedding.sha256,rows=item.embedding.rows,source=item.source))
+                if kind=='video':sources[-1]['media_type']='video/mp4'
             if request['schema']==2:
                 # First admission and committed retry must consume the same frame.
                 # Rendering a standalone thinking user message repeats its system
@@ -186,13 +209,16 @@ class CowVisionPreparer:
         """Supply retained inputs and verified regeneration on the model worker."""
         execution=model.profile['execution']
         if (execution.get('resume_contract')!='identical-mixed-native-operators-v1'
+                or self.video!=(execution.get('video_protocol')==VIDEO_PROTOCOL)
                 or execution.get('embedding_width')!=self.encoder.width or type(model.gpu_id) is not int):
             raise InvalidOperation('Worker does not support this image reconstruction profile')
-        expected={}
+        expected={};types={token:kind for kind,token in self.renderer.pad_tokens().items()}
         for span in history.spans:
             if span['kind']=='image' and span['encoder_profile_id']==self.encoder_profile_id:
-                prior=expected.setdefault(span['original_sha256'],span['normalized_sha256'])
-                if prior!=span['normalized_sha256']:raise IntegrityError('Retained normalization identity is inconsistent')
+                kind=types.get(span['pad_token_id'])
+                identity=(span['normalized_sha256'],kind)
+                prior=expected.setdefault(span['original_sha256'],identity)
+                if kind is None or prior!=identity:raise IntegrityError('Retained normalization identity is inconsistent')
         receipt=dict(preparer_id=self.identity,encoder_profile_id=self.encoder_profile_id,encoder_calls=0,encodings=[])
         reader=RetainedImageArtifacts(model.store,pool,disk,expected_width=self.encoder.width,
             max_rows=execution['capacity'],reencode_profile_id=self.encoder_profile_id)
@@ -202,15 +228,15 @@ class CowVisionPreparer:
             def reencode(original):
                 check_cancelled();identity=hashlib.sha256(original).hexdigest()
                 if identity not in expected:raise IntegrityError('Original image is outside the pinned reconstruction profile')
+                digest,kind=expected[identity]
                 # The artifact lease already owns the full original buffer.
-                with pool.reserve(self._normalization_budget(0)):
-                    normalized=self.normalizer.normalize(original)
-                    if hashlib.sha256(normalized.payload).hexdigest()!=expected[identity]:
+                with pool.reserve(self._normalization_budget(0,kind)):
+                    normalized=self._normalize(original,kind,disk)
+                    if hashlib.sha256(normalized.payload).hexdigest()!=digest:
                         raise IntegrityError('Re-encoding changed normalized image identity')
                     held.enter_context(pool.reserve(len(normalized.payload)+20+4*self.encoder.width*self.encoder.max_rows))
                 check_cancelled()
-                result=self.encoder.encode(normalized.payload,store=model.store,pool=pool,disk=disk,
-                    gpu_id=model.gpu_id,cancelled=cancelled)
+                result=self._encode(model,normalized.payload,kind,pool,disk,cancelled)
                 receipt['encoder_calls']+=1;receipt['encodings'].append(result.receipt)
                 check_cancelled();return normalized.payload,result.embedding.payload
             check_cancelled()

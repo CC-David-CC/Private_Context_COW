@@ -104,6 +104,33 @@ existing protocol/HTTP capability fixtures, G0 and Python training controls.
 Mocked constructors do not prove actual GPU behavior or native math. Native
 Qwen3.6 state/API and constrained operation admission remain subsequent work.
 
+## Qwen4 two-frame video input
+
+The Qwen4 integration branch implements `two-frame-cfr-mp4-qwen4-v1` for
+opt-in mixed profiles. A text/image profile has its own renderer and execution
+identity. The video profile also identifies the selected FFmpeg and FFprobe
+executables, projector and media renderer.
+
+Authenticated `GET /cow/info` advertises `two_frame_video` when a compatible
+producer is configured. `POST /cow/videos?namespace=NAMESPACE_ID` accepts a
+bounded `video/mp4` body with its `X-COW-Content-SHA256` header. It returns a
+`video_id` scoped by the upload namespace. Mixed messages accept a part shaped
+as `{"type":"video","video_id":"UPLOAD_SHA256"}`. The rendered history stores
+the video pad and canonical leased embedding. An image-only profile refuses
+video parts and returns 404 at the video upload route.
+
+Strict restoration imports the complete saved frontier under its original
+profile. Explicit reconstruction uses the retained embedding and can re-encode
+the retained clip through the pinned producer. The native rectangular
+embedding state format is shared with images. Existing histories continue to
+use their original profile and require no persisted-data converter.
+
+The checked HTTP fixture runs on FP8 source weights and uses a single-stream
+MP4 with two frames at 2 fps. Clients should discover the capability before
+uploading. The tested BranchWrite version provides still-image attachments.
+See the native video test and the Qwen4 loading guide for exact exercised
+operations. [Qwen4 loading and video evidence](QWEN4-35B-A3B-LOADING.md)
+
 ## Qwen4 native checkpoint identity
 
 Status is implemented on the Qwen4 integration branch. The Python profile and
