@@ -274,6 +274,28 @@ uint64_t shared_expert_scratch_bytes(int64_t n_ff) {
     return a * 2 + q0 + qk + 32;
 }
 
+void shared_expert_bf16(const float* x, const uint16_t* scalar_weight, const uint16_t* gate_weight,
+                        const uint16_t* up_weight, const uint16_t* down_weight, float* scratch, float* out,
+                        int64_t n_embd, int64_t n_ff, void* stream) {
+    if (!x || !scalar_weight || !gate_weight || !up_weight || !down_weight || !scratch || !out ||
+        n_embd <= 0 || n_ff <= 0 || n_embd > INT_MAX || n_ff > INT_MAX) {
+        throw std::invalid_argument("invalid BF16 shared expert inputs");
+    }
+    const auto stride = (n_ff + 3) & ~int64_t{3};
+    float* gate = scratch;
+    float* up = scratch + stride;
+    float* g = up + stride;
+    const auto cs = static_cast<cudaStream_t>(stream);
+    bf16_gemv_fp32_mmvf(x, gate_weight, gate, n_embd, n_ff, stream);
+    bf16_gemv_fp32_mmvf(x, up_weight, up, n_embd, n_ff, stream);
+    native_swiglu_kernel<<<(n_ff + THREADS - 1) / THREADS, THREADS, 0, cs>>>(gate, up, gate, static_cast<int>(n_ff));
+    bf16_gemv_fp32_mmvf(gate, down_weight, out, n_ff, n_embd, stream);
+    bf16_gemv_fp32_mmvf(x, scalar_weight, g, n_embd, 1, stream);
+    launch_sigmoid_scale_rows(out, g, static_cast<int>(n_embd), 1, cs);
+    const auto status = stream ? cudaGetLastError() : cudaDeviceSynchronize();
+    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+}
+
 void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const uint16_t* x_bf16, const SForm& gate_form,
                    const uint8_t* gate_codes, const float* gate_scales, const float* gate_off,
                    const SForm& up_form, const uint8_t* up_codes, const float* up_scales, const float* up_off,

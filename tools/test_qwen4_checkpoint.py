@@ -267,6 +267,54 @@ def verify_ngram_readback(ck, directory):
     return {"tokens": tokens.numel(), "exact_values": expect.numel()}
 
 
+def verify_ple_readback(ck, directory):
+    import torch
+    import torch.nn.functional as F
+
+    g = ck.geometry
+    hidden, streams = g.hidden, g.residual_streams
+    channels = hidden * streams
+
+    def weight(role):
+        source = ck.trunk[f"blk.{g.ple_layer}.ple_{role}.weight"].values
+        with source.path.open("rb") as shard:
+            raw = bytearray(source.read(shard))
+        return torch.frombuffer(raw, dtype=torch.bfloat16).reshape(source.shape)
+
+    def rms(x, role):
+        grouped = x.reshape(-1, streams, hidden)
+        scaled = grouped * torch.rsqrt(grouped.square().mean(-1, keepdim=True) + 1e-6)
+        return scaled * (1 + weight(f"norm_{role}").float().reshape(streams, hidden))
+
+    def read(name):
+        return torch.frombuffer(bytearray((directory / name).read_bytes()), dtype=torch.float32)
+
+    embedding = read("ngrams.f32").reshape(-1, hidden)
+    steps = embedding.shape[0]
+    positions = torch.arange(steps)[:, None]
+    features = torch.arange(channels)
+    residual = ((features * 11 + positions * 7) % 127 - 63).float() / 128
+    key = rms(F.linear(embedding, weight("key").float()), "key")
+    query = rms(residual, "query")
+    value = F.linear(embedding, weight("value").float())
+    score = (key * query).sum(-1) / hidden**0.5
+    gate = (score.abs().clamp_min(1e-6).sqrt() * score.sign()).sigmoid()
+    gated = (value[:, None, :] * gate[:, :, None]).reshape(steps, channels)
+    normalized = rms(gated, "conv").reshape(steps, channels).T
+    conv_weight = weight("conv1d").half().float()
+    history = (conv_weight.shape[-1] - 1) * g.ngram_size
+    padded = F.pad(normalized, (history, 0))
+    convolution = F.conv1d(padded[None], conv_weight, dilation=g.ngram_size, groups=channels)[0].T
+    expected = residual + gated + F.silu(convolution)
+    device = read("ple-residual.f32").reshape_as(expected)
+    device_history = read("ple-history.f32").reshape(channels, history)
+    expected_history = padded[:, -history:]
+    torch.testing.assert_close(device, expected, rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(device_history, expected_history, rtol=1e-4, atol=1e-5)
+    return {"tokens": steps, "residual_max_abs_error": (device - expected).abs().max().item(),
+            "history_max_abs_error": (device_history - expected_history).abs().max().item()}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference-checkpoint", type=Path,
@@ -283,4 +331,5 @@ if __name__ == "__main__":
         if args.native_readback is not None:
             report["native_readback"] = verify_device_weights(model, args.native_readback)
             report["ngram_readback"] = verify_ngram_readback(model, args.native_readback)
+            report["ple_readback"] = verify_ple_readback(model, args.native_readback)
         print(json.dumps(report))

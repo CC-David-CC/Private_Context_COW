@@ -26,6 +26,8 @@
 // [2560, n] with ne0 = 2560 fast, which IS the reference's row-major orientation.
 #pragma once
 
+#include "strata/kernels/ngram.hpp"
+
 #include <cstdint>
 
 namespace strata::kernels {
@@ -40,6 +42,13 @@ bool ple_native_bf16_enabled();
 /// selected kernels. Independent of the key/value projection options.
 void ple_set_native_postops(bool enabled);
 bool ple_native_postops_enabled();
+
+struct PleShape {
+    int hidden = NG_N_EMBD;
+    int streams = NG_HC;
+
+    int channels() const { return hidden * streams; }
+};
 
 /// Weights of the single PLE layer (`ple.layers = [1]`).  `blk.1.*` in the pack.
 ///
@@ -76,6 +85,7 @@ struct PleWeights {
     /// running its own GEMVs
     const float* pre_key = nullptr;
     const float* pre_value = nullptr;
+    bool fp32_value = false;               // Keep the lexical embedding in F32 for the value projection.
 };
 
 /// Everything the block produces, in the order `ple_layer_xcheck`'s oracle writes it.  Any pointer may be
@@ -108,10 +118,10 @@ struct PleOut {
 /// `cudaMalloc` three times and `cudaStreamSynchronize` once per call, and inside a graph both are errors -
 /// `ple_block: scratch: operation not permitted when stream is capturing`.  Same defect, same fix as
 /// `shared_expert`.
-uint64_t ple_block_scratch_bytes();
+uint64_t ple_block_scratch_bytes(PleShape shape = {});
 
 void ple_block(const float* emb, const float* hidden, const float* hist_rows, const PleWeights& w,
-               PleOut& out, void* scratch, void* stream);
+               PleOut& out, void* scratch, void* stream, PleShape shape = {});
 
 void ple_block_projected(const float* projected_key, const float* projected_value, const float* hidden,
                          const float* hist_rows, const PleWeights& w, PleOut& out, void* scratch, void* stream);
@@ -120,7 +130,7 @@ void ple_block_projected(const float* projected_key, const float* projected_valu
 /// normalized[c] at row NG_HIST-1. One thread owns each channel, making the in-place shift well-defined.
 /// hist and normalized must be nonnull, disjoint device regions of NG_HIST*NG_HC_DIM and NG_HC_DIM floats.
 /// Async on stream, allocation-free and capture-safe. Throws on null or overlapping regions.
-void ple_history_advance(float* hist, const float* normalized, void* stream);
+void ple_history_advance(float* hist, const float* normalized, void* stream, PleShape shape = {});
 
 /// Whether the CUDA path is available.  The host hash and the table read work without it; the block does not.
 bool ple_block_available();

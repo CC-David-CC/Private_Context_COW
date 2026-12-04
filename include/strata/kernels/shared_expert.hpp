@@ -48,6 +48,12 @@ struct NativeSharedWeights {
 /// test that only checks the output, and the capture test found it in one run.
 uint64_t shared_expert_scratch_bytes(int64_t n_ff);
 
+/// Resident BF16 projections with F32 activations, SwiGLU and scalar gate.
+/// Uses the same shared expert workspace as the packed implementations.
+void shared_expert_bf16(const float* x, const uint16_t* scalar_weight, const uint16_t* gate_weight,
+                        const uint16_t* up_weight, const uint16_t* down_weight, float* scratch, float* out,
+                        int64_t n_embd, int64_t n_ff, void* stream);
+
 /// `x_q8_0` and `x_q8k` are the TWO QUANTIZED IMAGES of the same activation, and which one a projection uses is
 /// decided per weight by its `SForm::act_kind`.  There is no fp16 activation here any more.
 ///

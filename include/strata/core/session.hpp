@@ -17,6 +17,7 @@
 #include "strata/core/hit_hook.hpp"
 #include "strata/core/layer.hpp"
 #include "strata/kernels/cpu/pool.hpp"
+#include "strata/kernels/routed_expert.hpp"
 
 #include <cuda_runtime.h>
 
@@ -118,9 +119,16 @@ void session_zero(SessionState& s, const ModelGeometry& g, const float* R_init, 
 /// `--sync-every-layer` debug mode, and it is deliberately a parameter rather than a compile-time choice: the
 /// errors it catches (a kernel reading a buffer that a later layer writes) are invisible otherwise, and the
 /// synchronisation it costs is exactly what P2.X3 forbids in the fast path.
+struct ResidentRoutedExperts {
+    const strata::kernels::RoutedExpertWeights* table;
+    float* scratch;
+    float* parts;
+    bool fp8;
+};
+
 bool session_token(const WeightTable& tables, const ModelGeometry& g, int64_t pos, int32_t pos_base,
                    SessionState& s, const float* parts, void* stream, bool sync_every_layer,
-                   std::string& err);
+                   std::string& err, const ResidentRoutedExperts* experts = nullptr);
 
 // ================================ the captured form ================================
 

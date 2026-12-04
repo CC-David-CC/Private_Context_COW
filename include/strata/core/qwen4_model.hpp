@@ -3,15 +3,9 @@
 #include "strata/core/checkpoint_weights.hpp"
 #include "strata/core/layout.hpp"
 #include "strata/kernels/ngram.hpp"
+#include "strata/kernels/routed_expert.hpp"
 
 namespace strata::core {
-
-/// Resident expert projections in gate, up, down order. FP8 projections carry
-/// the matching row-major F32 block-scale plane.
-struct Qwen4Expert {
-    std::array<const void*, 3> matrix{};
-    std::array<const float*, 3> scale{};
-};
 
 struct Qwen4Ngrams {
     strata::kernels::PleConsts constants{};
@@ -40,14 +34,17 @@ public:
     int64_t max_context() const { return max_context_; }
     int64_t mtp_layers() const { return mtp_layers_; }
     int64_t ple_layer() const { return ple_layer_; }
-    std::span<const Qwen4Expert> experts(int64_t layer) const;
+    std::span<const strata::kernels::RoutedExpertWeights> experts(int64_t layer) const;
+    const strata::kernels::RoutedExpertWeights* device_experts() const { return device_experts_; }
     const Qwen4Ngrams& ngrams() const { return ngrams_; }
 
 private:
     ModelGeometry geometry_;
     std::unique_ptr<CheckpointWeights> source_;
     WeightTable weights_;
-    std::vector<Qwen4Expert> experts_;
+    std::vector<strata::kernels::RoutedExpertWeights> experts_;
+    std::unique_ptr<DeviceArena> expert_table_;
+    const strata::kernels::RoutedExpertWeights* device_experts_ = nullptr;
     Qwen4Ngrams ngrams_;
     std::string precision_;
     int64_t experts_used_ = 0, vocabulary_ = 0, max_context_ = 0;

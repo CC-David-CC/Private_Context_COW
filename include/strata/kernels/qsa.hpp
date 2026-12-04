@@ -103,6 +103,7 @@ struct QsaShapes {
     int64_t idx_block = 0;  ///< r = 4: the indexer pools one key per 4 cells
     int64_t idx_top_k = 0;  ///< 2048 cells of selection budget
     int64_t page_size = 0;  ///< KV page granule in CELLS; 1 is a legal unpaged configuration
+    bool whole_block_budget = false; ///< Budget complete blocks and append the visible incomplete tail.
 };
 
 /// The real artifact's geometry, so no caller transcribes it by hand.
@@ -130,8 +131,12 @@ inline double qsa_freq_base() { return 1e7; }
 /// not fill one.  So the plan's "selection skipped when context <= 2,048" is conservative by two - the source's
 /// own bound is 2,051, and `ref/qsa.py` L292-294 records the disagreement.  Below the bound the selection is
 /// the IDENTITY, which `topk_512` is required to reproduce exactly rather than approximately.
+inline int64_t qsa_selection_capacity(const QsaShapes& s) {
+    return s.idx_top_k + s.idx_block - 1;
+}
+
 inline int64_t qsa_selection_width(int64_t n_kv, const QsaShapes& s) {
-    const int64_t w = s.idx_top_k + s.idx_block - 1;
+    const int64_t w = s.whole_block_budget ? s.idx_top_k + n_kv % s.idx_block : qsa_selection_capacity(s);
     return n_kv < w ? n_kv : w;
 }
 

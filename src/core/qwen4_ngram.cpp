@@ -11,6 +11,19 @@
 
 namespace strata::core {
 
+strata::kernels::PleWeights qwen4_ple_weights(const Qwen4Model& model) {
+    const LayerView layer(model.weights(), model.ple_layer());
+    strata::kernels::PleWeights weights;
+    weights.key_bf16 = static_cast<const uint16_t*>(layer.get("ple_key.weight")->data);
+    weights.value_bf16 = static_cast<const uint16_t*>(layer.get("ple_value.weight")->data);
+    weights.norm_key = static_cast<const float*>(layer.get("ple_norm_key.weight")->data);
+    weights.norm_query = static_cast<const float*>(layer.get("ple_norm_query.weight")->data);
+    weights.norm_conv = static_cast<const float*>(layer.get("ple_norm_conv.weight")->data);
+    weights.conv1d_f16 = static_cast<const uint16_t*>(layer.get("ple_conv1d.weight")->data);
+    weights.fp32_value = true;
+    return weights;
+}
+
 void qwen4_ngram_embedding(const Qwen4Model& model, int32_t token, const int32_t* previous,
                            float* device_output, void* stream) {
     using namespace strata::kernels;

@@ -3,6 +3,8 @@
 #include "strata/kernels/bf16_bits.hpp"
 #include "strata/kernels/f16_bits.hpp"
 
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -257,8 +259,11 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
         throw std::runtime_error("inconsistent Qwen4 model plan geometry");
     g.ssm_value_dim = g.ssm_state_size * g.ssm_v_heads;
     g.ssm_conv_channels = 2 * g.ssm_state_size * g.ssm_k_heads + g.ssm_value_dim;
+    g.qsa_whole_blocks = true;
 
-    source_ = std::make_unique<CheckpointWeights>(directory, plan, device, reserve_bytes, verify_uploads,
+    const uint64_t table_bytes = uint64_t(g.n_layers) * g.n_expert * sizeof(kernels::RoutedExpertWeights);
+    if (table_bytes > UINT64_MAX - reserve_bytes) throw std::runtime_error("Qwen4 device reserve overflow");
+    source_ = std::make_unique<CheckpointWeights>(directory, plan, device, reserve_bytes + table_bytes, verify_uploads,
         [&](const std::string& name, const CheckpointTensor& tensor) { return trunk_upload(name, tensor, g); });
     for (const auto& [key, tensor] : source_->tensors()) {
         if (dense_trunk(key)) weights_.table_.emplace(key.substr(trunk_prefix.size()), trunk_ref(weight_role(key), tensor));
@@ -288,7 +293,7 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
     for (int64_t layer = 0; layer < g.n_layers; ++layer) {
         const auto prefix = "trunk/blk." + std::to_string(layer) + ".ffn_";
         for (int64_t expert = 0; expert < g.n_expert; ++expert) {
-            Qwen4Expert bound;
+            kernels::RoutedExpertWeights bound;
             const std::array roles{"gate", "up", "down"};
             for (size_t i = 0; i < roles.size(); ++i) {
                 const auto name = prefix + roles[i] + "_exps.weight/" + std::to_string(expert);
@@ -307,9 +312,14 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
             experts_.push_back(bound);
         }
     }
+    expert_table_ = std::make_unique<DeviceArena>(table_bytes, device);
+    auto* device_table = static_cast<kernels::RoutedExpertWeights*>(expert_table_->alloc(table_bytes));
+    const auto status = cudaMemcpy(device_table, experts_.data(), table_bytes, cudaMemcpyHostToDevice);
+    if (status != cudaSuccess) throw CudaError(cudaGetErrorString(status), static_cast<int>(status));
+    device_experts_ = device_table;
 }
 
-std::span<const Qwen4Expert> Qwen4Model::experts(int64_t layer) const {
+std::span<const kernels::RoutedExpertWeights> Qwen4Model::experts(int64_t layer) const {
     if (layer < 0 || layer >= geometry_.n_layers) throw std::out_of_range("Qwen4 expert layer");
     return std::span(experts_).subspan(layer * geometry_.n_expert, geometry_.n_expert);
 }

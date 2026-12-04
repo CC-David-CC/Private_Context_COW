@@ -29,6 +29,7 @@
 #ifdef STRATA_BRANCH_DRIVER
 #include "strata/core/branch_driver.hpp"
 #include "strata/core/qwen4_model.hpp"
+#include "strata/core/qwen4_text.hpp"
 #endif
 #ifdef STRATA_FRESH_DRIVER
 #include "strata/core/fresh_driver.hpp"
@@ -1760,6 +1761,8 @@ int main(int argc, char** argv) {
         }
         return strata::core::qwen4_load_only(argv[2], argv[3]);
     }
+    if (argc > 1 && std::strcmp(argv[1], "--qwen4-logits") == 0)
+        return strata::core::qwen4_logits_probe(argc, argv);
 #endif
 #if (defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)) && !defined(_WIN32)
     // AMD, a file-backed arena (STRATA_ARENA_MMAP): ROCclr copies a pageable source of 1 MiB or more by locking its

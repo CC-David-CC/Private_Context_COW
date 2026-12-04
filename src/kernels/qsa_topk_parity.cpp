@@ -29,17 +29,15 @@ void ck(cudaError_t e, const char* w) {
     if (e != cudaSuccess) { std::fprintf(stderr, "%s: %s\n", w, cudaGetErrorString(e)); std::exit(2); }
 }
 
-bool run_case(int64_t ctx, int64_t nq, int reps, int64_t capacity, bool counted) {
-    const k::QsaShapes s = k::qsa_real_shapes();
-    const int64_t max_blocks = capacity / s.idx_block + 2, cap = k::qsa_selection_width(k::kTopkMaxCells, s);
+bool run_case(int64_t ctx, int64_t nq, int reps, int64_t capacity, bool counted, bool whole_blocks = false) {
+    k::QsaShapes s = k::qsa_real_shapes();
+    s.whole_block_budget = whole_blocks;
+    const int64_t max_blocks = capacity / s.idx_block + 2, cap = k::qsa_selection_capacity(s);
     std::vector<int32_t> steps((size_t) (nq * k::kStepCount));
     for (int64_t i = 0; i < nq; ++i) {
         int32_t* st = steps.data() + i * k::kStepCount;
         const int64_t pos = ctx - nq + i;
-        st[k::kStepPos] = (int32_t) pos;
-        st[k::kStepNKv] = (int32_t) (pos + 1);
-        st[k::kStepNBid] = (int32_t) ((pos + 1) / s.idx_block);
-        st[k::kStepWidth] = (int32_t) k::qsa_selection_width(pos + 1, s);
+        k::qsa_step_fill(st, pos, s);
     }
     std::mt19937 rng((uint32_t) (ctx * 31 + capacity));
     std::normal_distribution<float> nd(0.f, 1.f);
@@ -49,7 +47,10 @@ bool run_case(int64_t ctx, int64_t nq, int reps, int64_t capacity, bool counted)
         float* row = scores.data() + i * max_blocks;
         for (int64_t b = 0; b < max_blocks; ++b) row[b] = nd(rng);
         // the tail block as the scorers leave it: far above the others when it holds cells
-        if (st[k::kStepNKv] % s.idx_block != 0) row[st[k::kStepNBid]] += 1e9f;
+        if (st[k::kStepNKv] % s.idx_block != 0) {
+            row[st[k::kStepNBid]] += 1e9f;
+            if (whole_blocks) equal[i * max_blocks + st[k::kStepNBid]] += 1e9f;
+        }
         for (int64_t b = 0; b < max_blocks; ++b)
             tied[(size_t) (i * max_blocks + b)] = row[b] > 1e8f ? row[b] : std::floor(row[b] * 8.0f) / 8.0f;   // ~64 levels
     }
@@ -73,8 +74,25 @@ bool run_case(int64_t ctx, int64_t nq, int reps, int64_t capacity, bool counted)
         ck(cudaMemcpy(b.data(), ids_new, b.size() * 4, cudaMemcpyDeviceToHost), "down");
         int64_t n = 0;
         for (int64_t i = 0; i < nq; ++i) {
-            const int64_t w = steps[(size_t) (i * k::kStepCount + k::kStepWidth)];
-            n += std::equal(a.begin() + i * cap, a.begin() + i * cap + w, b.begin() + i * cap);
+            const auto* step = steps.data() + i * k::kStepCount;
+            const int64_t w = step[k::kStepWidth];
+            bool match = std::equal(a.begin() + i * cap, a.begin() + i * cap + w, b.begin() + i * cap);
+            if (whole_blocks) {
+                const auto complete = step[k::kStepNBid];
+                std::vector<int> blocks(complete);
+                for (int j = 0; j < complete; ++j) blocks[j] = j;
+                const auto* row = sc.data() + i * max_blocks;
+                std::stable_sort(blocks.begin(), blocks.end(), [&](int l, int r) { return row[l] > row[r]; });
+                blocks.resize(std::min<int64_t>(complete, s.idx_top_k / s.idx_block));
+                std::sort(blocks.begin(), blocks.end());
+                std::vector<int32_t> expected;
+                for (const auto block : blocks)
+                    for (int j = 0; j < s.idx_block; ++j) expected.push_back(block * s.idx_block + j);
+                for (int j = complete * s.idx_block; j < step[k::kStepNKv]; ++j) expected.push_back(j);
+                match = match && expected.size() == size_t(w) &&
+                        std::equal(expected.begin(), expected.end(), b.begin() + i * cap);
+            }
+            n += match;
         }
         return n;
     };
@@ -119,6 +137,7 @@ int main(int argc, char** argv) {
             ok = run_case(c[0], 8, 3, c[1], false) && ok;     // a decode window's call
             ok = run_case(c[0], 64, 3, c[1], true) && ok;     // the prompt path's
         }
+        ok = run_case(2060, 16, 3, 4096, false, true) && ok;
         std::printf("%s\n", ok ? "qsa_topk_parity: PASS" : "qsa_topk_parity: FAIL");
         return ok ? 0 : 1;
     }

@@ -1,9 +1,9 @@
 # Qwen4-35B-A3B checkpoint staging
 
-This covers native checkpoint loading for check-in 01 on CUDA Blackwell. The
-PCC branch executable loaded both official checkpoints and bound their trunk
-weights to the engine's native weight table. Qwen4 inference and PCC service
-admission are pending. The Flash Q4 comparison covered
+This covers native checkpoint loading for check-in 01 and short, forced-token
+numerical probes for check-in 02 on CUDA Blackwell. The PCC branch executable
+loaded both official checkpoints and bound their trunk weights to the engine's
+native weight table. PCC service admission is pending. The Flash Q4 comparison covered
 one 18-token prefill, one snapshot capture, and one forced decode frontier.
 
 ## Source and placement
@@ -62,8 +62,44 @@ dequantized on the GPU. Placement is selected when generating the load plan.
 
 The independent Torch comparison used 10 tokens per profile, including repeats,
 an EOS boundary, and a high vocabulary ID. The FP8 file-backed plan freed
-19.07 GiB of the GPU arena. This check exercises the row gather in isolation.
-Full text inference and automatic runtime placement are pending.
+19.07 GiB of the GPU arena. Using the same sequence in the full forward, FP8
+produced byte-identical logits in either placement. Placement is chosen when
+creating the model plan. Buffered row reads can use the operating system's
+file cache in host RAM.
+
+### Short token-frontier probe
+
+The direct session path runs the PLE, QSA, GDN, resident routed experts,
+shared experts and output head. It uses F32 activations, FP16 attention KV,
+and the original BF16 or block-scaled E4M3 routed weights. The FP8 probe
+dequantizes selected expert weights during projection and accumulates in
+F32. The Torch comparison streams one layer at a time from the original
+shards, uses the Transformers Qwen4-Exp text layers, and rounds its
+attention K and V to the same FP16 precision. Its FP8 reference expands
+each checkpoint scale to the corresponding 128×128 block before projection.
+The reference used Transformers 5.24.1, Torch 2.14.0+cu132 and SafeTensors
+0.8.0. The Qwen4-Exp modeling file had SHA-256
+`5da1c973d2db618d22d58097ca6b76d29c16db6b1f93a1ff914e52fcb9ce3e22`.
+
+| Torch comparison across 10 forced tokens | BF16 | FP8 |
+| --- | ---: | ---: |
+| Full-vocabulary logits compared | 2,483,200 | 2,483,200 |
+| Next-token argmax agreement | 10 / 10 | 10 / 10 |
+| Top-five set agreement | 10 / 10 | 10 / 10 |
+| Largest per-frontier mean absolute logit error | 0.000211 | 0.000212 |
+| Largest per-frontier RMS logit error | 0.000259 | 0.000268 |
+| Largest absolute logit error | 0.001511 | 0.001375 |
+| Largest absolute PLE residual error | 0.00000036 | 0.00000042 |
+| Largest absolute PLE history error | 0.00000287 | 0.00000192 |
+
+The fixture IDs are `5 123 123 248044 88 248044 248044 88 1045 248319`.
+The CUDA selector also matched a CPU whole-block sort across 16 positions
+spanning the 2,048-cell budget, including ties and each incomplete-tail size.
+The forced-token probe precedes batched prefill, generation, long-context and
+normal PCC client qualification. The existing conversation snapshot test
+reports `growth never reallocates the retained payload` on both the base
+revision and this build. The Flash Q4 live case still compares byte-for-byte
+after its prefill, capture and decode.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -107,7 +143,7 @@ for byte, SHA-256 `6d50f928790d4b1bc55b33996fc89c112a05773272f4addcc3f3880f7b41c
 A separate initial IQ3 startup attempt rejected its `token_embd.weight` through
 the baseline loader. The Q4 regression used the existing Q4 profile. HIP
 configuration stopped at discovery of the ROCm toolchain. SYCL uses a separate
-build path. No Qwen4 G1–G5 or text-inference result is recorded here.
+build path. Qwen4 G1–G5 validation remains pending.
 
 SHA-256 of the private staging run output is
 `81f461aabcdf42d75abf7ed9a4dba8942e43506186a1ee70b8b3c01c7210142d`.
@@ -170,6 +206,10 @@ cmake --build "$BUILD" --target qwen4_model_readback
 python3 tools/test_qwen4_checkpoint.py
 HF_HUB_OFFLINE=1 python3 tools/test_qwen4_checkpoint.py --reference-checkpoint "$CHECKPOINT" \
   --native-readback "$WORK/native-readback"
+"$BUILD/strata-branch" --qwen4-logits "$CHECKPOINT" "$WORK/qwen4.model" "$WORK/logits.f32" \
+  5 123 123 248044 88 248044 248044 88 1045 248319
+HF_HUB_OFFLINE=1 python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK/logits.f32" \
+  5 123 123 248044 88 248044 248044 88 1045 248319
 python3 experimental/branching_context/scripts/verify.py --gate G0 --no-write
 cmake --build "$BUILD" --target qsa_prompt_attn_parity
 ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure

@@ -554,10 +554,10 @@ bool lm_head_mix(const WeightTable& tables, const ModelGeometry& g, const BlockB
 // canonical pack.  It is also why the PLE is cheap: sixteen 90-byte rows per token is 1440 bytes of traffic,
 // against the experts' 664 MB.
 struct PleRun {
-    /// Null when the PLE is not wired (no table, or a pack without `blk.1.ple_*`).  Then `block_layer_pre`
-    /// SKIPS the module entirely, which is what every measurement before this change did.
+    /// The GGUF table supplies the existing issue and finish staging path.
     strata::kernels::PleTable* table = nullptr;
     strata::kernels::PleWeights w;
+    int64_t layer = 1;
     /// The session's PLE state, by pointer so `block_layer_pre` needs no `SessionState`.
     const int32_t* token = nullptr;    ///< the token being decoded
     const int32_t* prev = nullptr;     ///< (2,) predecessors, OLDEST FIRST, `-1` where there is none
@@ -570,14 +570,18 @@ struct PleRun {
     /// Allocate ple_run_scratch_bytes(), not merely the lower-level ple_block_scratch_bytes().
     float* scratch = nullptr;
     strata::kernels::PleConsts consts;
-    bool ready() const {
-        return table != nullptr && table->is_open() && hist != nullptr && emb_dev != nullptr &&
-               emb_host != nullptr && scratch != nullptr && token != nullptr && prev != nullptr &&
+    bool externally_staged = false;
+    bool block_ready() const {
+        return (externally_staged || (table && table->is_open() && emb_host && token && prev)) &&
+               hist != nullptr && emb_dev != nullptr && scratch != nullptr &&
                ((w.key_codes != nullptr && w.key_scales != nullptr) || w.key_bf16 != nullptr ||
                 w.key_native_data != nullptr) &&
                w.value_bf16 != nullptr &&
                w.norm_key != nullptr && w.norm_query != nullptr && w.norm_conv != nullptr &&
                w.conv1d_f16 != nullptr;
+    }
+    bool ready() const {
+        return !externally_staged && block_ready();
     }
 };
 
@@ -594,7 +598,8 @@ bool ple_issue_token(const PleRun& p, std::string& err);
 bool ple_finish_token(const PleRun& p, void* stream, std::string& err);
 
 /// Internal PLE workspace plus one separate hc_dim normalized row for advancing history.
-uint64_t ple_run_scratch_bytes();
+uint64_t ple_run_scratch_bytes(strata::kernels::PleShape shape = {});
+void ple_apply(const PleRun& ple, strata::kernels::PleShape shape, float* residual, void* stream);
 
 /// `ple` is the layer-1 PLE, or null to skip it (which is what every measurement before LEDGER L123 did).
 /// It is applied INSIDE `pre[1]`, before layer 1's own `gr_read`, because the block's output is
