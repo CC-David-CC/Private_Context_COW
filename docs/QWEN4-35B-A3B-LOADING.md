@@ -78,6 +78,33 @@ MTP, NVFP4 KV, FP8 indexer KV, and GPU-resident n-gram weights. Across five
 trial, with 512 generated tokens per client, delivered 534.93 tokens/s
 aggregate end to end. This is a reference result for later PCC comparisons.
 
+### Blackwell bandwidth estimate
+
+The FP8 source layout accounts for 4,633,585,920 bytes of dense trunk and
+output-head weights per ordinary forward, plus 1,006,878,720 bytes for eight
+routed experts per layer and their scales. Streaming those weights once per
+generated token at the card's rated 1,792 GB/s gives about 318 tokens/s. The
+estimate excludes KV, indexer, n-gram and activation traffic, and assumes the
+full rated bandwidth is usable. Batching and speculative verification change
+weight reuse and delivered tokens per forward. Check-in 07 should measure DRAM
+bytes per delivered token and bandwidth utilization for each verified schedule.
+[NVIDIA RTX PRO 6000 specifications](https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/)
+
+### QSA head grouping
+
+The eight-head group shares the existing split-K attention arithmetic and uses
+its own matching merge layout. Existing Flash groups keep the same twelve-head
+dispatch. The synthetic eight-head gate refused the geometry before the change.
+On CUDA it subsequently passed six FP16, INT8 and Q4_0 cases at 1,500, 2,100
+and 4,096 context cells. Batched and single-step outputs matched byte for byte.
+The largest absolute error against the independent FP64 reference was
+`5.64e-6`. The conventional twelve-head parity checks also passed all six cases.
+The live Flash Q4 regression still matched all 248,320 baseline logits after
+the grouping change.
+The tensor-core prompt path still uses the twelve-head specialization. The
+eight-head group can use the existing batched FP32 path for prompt attention.
+This is an operator check with synthetic weights and caches.
+
 ## Reproduce
 
 Set `CHECKPOINT` to either official local snapshot, `WORK` to an empty scratch
@@ -95,4 +122,7 @@ python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --hash-sources \
 python3 tools/test_qwen4_checkpoint.py
 HF_HUB_OFFLINE=1 python3 tools/test_qwen4_checkpoint.py --reference-checkpoint "$CHECKPOINT"
 python3 experimental/branching_context/scripts/verify.py --gate G0 --no-write
+cmake --build "$BUILD" --target qsa_prompt_attn_parity
+ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure
+"$BUILD/qsa_prompt_attn_parity" 4096 8 1 12
 ```

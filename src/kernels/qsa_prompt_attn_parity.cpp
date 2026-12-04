@@ -8,7 +8,9 @@
 //   2. the new and old outputs agree to a relative 1e-4 of the output scale;
 // then times both over a prompt chunk (the old one in batches of 32, as prefill.cpp calls it).
 // HIP builds (S6): the same checks for the RDNA4 matrix-core kernel (STRATA_HIP_WMMA), skipped (77) off gfx12.
-// Usage: qsa_prompt_attn_parity [context=32768] [queries=2048] [reps=5]
+// Usage: qsa_prompt_attn_parity [context=32768] [queries=2048] [reps=5] [heads_per_kv=12]
+// The eight-head group exercises the batched FP32 path and compares it with
+// the single-step path and the independent FP64 reference.
 #include "strata/kernels/qsa.hpp"
 #include "strata/kernels/qsa_decode_attn.hpp"
 #include "strata/kernels/qsa_prompt_attn.hpp"
@@ -40,7 +42,7 @@ template <typename T> T* up(const std::vector<T>& h) {
 float h2f(uint16_t b) { __half h; *reinterpret_cast<uint16_t*>(&h) = b; return __half2float(h); }
 uint16_t f2h(float f) { __half h = __float2half(f); return *reinterpret_cast<uint16_t*>(&h); }
 
-int run(int fmt, int64_t ctx, int64_t nq, int reps) {   // fmt 1 int8, 0 fp16, 2 q4_0
+int run(int fmt, int64_t ctx, int64_t nq, int reps, int heads_per_kv) {   // fmt 1 int8, 0 fp16, 2 q4_0
 #if !defined(__HIPCC__) && !defined(STRATA_USE_HIP)
     if (fmt == 2) {   // mode 4 (Q4_0 KV) runs on sm_80 and newer only: below that the dispatcher keeps the old kernel
         int dev = 0, major = 0;
@@ -53,7 +55,9 @@ int run(int fmt, int64_t ctx, int64_t nq, int reps) {   // fmt 1 int8, 0 fp16, 2
         }
     }
 #endif
-    const k::QsaShapes s = k::qsa_real_shapes();
+    k::QsaShapes s = k::qsa_real_shapes();
+    s.n_head = heads_per_kv * s.n_head_kv;
+    const bool scalar_prompt = heads_per_kv == 8;
     const int64_t HD = s.head_dim, NKV = s.n_head_kv, NH = s.n_head, PS = s.page_size;
     const int64_t pages = (ctx + PS - 1) / PS, rows = pages * NKV * PS;
     std::mt19937 rng(1234 + fmt);
@@ -210,6 +214,12 @@ int run(int fmt, int64_t ctx, int64_t nq, int reps) {   // fmt 1 int8, 0 fp16, 2
                                      scratch, d_old + t0 * NH * HD, std::min(batch, nq - t0), nullptr);
     };
     auto new_run = [&]() {
+        if (scalar_prompt) {
+            for (int64_t query = 0; query < nq; ++query)
+                k::qsa_decode_attn_step(d_q + query * NH * HD, pl, d_ids + query * cap, d_steps + query * k::kStepCount,
+                                       cap, s, scratch, d_new + query * NH * HD, nullptr);
+            return;
+        }
         if (!k::qsa_prompt_attn_batch(d_q, pl, d_ids, d_steps, cap, s, d_new, nq, nullptr)) {
             std::fprintf(stderr, "qsa_prompt_attn_batch refused the pools\n");
             std::exit(2);
@@ -259,6 +269,11 @@ int run(int fmt, int64_t ctx, int64_t nq, int reps) {   // fmt 1 int8, 0 fp16, 2
                 const double r = a / l;
                 const size_t at = (size_t) ((i * NH + h) * HD + d);
                 ref_scale = std::max(ref_scale, std::fabs(r));
+                if (!std::isfinite(o[at]) || !std::isfinite(nw[at])) {
+                    std::fprintf(stderr, "non-finite attention output at query %lld head %lld dimension %lld\n",
+                                 (long long) i, (long long) h, (long long) d);
+                    return 1;
+                }
                 err_old = std::max(err_old, std::fabs(o[at] - r));
                 err_new = std::max(err_new, std::fabs(nw[at] - r));
             }
@@ -285,8 +300,10 @@ int run(int fmt, int64_t ctx, int64_t nq, int reps) {   // fmt 1 int8, 0 fp16, 2
     cudaEventRecord(e1);
     ck(cudaEventSynchronize(e1), "time");
     cudaEventElapsedTime(&ms_new, e0, e1);
-    const bool ok1 = err_new <= std::max(4.0 * err_old, 1e-6 * ref_scale);
-    const bool ok2 = diff <= 1e-4 * scale;
+    const bool ok1 = scalar_prompt ? std::max(err_new, err_old) <= 1e-5 * std::max(1.0, ref_scale)
+                                   : err_new <= std::max(4.0 * err_old, 1e-6 * ref_scale);
+    const bool ok2 = scalar_prompt ? std::memcmp(o.data(), nw.data(), o.size() * sizeof(float)) == 0
+                                  : diff <= 1e-4 * scale;
     std::printf("%s %s ctx %lld, %lld queries: vs FP64 old %.3g new %.3g (output scale %.3g); new vs old %.3g (%.2g of "
                 "scale); %.3f -> %.3f ms per chunk (%.2fx)\n",
                 ok1 && ok2 ? "PASS" : "FAIL", fmt == 2 ? "q4_0" : fmt == 1 ? "int8" : "fp16", (long long) ctx, (long long) nq, err_old,
@@ -321,15 +338,17 @@ int main(int argc, char** argv) {
     const int64_t ctx = argc > 1 ? std::atoll(argv[1]) : 32768;
     const int64_t nq = argc > 2 ? std::atoll(argv[2]) : 2048;
     const int reps = argc > 3 ? std::atoi(argv[3]) : 5;
+    const int heads_per_kv = argc > 4 ? std::atoi(argv[4]) : 12;
+    if (ctx <= 0 || nq <= 0 || nq > ctx || reps <= 0 || (heads_per_kv != 8 && heads_per_kv != 12)) return 2;
     int fails = 0;
-    fails += run(1, ctx, nq, reps);
+    fails += run(1, ctx, nq, reps, heads_per_kv);
 #if !defined(__HIP_PLATFORM_AMD__)
-    fails += run(0, ctx, nq, reps);   // FP16 KV: the RDNA4 kernel takes int8 KV only
-    fails += run(2, ctx, nq, reps);   // Q4_0 KV (mode 4)
-    fails += run(2, 1500, std::min<int64_t>(nq, 1500), reps);
+    fails += run(0, ctx, nq, reps, heads_per_kv);   // FP16 KV: the RDNA4 kernel takes int8 KV only
+    fails += run(2, ctx, nq, reps, heads_per_kv);   // Q4_0 KV (mode 4)
+    fails += run(2, 1500, std::min<int64_t>(nq, 1500), reps, heads_per_kv);
 #endif
-    fails += run(1, 1500, std::min<int64_t>(nq, 1500), reps);   // short context: the selection is every cell
-    fails += run(1, 2100, std::min<int64_t>(nq, 256), reps);    // the identity-to-sparse edge
+    fails += run(1, 1500, std::min<int64_t>(nq, 1500), reps, heads_per_kv);   // short context: the selection is every cell
+    fails += run(1, 2100, std::min<int64_t>(nq, 256), reps, heads_per_kv);    // the identity-to-sparse edge
     std::printf("FAILURES: %d\n", fails);
     return fails;
 }
