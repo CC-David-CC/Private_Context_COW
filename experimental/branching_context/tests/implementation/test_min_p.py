@@ -52,6 +52,17 @@ def independent_choose(logits, mask, temperature, min_p, draw):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_masked_argmax_accepts_explicit_unfiltered_greedy_only(self):
+        from context_time_travel.min_p import supports_policy
+        greedy = dict(temperature=0, min_p=0, top_k=0, top_p=1, repetition_penalty=1,
+                      dry_multiplier=0, dry_penalty_last_n=256)
+        protocol = 'finite-mask-argmax-v1'
+        self.assertTrue(supports_policy(protocol, validate_policy(greedy)))
+        for override in [dict(temperature=0.7), dict(min_p=0.05), dict(top_k=1),
+                         dict(top_p=0.95), dict(dry_multiplier=0.8)]:
+            with self.subTest(override=override):
+                self.assertFalse(supports_policy(protocol, validate_policy({**greedy, **override})))
+
     def test_explicit_supported_policy_is_canonical(self):
         self.assertEqual(
             validate_policy({

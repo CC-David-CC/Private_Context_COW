@@ -185,6 +185,9 @@ def supports_policy(protocol, policy):
     if dry_enabled(policy):
         return protocol in (DRY_PROTOCOL, SAMPLING_PROTOCOL_V4, SAMPLING_PROTOCOL_V5,
                             SAMPLING_PROTOCOL_V6, SAMPLING_PROTOCOL_V7)
+    if protocol == 'finite-mask-argmax-v1':
+        return (policy['temperature'] == 0 and policy['min_p'] == 0
+                and policy['top_k'] == 0 and policy['top_p'] == 1)
     if policy['temperature'] == 0 or policy['top_k'] or policy['top_p'] != 1:
         return protocol in (SAMPLING_PROTOCOL_V2, DRY_PROTOCOL, SAMPLING_PROTOCOL_V4,
                             SAMPLING_PROTOCOL_V5, SAMPLING_PROTOCOL_V6,
