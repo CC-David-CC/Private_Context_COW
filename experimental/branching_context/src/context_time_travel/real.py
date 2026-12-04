@@ -602,7 +602,7 @@ class BranchingModel:
                 schedule = self.cache[snapshot].execution_schedule
                 if ids:
                     if mixed_delta:self.backend.consume_inputs(lease,ids.spans,embeddings=payloads)
-                    else:self.backend.consume(lease,ids)
+                    else:self._consume_request_prefill(lease,ids,cancelled)
                     schedule = self._completed_schedule(schedule,prompt_history)
                 generation_started = time.monotonic()
                 check_cancelled()
@@ -822,7 +822,7 @@ class BranchingModel:
                 schedule = self.cache[snapshot].execution_schedule
                 if ids:
                     if mixed_delta:self.backend.consume_inputs(lease,ids.spans,embeddings=payloads)
-                    else:self.backend.consume(lease, ids)
+                    else:self._consume_request_prefill(lease,ids,cancelled)
                     schedule = self._completed_schedule(schedule, prompt_history)
                     if not native_selection:
                         frontier = self.backend.logits(lease)
@@ -960,6 +960,12 @@ class BranchingModel:
             direct_prefill = execution.get('prefill_operator') if execution.get('generated_operator') == 'direct-decode' else None
             return 4, partial(validate_input_schedule, direct_prefill=direct_prefill)
         return None
+
+    def _consume_request_prefill(self, lease, ids, cancelled):
+        consume = getattr(self.backend, 'consume_cancellable', None)
+        if cancelled is not None and callable(consume):
+            return consume(lease, ids, cancelled)
+        return self.backend.consume(lease, ids)
 
     def _completed_schedule(self, prior, history):
         contract = self._schedule_contract()

@@ -4,6 +4,7 @@ Hot images own native immutable handles. Cold images use the existing native
 file format; only the canonical checkpoint manifest binds file, frontier,
 history and model. The pipe itself never publishes an API snapshot.
 """
+from concurrent.futures import CancelledError
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -29,7 +30,8 @@ import weakref
 from .store import IntegrityError, InvalidOperation
 from .pools import normalize_gpu_selection
 from .input_spans import InputHistory
-from .execution_receipt import DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE, validate_direct_schedule
+from .execution_receipt import (DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE, tokens_digest,
+                                validate_direct_schedule)
 from .vision_execution import (VISION_PROTOCOL, RESUME_CONTRACT, POSITION_CONVENTION,
                                input_binding, placements, validate_boundary)
 
@@ -924,6 +926,36 @@ class StrataBackend:
 
     def consume(self, lease, ids):
         return self._consume(lease, ids, 'feed')
+
+    def consume_cancellable(self, lease, ids, cancelled):
+        """Poll cancellation between complete native prefill groups."""
+        if cancelled():
+            raise CancelledError()
+        execution = self.profile['execution']
+        if execution.get('resume_contract') != DIRECT_RESUME_CONTRACT:
+            return self.consume(lease, ids)
+        self._check(lease)
+        ids = tuple(ids)
+        chunk = execution['prefill_chunk']
+        group = chunk * max(1, 256 // chunk)
+        if len(ids) <= group:
+            return self.consume(lease, ids)
+        if any(type(token) is not int or not 0 <= token < self.vocab_size for token in ids):
+            raise InvalidOperation('Invalid token IDs')
+        if lease.consumed + len(ids) > execution['capacity']:
+            raise InvalidOperation('Pinned execution context exceeded')
+        position = lease.consumed
+        chunks = []
+        for start in range(0, len(ids), group):
+            if cancelled():
+                raise CancelledError()
+            self.consume(lease, ids[start:start+group])
+            chunks.extend(self.last_execution_receipt['chunks'])
+        if cancelled():
+            raise CancelledError()
+        self.last_execution_receipt = dict(
+            operator=execution.get('prefill_operator','serial-prefill'), position=position,
+            count=len(ids), chunks=chunks, tokens_sha256=tokens_digest(ids))
 
     def consume_generated(self, lease, ids):
         if self.profile['execution'].get('generated_operator') in ('normal-verifier-decode', 'direct-decode'):
