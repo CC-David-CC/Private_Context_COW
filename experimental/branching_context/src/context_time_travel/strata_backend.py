@@ -2036,8 +2036,9 @@ class StrataFreshOracle:
         logits_path = prefix.with_suffix('.f32')
         execution = self.profile['execution']
         if execution.get('generated_operator') == 'direct-decode':
-            command = execution['oracle_command'] + [
-                str(logits_path), '--last', '--gpu', str(execution['GPU'][0]), *map(str, ids)]
+            oracle = execution['oracle_command']
+            command = [*oracle[:4], str(logits_path), *oracle[4:],
+                       '--last', '--gpu', str(execution['GPU'][0]), *map(str, ids)]
             environment = os.environ
         else:
             token_path.write_text(','.join(map(str, ids)))
