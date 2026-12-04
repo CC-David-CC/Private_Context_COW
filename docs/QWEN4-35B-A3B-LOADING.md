@@ -376,6 +376,16 @@ and the CPU projector loads its own derived F32 vision weights. The native
 text worker reads retained embeddings through the existing image artifacts
 store.
 
+The vLLM reference worker also consumed those 64 retained embeddings. On
+the 103-position image prompt, each official checkpoint matched every one
+of the 248,320 independent Torch logits. At 2,055 positions BF16 again
+matched exactly. FP8's original prefill differed by 0.765625 maximum and
+0.147672 RMS. On all four runs, a fresh vLLM worker read the disk checkpoint
+without requesting the embedding and reproduced eight more tokens and
+their full logits with zero prefix forwards. Authenticated vLLM image
+upload and branching remain open.
+[vLLM retained-image receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-image-restore-20261204.json)
+
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
 The local shard checksum lists are retained with the run outputs.

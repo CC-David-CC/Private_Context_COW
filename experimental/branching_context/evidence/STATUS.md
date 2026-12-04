@@ -1,3 +1,10 @@
+At the vLLM worker, an image prompt restored in fresh processes on both
+official checkpoints at 103 and 2,055 positions. All four restores used
+zero prefix forwards and matched all eight continuation rows. Independent
+Torch matched both short frontiers and long BF16. Long FP8 exceeded its
+limits before the save. Authenticated media on vLLM remains open.
+[Retained-image receipt](runs/qwen4-vllm-image-restore-20261204.json)
+
 The FP8 vLLM worker completed the BranchWrite two-candidate coding workflow
 across a server restart. Both repairs passed their two tests, and all eight
 model calls used zero prefix forwards. Both checkpoint precisions also
