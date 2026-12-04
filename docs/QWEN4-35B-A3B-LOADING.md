@@ -16,12 +16,11 @@ device arena and an 8 MiB staging buffer. GPU readback compares the head and tai
 of each uploaded range with the corresponding bytes in the source shard.
 
 BF16 trunk weights use BF16 bytes, including the slices of fused routed experts.
-The BF16 n-gram table uses file-backed ranges. FP8 trunk weights keep E4M3 bytes
-and F32 128×128 block scales for routed experts. Its GPU-resident n-gram table
-keeps E4M3 bytes and the separate scalar BF16 scale. The loader indexes MTP and
-vision weights as file-backed ranges for both profiles. The measured path
-performs no per-token math. Model-specific inference transforms and operators
-remain separate from loading. The model loader permutes the GDN value heads to
+The BF16 n-gram table defaults to file-backed ranges. FP8 trunk weights keep
+E4M3 bytes and F32 128×128 block scales for routed experts. The FP8 n-gram table
+defaults to GPU memory and keeps E4M3 bytes and the separate scalar BF16 scale
+in either placement. The loader indexes MTP and vision weights as file-backed
+ranges for both profiles. The model loader permutes the GDN value heads to
 the engine's modulo pairing order and prepares F32 norms and decay coefficients,
 plus the FP16 PLE convolution. The same staging path uploads those transformed
 tensors directly, while keeping expert payloads and FP8 scales in source format.
@@ -46,6 +45,25 @@ largest absolute error in the remaining GDN decay tensor was zero on both
 runs. A zero model dimension was refused before GPU allocation. Flash Q4
 again matched the baseline byte for byte after the loader was linked into
 `strata-branch`.
+
+### N-gram placement and row reads
+
+The trunk, routed experts, token embeddings, and output head stayed in VRAM in
+all three profiles. File-backed n-grams use 16 indexed row reads per token
+from the original SafeTensors shards through the OS page cache, with 8 KiB of
+decoded rows staged in system RAM. Device-resident rows are gathered and
+dequantized on the GPU. Placement is selected when generating the load plan.
+
+| Source | Table placement | GPU arena, GiB | Exact n-gram values |
+| --- | --- | ---: | ---: |
+| BF16 | File-backed | 65.27 | 20,480 / 20,480 |
+| FP8 | GPU | 54.35 | 20,480 / 20,480 |
+| FP8 | File-backed | 35.27 | 20,480 / 20,480 |
+
+The independent Torch comparison used 10 tokens per profile, including repeats,
+an EOS boundary, and a high vocabulary ID. The FP8 file-backed plan freed
+19.07 GiB of the GPU arena. This check exercises the row gather in isolation.
+Full text inference and automatic runtime placement are pending.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -157,3 +175,6 @@ cmake --build "$BUILD" --target qsa_prompt_attn_parity
 ctest --test-dir "$BUILD" -R '^qsa_eight_head_group_parity$' --output-on-failure
 "$BUILD/qsa_prompt_attn_parity" 4096 8 1 12
 ```
+
+To exercise file-backed FP8 rows, add `--ngram-placement file` when generating
+the load plan and use fresh paths for the plan and readback directory.

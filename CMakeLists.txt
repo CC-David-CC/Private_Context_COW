@@ -309,7 +309,7 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   target_link_libraries(strata-load PRIVATE strata_core strata_kernels)
   if(STRATA_BUILD_TESTS)
     add_executable(qwen4_model_readback tests/core/qwen4_model_readback.cpp)
-    target_link_libraries(qwen4_model_readback PRIVATE strata_core)
+    target_link_libraries(qwen4_model_readback PRIVATE strata_engine)
   endif()
 
   add_executable(strata-concurrent src/core/concurrent_main.cpp)
@@ -367,6 +367,7 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
                           src/kernels/cuda/native_qsa_indexer.cu
                           src/kernels/cuda/native_qsa_score.cu
                           src/kernels/cuda/ple.cu
+                          src/kernels/cuda/ngram_gather.cu
                           src/kernels/cuda/kv_q8.cu
                           src/kernels/cuda/kv_stream.cu
                           src/kernels/cuda/kv_q4.cu
@@ -477,6 +478,7 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   # library is the honest shape of the dependency graph: core knows about devices and weights, kernels know
   # about arithmetic, and this one knows the ORDER the arithmetic happens in.
   add_library(strata_engine STATIC src/core/layer.cpp src/core/session.cpp src/core/expert_source.cpp src/core/remote_experts.cpp
+    src/core/qwen4_ngram.cpp
     src/core/remote_expert_opt.cu
     src/core/expert_cache.cpp src/core/native_head.cpp src/core/native_dense.cpp src/core/verify.cpp src/core/mtp.cpp
     src/core/conversation_snapshot.cpp src/core/conversation_state.cpp src/core/conversation_memory.cpp src/core/peer_experts.cpp

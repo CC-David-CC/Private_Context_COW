@@ -225,6 +225,48 @@ def verify_device_weights(ck, directory):
     return {"exact": len(transforms) - 1, "negative_exp_max_abs_error": max_exp_error}
 
 
+def verify_ngram_readback(ck, directory):
+    import torch
+
+    g = ck.geometry
+    tokens = torch.tensor([5, 123, 123, 248044, 88, 248044, 248044, 88, 1045, 248319])
+    # Mirror the independent reference's prefix-wide EOS-aware shifts.
+    pos = torch.arange(tokens.numel())
+    eos = 248044
+    previous_eos = torch.cat((torch.tensor([-1]), torch.cummax(torch.where(tokens == eos, pos, -1), 0).values[:-1]))
+    shifted = [torch.where(pos - previous_eos > shift, tokens[(pos - shift).clamp_min(0)], eos)
+               for shift in range(g.ngram_size)]
+    mult = ck.ngram_metadata["layer_multipliers"]
+    vocab = torch.tensor(ck.ngram_metadata["ngram_heads_vocab_sizes"])
+    offsets = torch.tensor(ck.ngram_metadata["ngram_heads_offsets"])
+    mixed = shifted[0] * mult[0]
+    ids = []
+    for i in range(1, g.ngram_size):
+        mixed = mixed ^ (shifted[i] * mult[i])
+        heads = slice((i - 1) * g.ngram_heads, i * g.ngram_heads)
+        ids.append(mixed[:, None].remainder(vocab[heads]) + offsets[heads])
+    table = ck.ngram["per_layer_token_embd.weight"]
+    expect = []
+    for identifier in torch.cat(ids, dim=1).flatten().tolist():
+        shard, row = divmod(identifier, g.ngram_part_rows)
+        weight = table[shard]
+        view = weight.values.rows(row, 1)
+        with view.path.open("rb") as file:
+            raw = bytearray(view.read(file))
+        dtype = torch.bfloat16 if ck.precision == "bf16" else torch.float8_e4m3fn
+        embedding = torch.frombuffer(raw, dtype=dtype).float()
+        if weight.scale is not None:
+            with weight.scale.path.open("rb") as file:
+                scale = torch.frombuffer(bytearray(weight.scale.read(file)), dtype=torch.bfloat16).item()
+            embedding *= scale
+        expect.append(embedding)
+    expect = torch.cat(expect)
+    actual = (directory / "ngrams.f32").read_bytes()
+    if actual != expect.numpy().tobytes():
+        raise AssertionError("native n-gram lookup differs from the checkpoint reference")
+    return {"tokens": tokens.numel(), "exact_values": expect.numel()}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference-checkpoint", type=Path,
@@ -240,4 +282,5 @@ if __name__ == "__main__":
                   "exact_weight_checks": verify_weight_views(model)}
         if args.native_readback is not None:
             report["native_readback"] = verify_device_weights(model, args.native_readback)
+            report["ngram_readback"] = verify_ngram_readback(model, args.native_readback)
         print(json.dumps(report))

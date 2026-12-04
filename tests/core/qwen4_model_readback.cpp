@@ -1,4 +1,5 @@
 #include "strata/core/qwen4_model.hpp"
+#include "strata/core/qwen4_ngram.hpp"
 
 #include <cuda_runtime.h>
 
@@ -31,6 +32,22 @@ int main(int argc, char** argv) {
             std::ofstream result(directory / name, std::ios::binary);
             if (!result.write(bytes.data(), static_cast<std::streamsize>(bytes.size())))
                 throw std::runtime_error(std::string("cannot record device weight ") + name);
+        }
+        const std::array<int32_t, 10> tokens{5, 123, 123, 248044, 88, 248044, 248044, 88, 1045, 248319};
+        int32_t previous[2]{-1, -1};
+        const auto width = model.geometry().n_embd;
+        strata::core::DeviceArena buffer(width * sizeof(float));
+        auto* output = static_cast<float*>(buffer.alloc(width * sizeof(float)));
+        std::vector<float> host(width);
+        std::ofstream embeddings(directory / "ngrams.f32", std::ios::binary);
+        for (const auto token : tokens) {
+            strata::core::qwen4_ngram_embedding(model, token, previous, output, nullptr);
+            const auto status = cudaMemcpy(host.data(), output, width * sizeof(float), cudaMemcpyDeviceToHost);
+            if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+            if (!embeddings.write(reinterpret_cast<const char*>(host.data()), width * sizeof(float)))
+                throw std::runtime_error("cannot record n-gram embedding");
+            previous[0] = previous[1];
+            previous[1] = token;
         }
         return 0;
     } catch (const std::exception& error) {

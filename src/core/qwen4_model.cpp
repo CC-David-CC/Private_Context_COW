@@ -159,6 +159,74 @@ const CheckpointTensor& require_resident(const CheckpointWeights& source, const 
     return found->second;
 }
 
+void read_source(const CheckpointTensor& tensor, void* output, size_t bytes) {
+    if (tensor.bytes != bytes) throw std::runtime_error("Qwen4 source tensor extent mismatch");
+    std::ifstream shard(tensor.file, std::ios::binary);
+    shard.seekg(static_cast<std::streamoff>(tensor.offset));
+    if (!shard.read(static_cast<char*>(output), static_cast<std::streamsize>(bytes)))
+        throw std::runtime_error("short Qwen4 source read");
+}
+
+Qwen4Ngrams bind_ngrams(const CheckpointWeights& source, int64_t hidden, bool fp8) {
+    const auto& tensors = source.tensors();
+    if (hidden % kernels::PLE_N_HEADS) throw std::runtime_error("Qwen4 n-gram width does not divide the trunk width");
+    Qwen4Ngrams table;
+    table.row_width = hidden / kernels::PLE_N_HEADS;
+    table.fp8 = fp8;
+    const auto read_consts = [&](const char* key, auto& out) {
+        const auto found = tensors.find(std::string("ngram/") + key);
+        if (found == tensors.end() || found->second.dtype != SourceDType::I64)
+            throw std::runtime_error(std::string("invalid Qwen4 n-gram metadata: ") + key);
+        read_source(found->second, out, sizeof(out));
+    };
+    read_consts("layer_multipliers", table.constants.mult);
+    read_consts("ngram_heads_offsets", table.constants.offset);
+    read_consts("ngram_heads_vocab_sizes", table.constants.vocab);
+
+    constexpr std::string_view prefix = "ngram/per_layer_token_embd.weight/";
+    const auto dtype = fp8 ? SourceDType::Fp8E4M3 : SourceDType::Bf16;
+    std::string scale_key;
+    for (size_t i = 0;; ++i) {
+        const auto entry = tensors.find(std::string(prefix) + std::to_string(i));
+        if (entry == tensors.end()) break;
+        const auto& shard = entry->second;
+        if (shard.dtype != dtype || shard.shape.size() != 2 || shard.shape[1] != table.row_width)
+            throw std::runtime_error("invalid Qwen4 n-gram row shape or dtype");
+        if (i == 0) {
+            table.rows_per_shard = shard.shape[0];
+            table.device_resident = shard.device_resident;
+            scale_key = shard.scale;
+        }
+        if (table.rows_per_shard != shard.shape[0] || table.device_resident != shard.device_resident ||
+            shard.scale != scale_key || shard.scale_block != std::array<uint64_t, 2>{} ||
+            (table.device_resident && !shard.device_data)) throw std::runtime_error("incompatible Qwen4 n-gram shards");
+        table.shards.push_back(&shard);
+    }
+    const size_t expected = std::count_if(tensors.begin(), tensors.end(), [&](const auto& entry) {
+        return entry.first.starts_with(prefix) && !entry.first.ends_with("/scale");
+    });
+    if (expected == 0 || table.shards.size() != expected || table.rows_per_shard > UINT32_MAX / expected)
+        throw std::runtime_error("missing or oversized Qwen4 n-gram shards");
+    for (const auto multiplier : table.constants.mult)
+        if (multiplier == 0 || multiplier % 2 == 0 || multiplier > INT64_MAX)
+            throw std::runtime_error("invalid Qwen4 n-gram multiplier");
+    uint64_t end = 0;
+    for (size_t i = 0; i < kernels::PLE_N_HEADS; ++i) {
+        const auto size = table.constants.vocab[i];
+        if (table.constants.offset[i] != end || !size || size > UINT32_MAX - end)
+            throw std::runtime_error("invalid Qwen4 n-gram head extent");
+        end += size;
+    }
+    if (end > table.rows_per_shard * expected) throw std::runtime_error("Qwen4 n-gram rows exceed the table extent");
+    if (fp8) {
+        uint16_t scale;
+        read_source(tensors.at(scale_key), &scale, sizeof(scale));
+        table.scale = kernels::f32_from_bf16(scale);
+        if (!std::isfinite(table.scale) || table.scale <= 0) throw std::runtime_error("invalid Qwen4 FP8 n-gram scale");
+    }
+    return table;
+}
+
 } // namespace
 
 Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& plan,
@@ -212,6 +280,7 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
     const auto h = static_cast<uint64_t>(g.n_embd);
     const auto ff = static_cast<uint64_t>(g.n_ff);
     const bool fp8 = precision_ == "fp8";
+    ngrams_ = bind_ngrams(*source_, g.n_embd, fp8);
     const auto type = fp8 ? SourceDType::Fp8E4M3 : SourceDType::Bf16;
     constexpr uint64_t block = 128;
     const auto block_count = [](uint64_t n) { return (n + block - 1) / block; };
@@ -255,6 +324,7 @@ int qwen4_load_only(const char* checkpoint, const char* plan) {
                   << "\",\"trunk_layers\":" << model.geometry().n_layers << ",\"mtp_layers\":" << model.mtp_layers()
                   << ",\"dense_weights\":" << model.weights().all().size() << ",\"ranges\":" << model.source().tensors().size()
                   << ",\"routed_experts\":" << model.geometry().n_layers * model.experts(0).size()
+                  << ",\"ngram_placement\":\"" << (model.ngrams().device_resident ? "device" : "file") << '"'
                   << ",\"arena_bytes\":" << model.source().device_bytes() << ",\"readback_bytes\":"
                   << model.source().readback_bytes() << ",\"seconds\":" << seconds << "}\n";
         return 0;
