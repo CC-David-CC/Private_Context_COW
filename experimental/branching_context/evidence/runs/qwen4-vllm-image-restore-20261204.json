@@ -239,5 +239,167 @@
     "Authenticated vLLM BranchWrite image and video workflows",
     "raw-image encoding by vLLM",
     "generations with additional media after restore"
-  ]
+  ],
+  "corrected_sparse_indexer": {
+    "vllm_commit": "e7277c3981f074074560a0393ff4cd2adef98f74",
+    "change": "The multimodal reference indexer rounds both rotary products to BF16 before adding them.",
+    "controlled_experiment": {
+      "original_fp8_2055_sha256": "a7d09704e99889f5f326d3930d9bb54c5a3a683c63458c3a7d1fd66c98482083",
+      "first_changed_sparse_mask": {
+        "layer": 3,
+        "position": 2054,
+        "vllm_omitted": [
+          328
+        ],
+        "torch_omitted": [
+          152
+        ]
+      },
+      "changed_sparse_masks_before": 3,
+      "changed_sparse_masks_after": 0,
+      "sparse_masks_examined": 80,
+      "all_40_expert_inputs_and_outputs_match_after_change": true,
+      "torch_rows_per_expert_block": 2055,
+      "audit_method": "Compared exact sparse block sets and per-token truncated SHA-256 hashes (64 bits) at the expert block input and output."
+    },
+    "commands": {
+      "image": "qualify.sh",
+      "operator_audit": "audit-image.sh",
+      "trace_summary": "compare-audit.py"
+    },
+    "image_cases": {
+      "fp8": {
+        "length": 103,
+        "disk_bytes": 136805856,
+        "prefix_forwards": 0,
+        "public_rows": 9,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "frontier_sha256": "f3197a427484c2766c431a325a5f59b7d1c193730716a7ec087dab0b727a562f",
+        "reference_sha256": "f3197a427484c2766c431a325a5f59b7d1c193730716a7ec087dab0b727a562f",
+        "terminal_sha256": "2503328758a88bd58d46c8e0136f66ae0603060d71812cf7b55ef64ea1f6bdb5",
+        "checkpoint_sha256": "b7b8e2a60e1742171520d500c9654966922d5f874757ea89da4507a70bcdbb74",
+        "rotary_cursor": [
+          47,
+          47,
+          47
+        ],
+        "distinct_worker_processes": true,
+        "relocated_pages": true
+      },
+      "bf16": {
+        "length": 103,
+        "disk_bytes": 138894760,
+        "prefix_forwards": 0,
+        "public_rows": 9,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "frontier_sha256": "af524ed46473769ad3ff65d4850039b528ff5ed95ef86ca0c1a7136d49fdcc64",
+        "reference_sha256": "af524ed46473769ad3ff65d4850039b528ff5ed95ef86ca0c1a7136d49fdcc64",
+        "terminal_sha256": "f918c31cb761c590116a0b6a32a8d65578d9ac28e58d5ab4cde9fd6351aa2284",
+        "checkpoint_sha256": "f4a2799467f53c1f828105b20b40fecf909075f20735656f7e636fb2d5ede311",
+        "rotary_cursor": [
+          47,
+          47,
+          47
+        ],
+        "distinct_worker_processes": true,
+        "relocated_pages": true
+      },
+      "long-fp8": {
+        "length": 2055,
+        "disk_bytes": 159445512,
+        "prefix_forwards": 0,
+        "public_rows": 9,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "frontier_sha256": "79390b5a2c44934213d85aeb11feb5534b5b6612b1aab5c11a61a6768f153d20",
+        "reference_sha256": "79390b5a2c44934213d85aeb11feb5534b5b6612b1aab5c11a61a6768f153d20",
+        "terminal_sha256": "d6d0b4b1f840f671d1be83a2467b9fe6fbc47376030cb18581b40dd4cccbc4d5",
+        "checkpoint_sha256": "733e3b3e39fa47b5dfec9b008c9ccacb22e2ae3694056339891db65c8dbe3c45",
+        "rotary_cursor": [
+          1999,
+          1999,
+          1999
+        ],
+        "distinct_worker_processes": true,
+        "relocated_pages": true
+      },
+      "long-bf16": {
+        "length": 2055,
+        "disk_bytes": 161882584,
+        "prefix_forwards": 0,
+        "public_rows": 9,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "frontier_sha256": "2d72b74e589b58b04c53f6fb16cabf421e720eb0e5b0ea007e745d5697038936",
+        "reference_sha256": "2d72b74e589b58b04c53f6fb16cabf421e720eb0e5b0ea007e745d5697038936",
+        "terminal_sha256": "6f492eb6b38b8754bb33f16d46524f796a83f6deb4a3a974e8d556c34b87db88",
+        "checkpoint_sha256": "37ada2cc05ebb513bc5102c2645b239445474a8ebd358eba8e3dd315b62b8595",
+        "rotary_cursor": [
+          1999,
+          1999,
+          1999
+        ],
+        "distinct_worker_processes": true,
+        "relocated_pages": true
+      }
+    },
+    "text_on_image_enabled_public_engine": {
+      "fp8-67": {
+        "full_rows_equal": 9,
+        "frontier_sha256": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82",
+        "terminal_sha256": "141ce8620fdfe2561586535f0abcec6d3059a67813f79c8a316bc487ab7c9a15"
+      },
+      "fp8-2055": {
+        "matched": false,
+        "reason": "Public raw logits differ from the captured row at step 1"
+      },
+      "bf16-67": {
+        "full_rows_equal": 9,
+        "frontier_sha256": "715b61e2dfb96869668acea0fec96a6e716d4c622fcbe1302498ecf375ce9f8a",
+        "terminal_sha256": "3b87a7d3eff897200025df15d32fbbb0e1737525719eb5fc8d3f814e6d3965be"
+      },
+      "bf16-2055": {
+        "matched": false,
+        "reason": "Public raw logits differ from the captured row at step 5"
+      }
+    }
+  },
+  "disk_arithmetic_identity": {
+    "vllm_commit": "680a608aa95df5dcce219dacb4ad2c97857aaf79",
+    "command": "bound.sh",
+    "profiles": {
+      "long-fp8": {
+        "old_profile_refusal": {
+          "prior": "exact-shape-v1",
+          "current": "exact-shape-image-rope-v1",
+          "rejected": true,
+          "forwards": 0
+        },
+        "frontier_sha256": "79390b5a2c44934213d85aeb11feb5534b5b6612b1aab5c11a61a6768f153d20",
+        "checkpoint_sha256": "f5f6d856e48d5f0cd8f38fd61fdb91ee24fc4a2f5c58568f66bfba53c21e09f4",
+        "terminal_sha256": "d6d0b4b1f840f671d1be83a2467b9fe6fbc47376030cb18581b40dd4cccbc4d5",
+        "disk_bytes": 159445528,
+        "retained_rows_equal": 9,
+        "restore_prefix_forwards": 0,
+        "distinct_processes": true
+      },
+      "long-bf16": {
+        "old_profile_refusal": {
+          "prior": "exact-shape-v1",
+          "current": "exact-shape-image-rope-v1",
+          "rejected": true,
+          "forwards": 0
+        },
+        "frontier_sha256": "2d72b74e589b58b04c53f6fb16cabf421e720eb0e5b0ea007e745d5697038936",
+        "checkpoint_sha256": "e8c5e1992970620c322f2e850b8fd1cd2877ba8ea2a0275777c6477a2c27fb1a",
+        "terminal_sha256": "6f492eb6b38b8754bb33f16d46524f796a83f6deb4a3a974e8d556c34b87db88",
+        "disk_bytes": 161882592,
+        "retained_rows_equal": 9,
+        "restore_prefix_forwards": 0,
+        "distinct_processes": true
+      }
+    }
+  }
 }
