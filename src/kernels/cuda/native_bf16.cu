@@ -50,9 +50,7 @@ __global__ void bf16_f32_mmvf_kernel(const float* __restrict__ x, const uint16_t
     const uint16_t* row = w + (size_t) blockIdx.x * n_in;
     const uint32_t* weights2 = reinterpret_cast<const uint32_t*>(row);
     const float2* inputs2 = reinterpret_cast<const float2*>(x);
-    __shared__ float partials[32];
-    if (t < 32) partials[t] = 0.0f;
-    __syncthreads();
+    __shared__ float partials[BLOCK_SIZE / 32];
     float acc = 0.0f;
     for (int pair = t; pair < n_in / 2; pair += BLOCK_SIZE) {
         const uint32_t weight = weights2[pair];
@@ -66,7 +64,12 @@ __global__ void bf16_f32_mmvf_kernel(const float* __restrict__ x, const uint16_t
         // All lanes have the same reduced value; one store avoids a same-value shared-memory race.
         if ((t & 31) == 0) partials[t / 32] = acc;
         __syncthreads();
-        if (t < 32) acc = mmvf_warp_sum(partials[t]);
+        if (t < 32) {
+            // Keep the same zero-padded warp reduction without a separate
+            // synchronization before the weight reads.
+            const float partial = t < BLOCK_SIZE / 32 ? partials[t] : 0.0f;
+            acc = mmvf_warp_sum(partial);
+        }
     }
     if (t == 0) y[blockIdx.x] = acc;
 }

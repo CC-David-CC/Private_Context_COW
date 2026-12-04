@@ -676,6 +676,21 @@ its four-client aggregate rate. The earlier 318 tok/s estimate is the
 single-forward weight-bandwidth estimate. This serving comparison includes
 kernel launch costs, cache work, model scheduling and request publication.
 
+### Dense BF16 projection on Blackwell
+
+The single-token dense projection now initializes the unused lanes of its
+warp reduction in registers and removes the initial block synchronization.
+The FP32 accumulation and zero-padded reduction order stay the same.
+
+Two raw native-worker comparisons each used five fixed 512-output-token
+trials per arm. Median decode rates rose from 105.63 to 106.28 tok/s in the
+first order and from 106.35 to 107.01 tok/s in the reverse order. The trial
+ranges did not overlap in either order. Each comparison reproduced all
+generated IDs and forced frontier logits byte for byte. The CUDA candidate
+also reproduced all 248,320 Flash Q4 baseline logits. These measurements
+cover raw decode with a GPU-resident n-gram table and FP16 KV. The HTTP
+measurements use the configuration listed in the preceding table.
+
 ### On-demand branch cache allocation
 
 The `--defer-branch-pools` profile uses the native branch allocator for
