@@ -40,7 +40,7 @@ def supports_consumed_selection(profile):
             (e.get('resume_contract')==RESUME_CONTRACT and e.get('state_format')=='qwen35-hybrid-mrope-frontier-v2'
              and e.get('vision_protocol')=='explicit-image-rows-mrope-v3'
              and e.get('native_binding_protocol')=='qwen35-streamed-cells-mrope-v2')))
-    if e.get('resume_contract') == DIRECT_RESUME_CONTRACT:
+    if e.get('resume_contract') in (DIRECT_RESUME_CONTRACT, RESUME_CONTRACT) and e.get('generated_operator') == 'direct-decode':
         return profile.get('backend') == 'strata' and e.get('generated_operator') == 'direct-decode'
     return (e.get('resume_contract') in ('identical-native-operators-v1',RESUME_CONTRACT)
         and e.get('generated_operator')=='normal-verifier-decode')
@@ -347,10 +347,9 @@ class BranchingModel:
                 if saved.consumed != len(history) or saved.checksum != verified_checkpoint_digest(saved):
                     raise IntegrityError('Checkpoint integrity failure')
                 if isinstance(history,InputHistory):
-                    from .execution_receipt import validate_input_schedule
                     try:
-                        validate_input_schedule(saved.execution_schedule,history,
-                                                self.profile['execution']['prefill_chunk'])
+                        _, validate = self._schedule_contract()
+                        validate(saved.execution_schedule,history,self.profile['execution']['prefill_chunk'])
                     except (ValueError,TypeError) as error:
                         raise IntegrityError('Mixed checkpoint execution binding is invalid') from error
                 observer=getattr(self,'_restore_observer',None)
@@ -555,7 +554,8 @@ class BranchingModel:
                 sampling=dict(temperature=0,min_p=0,top_k=0,top_p=1,repetition_penalty=1),
                 stream=stream,on_token=on_token,cancelled=cancelled,
                 artifacts=artifacts,reencode=reencode)
-        expected_operator = ('direct-decode' if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+        expected_operator = ('direct-decode' if (execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+            or (execution.get('resume_contract') == RESUME_CONTRACT and execution.get('generated_operator') == 'direct-decode'))
                              else 'normal-verifier-decode')
         if (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT,DIRECT_RESUME_CONTRACT)
                 or execution.get('generated_operator') != expected_operator
@@ -824,7 +824,9 @@ class BranchingModel:
                 if isinstance(prompt_history, InputHistory):
                     from .execution_receipt import _InputScheduleCursor
                     try:
-                        schedule_cursor = _InputScheduleCursor(schedule,prompt_history,execution['prefill_chunk'])
+                        direct_prefill = execution.get('prefill_operator') if execution.get('generated_operator') == 'direct-decode' else None
+                        schedule_cursor = _InputScheduleCursor(schedule,prompt_history,execution['prefill_chunk'],
+                                                               direct_prefill=direct_prefill)
                     except (ValueError,TypeError) as error:
                         raise IntegrityError('Mixed request execution schedule is invalid') from error
                 outputs = []
@@ -947,7 +949,9 @@ class BranchingModel:
             return 3, partial(validate_direct_schedule,
                               prefill=self.profile['execution'].get('prefill_operator','serial-prefill'))
         if contract == RESUME_CONTRACT:
-            return 4, validate_input_schedule
+            execution = self.profile['execution']
+            direct_prefill = execution.get('prefill_operator') if execution.get('generated_operator') == 'direct-decode' else None
+            return 4, partial(validate_input_schedule, direct_prefill=direct_prefill)
         return None
 
     def _completed_schedule(self, prior, history):
@@ -1370,9 +1374,9 @@ class BranchingModel:
             and supports_consumed_selection(self.profile)
             and execution.get('resume_contract')=='identical-native-batches-v1')
         direct_qwen4=(self.profile.get('backend')=='strata'
-            and execution.get('resume_contract')==DIRECT_RESUME_CONTRACT
+            and execution.get('resume_contract') in (DIRECT_RESUME_CONTRACT,RESUME_CONTRACT)
             and execution.get('generated_operator')=='direct-decode'
-            and execution.get('state_format')=='qwen4-gdn-qsa-ple-v1'
+            and execution.get('state_format') in ('qwen4-gdn-qsa-ple-v1','qwen4-gdn-qsa-ple-mrope-v1')
             and execution.get('native_request_protocol')=='consumed-greedy-ack-v1')
         if not dense_llama and not direct_qwen4 and (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT)
                 or execution.get('generated_operator') != 'normal-verifier-decode'

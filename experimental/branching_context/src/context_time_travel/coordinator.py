@@ -2051,7 +2051,9 @@ class ContextCoordinator:
             model.cache.pop(snapshot,None)
 
     def _rebuild_missing_source(self,model,job,source,before):
-        if model.profile.get('execution',{}).get('resume_contract') == DIRECT_RESUME_CONTRACT:
+        execution = model.profile.get('execution',{})
+        if (execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+                or execution.get('generated_operator') == 'direct-decode'):
             raise InvalidOperation('Source checkpoint is missing. Explicitly reconstruct the retained history before generation.')
         rebuild=getattr(model,'rebuild_materialization',None)
         if not callable(rebuild):

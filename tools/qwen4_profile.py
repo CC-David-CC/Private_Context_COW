@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--prefill-chunk', type=int, default=1)
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
+    parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
     if not 1 <= args.prefill_chunk <= args.capacity:
@@ -81,6 +82,8 @@ def main():
     command = [str(binary),'--qwen4-native',str(checkpoint),str(plan),str(args.capacity)]
     if args.prefill_chunk > 1:
         command += ['--prefill-chunk',str(args.prefill_chunk)]
+    if args.images:
+        command.append('--vision')
     execution = dict(sut_command=command,
         oracle_command=[str(binary),'--qwen4-logits',str(checkpoint),str(plan)],
         capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=args.prefill_chunk,
@@ -97,6 +100,18 @@ def main():
         rope_base=str(architecture['rope_parameters']['rope_theta']), yarn='model-default',
         tokenizer_identity=weights, template_identity='exact-token-ids/no-template',
         input_kind='token_ids', adapters=[], attention='causal-qsa-indexed', state_kind='qwen4-gdn-qsa-ple-v1')
+    if args.images:
+        execution.update(state_format='qwen4-gdn-qsa-ple-mrope-v1',
+            resume_contract='identical-mixed-native-operators-v1',
+            vision_protocol='explicit-image-rows-mrope-v3', embedding_width=model.geometry.hidden)
+        contract.update(positions='qwen-image-grid-mrope-v1', input_kind='canonical-mixed-spans-v1',
+            state_kind=execution['state_format'])
+        for name in ('cow_vision', 'cow_vision_encoder', 'cow_vision_preparer'):
+            path = f'serve/{name}.py'
+            build['selected_runtime_source_closure']['files_sha256'][path] = file_sha(root/path)
+        for name in ('input_spans', 'input_schedule_projection', 'vision_artifacts', 'vision_execution'):
+            path = f'experimental/branching_context/src/context_time_travel/{name}.py'
+            build['selected_runtime_source_closure']['files_sha256'][path] = file_sha(root/path)
     hardware = subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version,memory.total',
                                         '--format=csv,noheader'], text=True).strip()
     write_json(receipt, dict(model_files=model_files))

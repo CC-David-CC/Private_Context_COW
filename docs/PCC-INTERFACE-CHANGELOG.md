@@ -163,4 +163,24 @@ compatible retained history for a new profile.
 
 The workflow used the [codec probe](../tools/test_qwen4_branchwrite_codec.py)
 and the [live BranchWrite fixture](QWEN4-35B-A3B-LOADING.md#branchwrite-text-workflow).
-Mixed image/video operations and SSS integration are pending.
+See the separate still-image profile below. Video operations and SSS
+integration are pending.
+
+## Qwen4 still-image profile
+
+The existing authenticated `/cow/images` upload and canonical mixed-input
+routes now support the native Qwen4 worker with an opt-in profile built with
+`--images`. Start the service with `--vision-config` referring to a pinned
+`strata-vision` executable, projector, and vocabulary artifact. Discovery
+advertises image input when the service has both the mixed profile and encoder.
+The grammar and branch routes use their existing shapes.
+
+The mixed profile pins `explicit-image-rows-mrope-v3`, the image-grid
+position policy, and the `qwen4-gdn-qsa-ple-mrope-v1` native state format.
+Existing text-only runs still require their original profile. A mixed
+checkpoint binds the explicit position and image-embedding identities.
+Retain the image embedding artifact with the canonical history to enable
+explicit reconstruction after checkpoint eviction.
+
+See the [BranchWrite image procedure](QWEN4-35B-A3B-LOADING.md#branchwrite-still-image-workflow)
+and the [live client probe](../tools/test_qwen4_branchwrite_image.py).

@@ -33,7 +33,13 @@ def validate_direct_schedule(schedule, history, chunk_limit, *, prefill='serial-
                               {prefill, 'direct-decode'})
 
 
-def validate_input_schedule(schedule, history, chunk_limit):
+def _mixed_token_validator(direct_prefill):
+    from functools import partial
+    return (validate_operator_schedule if direct_prefill is None else
+            partial(validate_direct_schedule, prefill=direct_prefill))
+
+
+def validate_input_schedule(schedule, history, chunk_limit, *, direct_prefill=None):
     """Check every mixed receipt using one canonical/native byte projection."""
     from .input_spans import InputHistory
     from .input_schedule_projection import _InputScheduleProjection
@@ -60,9 +66,9 @@ def validate_input_schedule(schedule, history, chunk_limit):
         if (type(event['rotary_cursor']) is not int or
                 any(event[k] != value for k,value in expected.items())):
             raise ValueError('Mixed execution receipt input/position identity mismatch')
-        if event['operator']=='normal-verifier-decode' and projection.new_image(event['position'],end):
+        if event['operator'] in ('normal-verifier-decode','direct-decode') and projection.new_image(event['position'],end):
             raise ValueError('Decode cannot consume image rows')
-    validate_operator_schedule(legacy,projection.native_tokens,chunk_limit)
+    _mixed_token_validator(direct_prefill)(legacy,projection.native_tokens,chunk_limit)
     return schedule_digest(schedule)
 
 
@@ -109,15 +115,16 @@ class _InputScheduleCursor:
     Receipt dictionaries never escape until this cursor is closed. Keep this
     private; untrusted/disk schedules must still use the complete validator.
     """
-    def __init__(self, schedule, history, chunk_limit):
+    def __init__(self, schedule, history, chunk_limit, *, direct_prefill=None):
         import copy
         import threading
         owned = copy.deepcopy(tuple(schedule))
-        validate_input_schedule(owned, history, chunk_limit)
+        validate_input_schedule(owned, history, chunk_limit, direct_prefill=direct_prefill)
         self._owner = threading.current_thread()
         self._events = list(owned)
         self._history = history
         self._chunk_limit = chunk_limit
+        self._direct_prefill = direct_prefill
         self._closed = False
 
     def _require_owner(self):
@@ -148,7 +155,7 @@ class _InputScheduleCursor:
             if not history.spans or history.spans[-1]['kind'] != 'text':
                 raise ValueError('Execution boundary must follow completed image input')
             delta = history.segment(position)
-            if (event['operator'] == 'normal-verifier-decode'
+            if (event['operator'] in ('normal-verifier-decode','direct-decode')
                     and any(span['kind']=='image' for span in delta.spans)):
                 raise ValueError('Decode cannot consume image rows')
             expected = dict(inputs_sha256=history.digest, **input_binding(history))
@@ -165,7 +172,7 @@ class _InputScheduleCursor:
                     or any(type(v) is not int for v in chunk) for chunk in chunks)):
                 raise ValueError('Invalid completed native chunks')
             local['chunks'] = [[start-position,size] for start,size in chunks]
-            validate_operator_schedule([local],delta.native_tokens,self._chunk_limit)
+            _mixed_token_validator(self._direct_prefill)([local],delta.native_tokens,self._chunk_limit)
             self._events.append(event)
             self._history = history
         except Exception as error:
@@ -178,5 +185,5 @@ class _InputScheduleCursor:
         import copy
         self._require_owner()
         self._closed = True
-        validate_input_schedule(self._events,self._history,self._chunk_limit)
+        validate_input_schedule(self._events,self._history,self._chunk_limit,direct_prefill=self._direct_prefill)
         return tuple(copy.deepcopy(self._events))

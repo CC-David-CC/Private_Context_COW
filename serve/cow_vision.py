@@ -136,7 +136,7 @@ class CowVisionPromptEncoder:
         if len(clean)!=1 or clean[0]['role']!='user':
             raise InvalidOperation('An image suffix requires exactly one user frame')
         thinking=self.encoder._user_suffix_thinking()
-        if not thinking:
+        if not thinking and not getattr(self.encoder, 'has_reasoning_instruction_when_off', False):
             # Preserve the already tested non-thinking path exactly.
             return self.encode(clean,image_spans,add_generation_prompt=True)
         anchor=[dict(role='system',content='COW suffix boundary reference.')]

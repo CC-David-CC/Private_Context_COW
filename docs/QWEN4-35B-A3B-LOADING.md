@@ -282,11 +282,43 @@ and a constrained thinking boundary. The live coding workflow used the FP8
 profile with reasoning effort off. A second live FP8 profile used high effort
 for two constrained thinking turns. Both closed their four-token reasoning
 budget and returned the requested final text. The second preserved all 42
-previous tokens. A cancelled stream kept its original branch head. The text
-service refused an image request. The standalone CPU vision encoder matched
-the official 8 × 8 merged grid on a synthetic 256 × 256 image and achieved
-0.000443 embedding RMS error. End-to-end image input, video input, and the
-optional OpenAI compatibility port remain unqualified for native Qwen4.
+previous tokens. A cancelled stream kept its original branch head. Image
+admission requires a separate image-enabled profile and encoder config.
+
+### BranchWrite still-image workflow
+
+Both official source checkpoints produced the same 333 vision tensors. The
+pinned native CPU projector converted a synthetic 256 × 256 RGB image to
+64 rows in an 8 × 8 merged grid. Compared with the Torch vision encoder, the
+131,072 FP32 embedding values had a maximum absolute error of 0.004680 and an
+RMS error of 0.000443. The fixture uses a small grid to exercise the input
+path. Image grounding accuracy was outside this test.
+
+At a 103-cell mixed prompt, the native three-axis position IDs and rotary
+cursor matched the official processor. The independent Torch text oracle
+used the same qualified image embeddings. All 248,320 next-token logits
+were finite and the argmax and top-five sets matched for both checkpoints.
+The maximum absolute error and RMS were 0.000612 and 0.0000990 for FP8,
+and 0.000524 and 0.0000959 for BF16. Both had byte-exact forced continuation
+after hot and cold restore. A wrong embedding digest was refused before
+forward work. The live legacy Flash Q4 text regression matched its original
+full-logit SHA-256.
+
+The authenticated BranchWrite client uploaded the image and produced two
+constrained answers from separate forks. The source stayed fixed and both
+forks kept the same canonical image span. After a PCC restart, the next
+text turn loaded its source from the disk-backed shared pool. Strict restore
+did zero prefix forwards. A deliberate eviction made strict restore fail
+without forwards. Explicit reconstruction consumed 123 retained cells and
+recovered identical full logits, history, and controller for both source
+profiles. Invalid image bytes were rejected at the upload route. The 49
+focused vision, grammar, and HTTP checks and all 58 G0 checks passed.
+
+In this configuration the text weights and routed experts stay on the GPU
+and the CPU projector loads its own derived F32 vision weights. The native
+text worker reads retained embeddings through the existing image artifacts
+store. Video and the OpenAI compatibility port remain unqualified for this
+profile.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -474,3 +506,23 @@ Keep the existing profile pinned for that run. A new branch can use a profile
 built with `--reasoning-effort low`, `high`, or `xhigh` and BranchWrite's
 `--thinking standard` mode. Profile choice is part of the saved execution
 identity.
+
+For the still-image workflow, set `LLAMA_SOURCE` to the pinned llama.cpp
+checkout and `VISION_BUILD` to a build directory. Use an image-enabled
+profile and a separate scratch store. The Python harness needs the pinned
+BranchWrite checkout and PCC runtime on `PYTHONPATH`, including Pillow and
+`llguidance` 1.9.1.
+
+```sh
+cmake -S tools/vision -B "$VISION_BUILD" -DLLAMA_DIR="$LLAMA_SOURCE" \
+  -DSTRATA_PORTABLE=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build "$VISION_BUILD" --target strata-vision
+python3 tools/qwen4_vision_artifacts.py "$CHECKPOINT" "$LLAMA_SOURCE" \
+  "$VISION_BUILD/strata-vision" "$WORK/vision"
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/image-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --images
+PYTHONPATH="$PWD:$PWD/experimental/branching_context/src:$BRANCHWRITE" \
+  python3 tools/test_qwen4_branchwrite_image.py "$WORK/image-profile.json" \
+  "$WORK/vision/encoder.json" "$WORK/image-test"
+```

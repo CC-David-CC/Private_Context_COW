@@ -5,6 +5,8 @@
 #include "strata/core/expert_source.hpp"
 #include "strata/core/qwen4_ngram.hpp"
 #include "strata/core/session.hpp"
+#include "strata/core/vision_layout.hpp"
+#include "strata/kernels/mrope.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -25,10 +27,12 @@ void check(cudaError_t status) {
 struct SessionResources {
     SessionState state;
     cudaStream_t stream = nullptr;
+    bool owns_positions = false;
 
     SessionResources() { check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking)); }
     ~SessionResources() {
         cudaStreamSynchronize(stream);
+        if (owns_positions) strata::kernels::mrope_table_set(nullptr);
         session_release(state);
         for (int64_t i = 0; state.qsa_states && i < state.qsa_alloc; ++i) {
             auto& qsa = state.qsa_states[state.qsa_ord0 + i];
@@ -41,24 +45,26 @@ struct SessionResources {
 };
 
 struct SessionSizes {
-    uint64_t state, embedding, logits, experts, parts, ple, batch;
+    uint64_t state, embedding, logits, experts, parts, ple, batch, positions;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk)
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision)
         : state(session_bytes(m.geometry(), cells, m.experts_used())),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
           experts(m.experts_used() * m.geometry().n_ff * sizeof(float)),
           parts(m.experts_used() * embedding),
           ple(ple_run_scratch_bytes({int(m.geometry().n_embd), int(m.geometry().hc)})),
-          batch(chunk > 1 ? chunk * m.geometry().hc * embedding : 0) {}
+          batch(chunk > 1 ? chunk * m.geometry().hc * embedding : 0),
+          positions(vision ? cells * 3 * sizeof(int32_t) : 0) {}
 
-    uint64_t total() const { return state + 2 * embedding + logits + experts + parts + ple + batch + 2048; }
+    uint64_t total() const { return state + 2 * embedding + logits + experts + parts + ple + batch + positions + 2048; }
 };
 
 class DirectTextSession {
 public:
-    DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1)
-        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_), buffers_(sizes_.total(), device) {
+    DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
+                      bool vision = false)
+        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision), buffers_(sizes_.total(), device) {
         auto& s = resources_.state;
         const auto& g = model_.geometry();
         const auto k = model_.experts_used();
@@ -75,6 +81,13 @@ public:
         s.ple.emb_dev = allocate(sizes_.embedding);
         s.ple.externally_staged = true;
         if (sizes_.batch) residuals_ = allocate(sizes_.batch);
+        if (vision) {
+            auto* positions = static_cast<int32_t*>(buffers_.alloc(sizes_.positions));
+            const auto identity = vision_layout({}, {}, capacity, model.vocabulary(), g.n_embd, 1024);
+            check(cudaMemcpy(positions, identity.positions.data(), sizes_.positions, cudaMemcpyHostToDevice));
+            strata::kernels::mrope_table_set(positions);
+            resources_.owns_positions = true;
+        }
         session_zero(s, g, nullptr, stream());
         layer_set_fused_gr(false);
         layer_set_native_bf16(true);
@@ -82,10 +95,14 @@ public:
     }
 
     bool forward(std::span<const int32_t> tokens, int64_t position, std::span<float> frontier, std::string& error,
-                 bool prefill = false) {
+                 bool prefill = false, std::span<const float* const> image_rows = {}) {
         if (tokens.empty() || position < 0 || position >= state().max_cells ||
             tokens.size() > size_t(state().max_cells - position) || frontier.size_bytes() != sizes_.logits) {
             error = "invalid Qwen4 forward extent";
+            return false;
+        }
+        if (!image_rows.empty() && (!prefill || !resources_.owns_positions || image_rows.size() != tokens.size())) {
+            error = "invalid Qwen4 image rows";
             return false;
         }
         for (const auto token : tokens)
@@ -97,14 +114,17 @@ public:
             if (prefill && residuals_) {
                 while (!tokens.empty()) {
                     const auto count = std::min(tokens.size(), size_t(chunk_));
-                    if (!prefill_layers(tokens.first(count), position, error)) return false;
+                    const auto rows = image_rows.empty() ? image_rows : image_rows.first(count);
+                    if (!prefill_layers(tokens.first(count), position, rows, error)) return false;
                     forward_tokens_ += count;
                     position += count;
                     tokens = tokens.subspan(count);
+                    if (!image_rows.empty()) image_rows = image_rows.subspan(count);
                 }
             } else {
-                for (const auto token : tokens) {
-                    if (!embed(token, s.R, error)) return false;
+                for (size_t i = 0; i < tokens.size(); ++i) {
+                    const auto token = tokens[i];
+                    if (!embed(token, s.R, image_rows.empty() ? nullptr : image_rows[i], error)) return false;
                     qwen4_ngram_embedding(model_, token, s.ple_prev, s.ple.emb_dev, stream());
                     if (!session_token(w, g, position++, 0, s, nullptr, stream(), false, error, &experts_)) return false;
                     // Each QSA layer reuses its pinned inputs on the next token.
@@ -133,22 +153,24 @@ public:
 private:
     float* allocate(uint64_t bytes) { return static_cast<float*>(buffers_.alloc(bytes)); }
 
-    bool embed(int32_t token, float* residual, std::string& error) {
+    bool embed(int32_t token, float* residual, const float* image_row, std::string& error) {
         const auto& g = model_.geometry();
-        if (!embed_row(model_.weights(), g, token, input_, stream(), error)) return false;
+        if (image_row) check(cudaMemcpyAsync(input_, image_row, sizes_.embedding, cudaMemcpyHostToDevice, stream()));
+        else if (!embed_row(model_.weights(), g, token, input_, stream(), error)) return false;
         for (int64_t c = 0; c < g.hc; ++c)
             check(cudaMemcpyAsync(residual + c * g.n_embd, input_, sizes_.embedding,
                                   cudaMemcpyDeviceToDevice, stream()));
         return true;
     }
 
-    bool prefill_layers(std::span<const int32_t> tokens, int64_t position, std::string& error) {
+    bool prefill_layers(std::span<const int32_t> tokens, int64_t position,
+                        std::span<const float* const> image_rows, std::string& error) {
         const auto& g = model_.geometry();
         auto& s = state();
         const auto width = g.hc_dim();
         const auto bytes = width * sizeof(float);
         for (size_t i = 0; i < tokens.size(); ++i)
-            if (!embed(tokens[i], residuals_ + i * width, error)) return false;
+            if (!embed(tokens[i], residuals_ + i * width, image_rows.empty() ? nullptr : image_rows[i], error)) return false;
         int32_t previous[2]{s.ple_prev[0], s.ple_prev[1]};
         for (int64_t layer = 0; layer < g.n_layers; ++layer) {
             for (size_t i = 0; i < tokens.size(); ++i) {
@@ -246,18 +268,21 @@ int qwen4_logits_probe(int argc, char** argv) {
 }
 
 int qwen4_branch(int argc, char** argv) {
-    if (argc < 5 || argc > 9 || argc % 2 == 0) {
+    if (argc < 5 || argc > 10) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
-                     " [--prefill-chunk SIZE] [--gpu ORDINAL]\n";
+                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--vision]\n";
         return 2;
     }
     try {
         const int64_t capacity = parse_id(argv[4]);
         int device = 0;
         int64_t chunk = 1;
-        for (int i = 5; i < argc; i += 2) {
+        bool vision = false;
+        for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
-            const auto value = parse_id(argv[i + 1]);
+            if (option == "--vision") { vision = true; continue; }
+            if (++i == argc) throw std::invalid_argument("missing Qwen4 worker option value");
+            const auto value = parse_id(argv[i]);
             if (option == "--gpu") device = value;
             else if (option == "--prefill-chunk") chunk = value;
             else throw std::invalid_argument("unknown Qwen4 worker option");
@@ -273,13 +298,14 @@ int qwen4_branch(int argc, char** argv) {
         if (capacity < 1 || capacity > model.max_context()) throw std::invalid_argument("invalid Qwen4 context capacity");
         const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
         const auto state_contract = "qwen4-gdn-qsa-ple-v1/rope-fp32/" + model.precision() + "/" +
-            checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk);
-        DirectTextSession run(model, capacity, device, chunk);
+            checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk) +
+            (vision ? "/mrope" : "");
+        DirectTextSession run(model, capacity, device, chunk, vision);
         ExpertDispatch dispatch{};
         return branch_driver(model.weights(), model.geometry(), run.state(), {}, nullptr, nullptr, nullptr,
                              dispatch, 0, nullptr, nullptr, nullptr, chunk, run.stream(), {}, {}, {}, 0,
-                             [&](auto tokens, auto position, bool prefill, auto frontier, auto& error) {
-                                 return run.forward(tokens, position, frontier, error, prefill);
+                             [&](auto tokens, auto position, bool prefill, auto image_rows, auto frontier, auto& error) {
+                                 return run.forward(tokens, position, frontier, error, prefill, image_rows);
                              }, state_contract);
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 branch initialization failed: " << error.what() << '\n';

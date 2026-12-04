@@ -32,10 +32,12 @@ class EncodedImage:
 
 class CowNativeVisionEncoder:
     def __init__(self,*,executable,projector,model,pinned_sha256,width,max_rows=1024,
-                 threads=None,flash_attn='on',timeout=120):
+                 threads=None,flash_attn='on',timeout=120,use_gpu=True,min_rows=None):
         if (type(width) is not int or not 0<width<2**31 or type(max_rows) is not int
                 or not 0<max_rows<=1024 or flash_attn not in ('on','off','auto')
-                or type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0):
+                or type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0
+                or type(use_gpu) is not bool
+                or (min_rows is not None and (type(min_rows) is not int or not 0<min_rows<=max_rows))):
             raise InvalidOperation('Invalid pinned image encoder configuration')
         threads=os.cpu_count() if threads is None else threads
         if type(threads) is not int or threads<=0:raise InvalidOperation('Invalid encoder thread count')
@@ -49,8 +51,10 @@ class CowNativeVisionEncoder:
             if digest!=expected or _stamp(path)!=before:
                 raise IntegrityError('Pinned encoder input changed: '+str(path))
             self.files[str(path)]=dict(bytes=before[2],sha256=digest);self._stamps[path]=before
-        self.argv=(str(paths[0]),'--mmproj',str(paths[1]),'--model',str(paths[2]),'--gpu',
-            '--threads',str(threads),'--max-tokens',str(max_rows),'--flash-attn',flash_attn)
+        command=(str(paths[0]),'--mmproj',str(paths[1]),'--model',str(paths[2]))
+        if use_gpu:command+=('--gpu',)
+        if min_rows is not None:command+=('--min-tokens',str(min_rows))
+        self.argv=command+('--threads',str(threads),'--max-tokens',str(max_rows),'--flash-attn',flash_attn)
         self.width,self.max_rows,self.timeout=width,max_rows,timeout
         self.max_output_bytes=20+max_rows*width*4
         self.identity=hashlib.sha256(_json_bytes(dict(schema='cow-native-encoder-v1',

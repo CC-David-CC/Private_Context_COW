@@ -324,7 +324,7 @@ class _NativeRequest:
         try:
             local = dict(receipt, position=0,
                          chunks=[[p-self.initial,n] for p,n in receipt['chunks']])
-            validate = (validate_direct_schedule if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT
+            validate = (validate_direct_schedule if operator == 'direct-decode'
                         else validate_operator_schedule)
             validate([local],self.tokens,1)
         except (ValueError,TypeError) as error:
@@ -484,7 +484,7 @@ class StrataBackend:
             contexts_created=0, contexts_freed=0, lease_acquires=0, lease_releases=0,
             frontier_read_bytes=0, **_validate_model(profile))
         self._qwen4_tokenizer = None
-        if profile['execution'].get('resume_contract') == DIRECT_RESUME_CONTRACT:
+        if profile['execution'].get('generated_operator') == 'direct-decode':
             self._init_qwen4(command)
         else:
             helper = Path(profile['gguf_reader'])
@@ -533,8 +533,10 @@ class StrataBackend:
                 raise IntegrityError('Native request capability differs from pinned profile')
             self._refresh_stats()
             if self._vision_enabled():
+                width = (self._metadata['text_config']['hidden_size'] if self._qwen4_tokenizer
+                         else self._metadata.get('qwen4exp.embedding_length'))
                 if (profile['execution'].get('vision_protocol') != VISION_PROTOCOL
-                        or profile['execution'].get('embedding_width') != self._metadata.get('qwen4exp.embedding_length')):
+                        or profile['execution'].get('embedding_width') != width):
                     raise IntegrityError('Mixed-input profile differs from loaded model geometry')
                 info = self._request('vision_info')
                 if (info.get('vision_protocol') != VISION_PROTOCOL or info.get('enabled') is not True
@@ -570,9 +572,11 @@ class StrataBackend:
         execution = profile['execution']
         checkpoint = Path(profile['model_path'])
         chunk = execution.get('prefill_chunk')
+        mixed = self._vision_enabled()
         if (execution.get('generated_operator') != 'direct-decode'
                 or type(chunk) is not int or not 1 <= chunk <= execution['capacity']
-                or execution.get('vision_protocol') is not None or len(command) < 5
+                or execution.get('resume_contract') not in (DIRECT_RESUME_CONTRACT, RESUME_CONTRACT)
+                or execution.get('vision_protocol') != (VISION_PROTOCOL if mixed else None) or len(command) < 5
                 or command[1] != '--qwen4-native' or Path(command[2]) != checkpoint
                 or command[4] != str(execution['capacity'])):
             raise IntegrityError('Invalid Qwen4 SafeTensors worker binding')
@@ -584,6 +588,10 @@ class StrataBackend:
             args = args[2:]
         elif chunk > 1:
             raise IntegrityError('Qwen4 worker command omits the pinned prefill chunk')
+        if mixed:
+            if args[:1] != ['--vision']:
+                raise IntegrityError('Qwen4 mixed worker command omits its position table')
+            args = args[1:]
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']
@@ -662,8 +670,12 @@ class StrataBackend:
                      chunks=[[p-start,n] for p,n in receipt['chunks']])
         if receipt['tokens_sha256'] != tokens_digest(ids):
             raise IntegrityError('Mixed receipt token projection differs from request')
+        execution = self.profile['execution']
+        validate = validate_operator_schedule
+        if execution.get('generated_operator') == 'direct-decode':
+            validate = partial(validate_direct_schedule, prefill=execution['prefill_operator'])
         try:
-            validate_operator_schedule([local],ids,self.profile['execution']['prefill_chunk'])
+            validate([local],ids,execution['prefill_chunk'])
         except (TypeError,ValueError) as exc:
             raise IntegrityError('Invalid mixed native execution receipt') from exc
         self._check_input_binding(history)
@@ -720,9 +732,10 @@ class StrataBackend:
             try:
                 response = self._request('feed_image '+json.dumps(str(manifest)))
                 after = self._refresh_stats()['forward_tokens']
+                operator = self.profile['execution'].get('prefill_operator', 'batched-prefill')
                 if (after-before != len(delta) or response.get('consumed') != len(history)
                         or response.get('position') != len(prior)
-                        or response.get('operator') != 'batched-prefill'):
+                        or response.get('operator') != operator):
                     raise IntegrityError('Mixed native work/position receipt mismatch')
                 receipt = {key:response.get(key) for key in ('operator','position','count','chunks')}
                 receipt['tokens_sha256'] = tokens_digest(delta.native_tokens)
@@ -920,7 +933,7 @@ class StrataBackend:
             validate = validate_schedule if contract == 'identical-native-batches-v1' else validate_operator_schedule
             receipt = {key: response.get(key) for key in ('operator','position','count','chunks')}
             receipt['tokens_sha256'] = tokens_digest(ids)
-            if contract == DIRECT_RESUME_CONTRACT:
+            if self.profile['execution'].get('generated_operator') == 'direct-decode':
                 prefill = self.profile['execution'].get('prefill_operator','serial-prefill')
                 validate = partial(validate_direct_schedule, prefill=prefill)
                 expected_operator = 'direct-decode' if command == 'decode' else prefill
@@ -1964,7 +1977,7 @@ class StrataFreshOracle:
         token_path = prefix.with_suffix('.tokens')
         logits_path = prefix.with_suffix('.f32')
         execution = self.profile['execution']
-        if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT:
+        if execution.get('generated_operator') == 'direct-decode':
             command = execution['oracle_command'] + [
                 str(logits_path), '--last', '--gpu', str(execution['GPU'][0]), *map(str, ids)]
             environment = os.environ

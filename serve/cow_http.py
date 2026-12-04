@@ -53,14 +53,16 @@ def model_text_components(model_path,template_kwargs=None,*,model_contract_id=No
     from tools.qwen4_tokenizer import Qwen4Tokenizer
     if tokenizer is None:tokenizer=_model_text_tokenizer(model_path,tokenizer_backend)
     if isinstance(tokenizer,Qwen4Tokenizer):
-        if mixed_inputs:
-            raise ValueError('The Qwen4 profile supports text inputs')
         from serve.cow_qwen4_prompt import Qwen4PromptEncoder
         encoder=Qwen4PromptEncoder(tokenizer,template_kwargs,model_contract_id)
+        mixed_renderer=None
+        if mixed_inputs:
+            from serve.cow_vision import CowVisionPromptEncoder
+            mixed_renderer=CowVisionPromptEncoder(encoder,renderer_id=encoder.renderer_id)
         return dict(tokenizer=tokenizer,render=encoder.render,encode_rendered=encoder.encode_rendered,
             append_user_suffix=encoder.append_user_suffix,
             append_initial_user_suffix=encoder.append_initial_user_suffix,
-            initial_root_mode=encoder.initial_root_mode,renderer_id=encoder.renderer_id,mixed_renderer=None)
+            initial_root_mode=encoder.initial_root_mode,renderer_id=encoder.renderer_id,mixed_renderer=mixed_renderer)
     from tools.gguf_reader import GGUFFile
     from serve.frontend import ChatTemplate
     from serve.cow_prompt_encoder import CowPromptEncoder
@@ -114,9 +116,9 @@ def vision_preparer_from_config(store,mixed_renderer,profile,path):
     if len(raw)>64*1024:raise ValueError('Image producer configuration exceeds 64 KiB')
     config=json.loads(raw)
     required={'schema','executable','projector','pinned_sha256','embedding_width','original_bytes_limit'}
-    optional={'threads','max_rows','flash_attn','timeout'}
+    optional={'threads','max_rows','min_rows','flash_attn','timeout','use_gpu'}
     execution=profile['execution']
-    if (type(config) is not dict or not required<=set(config) or set(config)-required-optional
+    if (type(config) is not dict or not required<=set(config) or set(config)-required-optional-{'encoder_model'}
             or type(config.get('schema')) is not int or config['schema']!=1
             or type(config.get('original_bytes_limit')) is not int or config['original_bytes_limit']<=0
             or type(config.get('embedding_width')) is not int or config['embedding_width']<=0):
@@ -128,7 +130,7 @@ def vision_preparer_from_config(store,mixed_renderer,profile,path):
     from serve.cow_vision_encoder import CowNativeVisionEncoder
     from serve.cow_vision_preparer import CowVisionPreparer
     encoder=CowNativeVisionEncoder(executable=config['executable'],projector=config['projector'],
-        model=profile['model_path'],pinned_sha256=config['pinned_sha256'],width=config['embedding_width'],
+        model=config.get('encoder_model',profile['model_path']),pinned_sha256=config['pinned_sha256'],width=config['embedding_width'],
         **{key:config[key] for key in optional if key in config})
     return CowVisionPreparer(store,CowImageNormalizer(),mixed_renderer,encoder,
         original_bytes_limit=config['original_bytes_limit'])

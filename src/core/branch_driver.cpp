@@ -78,7 +78,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     uint64_t direct_tokens = 0;
     const auto decode = [&](int32_t token, int64_t position) {
         if (direct) {
-            if (!direct(std::span(&token, 1), position, false, logits, error)) return false;
+            if (!direct(std::span(&token, 1), position, false, {}, logits, error)) return false;
             ++direct_tokens;
             return true;
         }
@@ -91,7 +91,8 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
               << ",\"capacity\":" << state.max_cells
               << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
     if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
-                            "\"state_format\":\"qwen4-gdn-qsa-ple-v1\"";
+                            "\"state_format\":\"" << (strata::kernels::mrope_table()
+                                ? "qwen4-gdn-qsa-ple-mrope-v1" : "qwen4-gdn-qsa-ple-v1") << '"';
     std::cout << '}' << std::endl;
 
     strata::prefill::Prefill batched;
@@ -105,6 +106,12 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
         return ok;
     };
     uint64_t prefill_tokens = 0, prefill_chunks = 0;
+    const auto count_direct_prefill = [&](int64_t position, int64_t tokens) {
+        prefill_tokens += tokens;
+        for (int64_t i = 0; i < tokens; i += chunk)
+            request_chunks.emplace_back(position + i, std::min(chunk, tokens - i));
+        prefill_chunks += request_chunks.size();
+    };
     uint64_t decode_prepare_ns = 0, decode_compute_ns = 0, decode_finish_ns = 0, decode_timed_tokens = 0;
 
     uint64_t vision_validated_bytes = 0;
@@ -160,7 +167,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "{\"status\":\"ok\",\"consumed\":" << session.ids().size() << "}" << std::endl;
         } else if (command == "feed_image") {
             std::string manifest, extra;
-            if (direct || !(in >> std::quoted(manifest)) || (in >> extra) || !strata::kernels::mrope_table()) {
+            if (!(in >> std::quoted(manifest)) || (in >> extra) || !strata::kernels::mrope_table()) {
                 error_reply("feed_image requires --vision and one quoted manifest path"); continue;
             }
             cow_vision::Ingest prepared;
@@ -170,18 +177,27 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             } catch (const std::exception& e) { error_reply(e.what()); continue; }
             const auto position = static_cast<int64_t>(session.ids().size());
             request_chunks.clear();
-            std::vector<int64_t> wide(prepared.tokens.begin(), prepared.tokens.end());
-            batched.embd_rows = prepared.rows.data();
-            const bool ok = session.begin_inputs(prepared.tokens, prepared.placements, vocabulary, error) &&
-                batched.run(wide.data(), wide.size(), position, error) &&
-                session.finish(prepared.tokens, logits, error);
-            batched.embd_rows = nullptr; // finish synchronized all input-row reads before buffer release.
+            if (!session.begin_inputs(prepared.tokens, prepared.placements, vocabulary, error)) {
+                error_reply(error); return 1;
+            }
+            bool prefilling;
+            if (direct) {
+                prefilling = direct(prepared.tokens, position, true,
+                    std::span(prepared.rows).subspan(position), logits, error);
+                if (prefilling) count_direct_prefill(position, prepared.tokens.size());
+            } else {
+                std::vector<int64_t> wide(prepared.tokens.begin(), prepared.tokens.end());
+                batched.embd_rows = prepared.rows.data();
+                prefilling = batched.run(wide.data(), wide.size(), position, error);
+                prefill_tokens = batched.stats().tokens;
+                prefill_chunks = batched.stats().chunks;
+            }
+            const bool ok = prefilling && session.finish(prepared.tokens, logits, error);
+            batched.embd_rows = nullptr; // The request owns the row buffers through session.finish().
             if (!ok) { error_reply(error.empty() ? "image prefill failed" : error); return 1; }
             vision_validated_bytes += prepared.read_bytes;
-            prefill_tokens = batched.stats().tokens;
-            prefill_chunks = batched.stats().chunks;
-            std::cout << "{\"status\":\"ok\",\"operator\":\"batched-prefill\",\"position\":" << position
-                      << ",\"consumed\":" << session.ids().size() << ",\"count\":" << wide.size()
+            std::cout << "{\"status\":\"ok\",\"operator\":\"" << prefill_operator << "\",\"position\":" << position
+                      << ",\"consumed\":" << session.ids().size() << ",\"count\":" << prepared.tokens.size()
                       << ",\"position_sha256\":\"" << vision_position_digest(prepared.layout) << "\",\"chunks\":[";
             for (size_t i = 0; i < request_chunks.size(); ++i) {
                 if (i) std::cout << ',';
@@ -206,7 +222,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             }
             bool prefilling;
             if (direct) {
-                prefilling = direct(tokens, position, true, logits, error);
+                prefilling = direct(tokens, position, true, {}, logits, error);
             } else {
                 const std::vector<int64_t> wide(tokens.begin(), tokens.end());
                 prefilling = batched.run(wide.data(), (int64_t)wide.size(), position, error);
@@ -215,12 +231,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply(error.empty() ? "prefill failed" : error); continue;
             }
             if (direct) {
-                prefill_tokens += tokens.size();
-                for (int64_t i = 0; i < static_cast<int64_t>(tokens.size()); i += chunk) {
-                    const auto count = std::min(chunk, static_cast<int64_t>(tokens.size()) - i);
-                    request_chunks.emplace_back(position + i, count);
-                }
-                prefill_chunks += request_chunks.size();
+                count_direct_prefill(position, tokens.size());
             } else {
                 prefill_tokens = batched.stats().tokens;
                 prefill_chunks = batched.stats().chunks;

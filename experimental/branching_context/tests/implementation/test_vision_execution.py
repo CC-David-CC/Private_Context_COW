@@ -90,6 +90,19 @@ class VisionExecutionTests(unittest.TestCase):
         self.assertEqual(len(validate_input_schedule(events,final,128)),64)
         self.assertEqual(events[0]['inputs_sha256'],prefix.digest)
 
+    def test_direct_schedule_requires_the_pinned_prefill_and_decode_operators(self):
+        prefix = InputHistory(spans())
+        final = prefix + (4, 5)
+        prefill = dict(receipt(prefix, operator='layer-prefill'), chunks=[[0,4],[4,4],[8,1]])
+        generated = receipt(final, position=len(prefix), operator='direct-decode')
+        self.assertTrue(validate_input_schedule([prefill,generated],final,4,direct_prefill='layer-prefill'))
+        with self.assertRaises(ValueError):
+            validate_input_schedule([prefill,generated],final,4)
+        with self.assertRaises(ValueError):
+            validate_input_schedule([prefill,generated],final,4,direct_prefill='serial-prefill')
+        with self.assertRaises(ValueError):
+            validate_input_schedule([receipt(prefix,operator='direct-decode')],prefix,4,direct_prefill='layer-prefill')
+
     def test_missing_altered_or_unknown_receipts_fail(self):
         value=InputHistory(spans()); valid=receipt(value)
         for key in ('inputs_sha256','native_input_sha256','position_sha256','rotary_cursor'):

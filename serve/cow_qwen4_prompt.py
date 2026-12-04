@@ -7,6 +7,8 @@ from .cow_prompt_encoder import CowPromptEncoder
 
 
 class Qwen4PromptEncoder(CowPromptEncoder):
+    has_reasoning_instruction_when_off = True
+
     def __init__(self, tokenizer, template_kwargs, model_contract_id):
         super().__init__(tokenizer, None, template_kwargs)
         if model_contract_id is None:

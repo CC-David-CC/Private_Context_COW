@@ -74,7 +74,8 @@ def describe_dense(profile):
 
 def describe_strata(profile, ready):
     e = _identity(profile)
-    direct = e.get('resume_contract') == DIRECT_RESUME_CONTRACT
+    mixed = e.get('resume_contract') == 'identical-mixed-native-operators-v1'
+    direct = e.get('resume_contract') == DIRECT_RESUME_CONTRACT or (mixed and e.get('generated_operator') == 'direct-decode')
     operator = 'direct-decode' if direct else 'normal-verifier-decode'
     if (profile.get('backend') != 'strata'
             or e.get('resume_contract') not in ('identical-native-operators-v1', 'identical-mixed-native-operators-v1',
@@ -87,14 +88,14 @@ def describe_strata(profile, ready):
                 or (ready.get('prefill_operator'), ready.get('generated_operator')) != (prefill, operator)):
             raise CapabilityError('Native capability differs from the pinned token operators')
     state_format = e.get('state_format', 'execution-profile-bound') if direct else 'execution-profile-bound'
-    if direct and state_format != 'execution-profile-bound' and (
-            state_format != 'qwen4-gdn-qsa-ple-v1' or ready.get('state_format') != state_format):
+    qwen4_state = 'qwen4-gdn-qsa-ple-mrope-v1' if mixed else 'qwen4-gdn-qsa-ple-v1'
+    if direct and (mixed or state_format != 'execution-profile-bound') and (
+            state_format != qwen4_state or ready.get('state_format') != state_format):
         raise CapabilityError('Native checkpoint codec differs from the pinned profile')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:
             raise CapabilityError('Native capability differs from pinned ' + key)
-    mixed = e['resume_contract'] == 'identical-mixed-native-operators-v1'
     if mixed and e.get('vision_protocol') != 'explicit-image-rows-mrope-v3':
         raise CapabilityError('Unknown Strata mixed-input protocol')
     # The state codec is bound to the complete execution profile. This label
