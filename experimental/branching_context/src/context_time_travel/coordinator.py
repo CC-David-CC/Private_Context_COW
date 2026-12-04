@@ -32,6 +32,14 @@ from .cache_inventory import InventoryJournal, PoolNotifications
 from .transfer_costs import TransferCosts
 
 
+def _resident_checkpoint(model, checkpoint):
+    """The backend validates ownership when restoring its process-local handle."""
+    blob = getattr(checkpoint, 'blob', None)
+    if blob is None or isinstance(blob, bytes):
+        return False
+    return isinstance(blob, getattr(model.backend, 'resident_image_type', StrataImage))
+
+
 class Request:
     def __init__(self,operation,signature,*,pause_supported=False):
         self.operation,self.signature = operation,signature
@@ -1676,7 +1684,7 @@ class ContextCoordinator:
             # takes the strict manifest-validation path below.
             key=self._key(model,snapshot)
             cached=model.cache.get(snapshot)
-            if (cached is not None and isinstance(getattr(cached,'blob',None),StrataImage)
+            if (_resident_checkpoint(model,cached)
                     and cached.model_contract_id==model.profile['model_contract_id']
                     and cached.execution_profile_id==model.profile['execution_profile_id']):
                 return True
@@ -1731,8 +1739,8 @@ class ContextCoordinator:
         warm=[]; size=0; work=len(job.ids)+job.max_steps
         if head is not None:
             for gpu in eligible:
-                cp=self._workers[gpu]['model'].cache.get(head.tip)
-                if cp is not None and isinstance(cp.blob,StrataImage):warm.append(gpu)
+                model=self._workers[gpu]['model']
+                if _resident_checkpoint(model,model.cache.get(head.tip)):warm.append(gpu)
             model=self._workers[eligible[0]]['model']
             size=self.pool.checkpoint_extent(self._key(model,head.tip))
             if size is None:
@@ -1837,7 +1845,7 @@ class ContextCoordinator:
                      snapshot=snapshot,tier='native',worker=str(worker_key(gpu)),
                      checksum=cp.checksum,bytes=len(cp.blob)+4*len(cp.frontier))
                 for snapshot in tuple(model.cache) for cp in (model.cache.get(snapshot),)
-                if cp is not None and isinstance(cp.blob,StrataImage)]
+                if _resident_checkpoint(model,cp)]
 
     def cache_inventory(self,**cursor):
         """Observe pool changes; rescan at startup, overrun or every 30 seconds.
@@ -1998,7 +2006,7 @@ class ContextCoordinator:
         # host-pool staging. Keep it hot; the caller still validates its full
         # checkpoint/profile/input identity before accepting reuse.
         saved = model.cache.get(snapshot)
-        if saved is not None and isinstance(getattr(saved,'blob',None),StrataImage):
+        if _resident_checkpoint(model,saved):
             return saved
         key = self._key(model,snapshot)
         manifest = None
@@ -2366,7 +2374,7 @@ class ContextCoordinator:
             return answer
         key = self._key(model,source)
         cached = model.cache.get(source)
-        if cached is not None and isinstance(cached.blob,StrataImage):
+        if _resident_checkpoint(model,cached):
             self.pool.record_transition('request_source_acquired',key,
                 operation_id=job.request.operation,branch=job.branch,source_snapshot=source,
                 source_kind='model_cache')
@@ -2452,7 +2460,7 @@ class ContextCoordinator:
                             answer = execute()
                         finally:
                             retained = model.cache.get(source)
-                            if retained is not None and not isinstance(retained.blob,StrataImage):
+                            if retained is not None and not _resident_checkpoint(model,retained):
                                 model.cache.pop(source,None)
                     finally:
                         if transfer is not None: transfer.release();transfer=None

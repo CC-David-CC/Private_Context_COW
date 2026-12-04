@@ -51,6 +51,7 @@ class ColdCacheOwnershipTests(unittest.TestCase):
 
     def test_removed_pool_entry_cannot_be_bypassed_by_cached_cold_bytes(self):
         coordinator, model, root, events = self._start()
+        model.backend.resident_image_type = bytes
         key = coordinator._key(model, root)
         self.assertIsInstance(model.cache[root].blob, bytes)
         coordinator.pool.remove(key)
@@ -135,10 +136,20 @@ class ColdCacheOwnershipTests(unittest.TestCase):
         self.assertEqual(coordinator.pool.metrics()['reserved_bytes'], 0)
 
     def test_native_image_uses_fast_cache_without_shared_pool_load(self):
+        image = StrataImage(b'image-id', b'process-id', 9, 2, 8, 4, ())
+        self._check_hot_image(image)
+
+    def test_backend_declared_image_uses_fast_cache_without_shared_pool_load(self):
+        class TestImage:
+            def __len__(self): return 12
+        self._check_hot_image(TestImage(), resident_type=TestImage)
+
+    def _check_hot_image(self, image, resident_type=None):
         coordinator, model, root, events = self._start()
+        if resident_type is not None:
+            model.backend.resident_image_type = resident_type
         key = coordinator._key(model, root)
         coordinator.pool.remove(key)
-        image = StrataImage(b'image-id', b'process-id', 9, 2, 8, 4, ())
         model.cache[root] = replace(model.cache[root], blob=image)
 
         coordinator.submit('main', (3,), 1, 'native-hot').durable.result(5)
