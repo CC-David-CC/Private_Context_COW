@@ -1434,7 +1434,16 @@ class BranchingModel:
                 grammar_engine.restore(decoder,list(history.text_tokens if isinstance(history,InputHistory) else history))
             elif grammar_engine is not None:
                 raise InvalidOperation('Plain controller cannot use a reconstruction grammar')
-            if decoder['status'] != 'idle' and not constrained:
+            if direct_qwen4 and not mixed and decoder.get('schema') == 3 and not constrained:
+                from .min_p import supports_policy
+                from .sampled_controller import PlainSamplingSession
+                if (decoder['policy']['eos_tokens'] != execution['eos_tokens']
+                        or not supports_policy(execution.get('sampling_protocol'), decoder['policy'])
+                        or not callable(getattr(self.backend,'sample_legal',None))):
+                    raise InvalidOperation('Saved sampler differs from the native reconstruction profile')
+                PlainSamplingSession.restore(decoder,history,self.backend.vocab_size,
+                    self.backend.piece,self.backend.is_eog)
+            elif decoder['status'] != 'idle' and not constrained:
                 policy = decoder.get('policy',{})
                 policy_fields = {'allowed','temperature','repetition_penalty','eos_tokens',
                                  'stop_sequences','grammar','rejection_threshold'}
