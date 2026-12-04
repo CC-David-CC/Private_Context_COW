@@ -486,6 +486,37 @@ weight reuse and delivered tokens per forward. Check-in 07 should measure DRAM
 bytes per delivered token and bandwidth utilization for each verified schedule.
 [NVIDIA RTX PRO 6000 specifications](https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/)
 
+### Blackwell E4M3 expert conversion
+
+Set `STRATA_QWEN4_FP8_NATIVE=1` when building the execution profile to
+select paired E4M3 conversion in the gate/up and down expert projections
+on SM 12.0 or later. The kernels read E4M3 and F32 block scales directly
+from the source weights in VRAM. They convert pairs with
+`cvt.rn.f16x2.e4m3x2`, apply the scale in F32, and keep the established F32
+FMA and reduction order. Dense projections still use BF16 weights. This
+optimization accelerates conversion ahead of the F32 MACs.
+
+On the RTX PRO 6000, CUPTI recorded 522.33 ms of summed GPU kernel time for
+one coding run of 58 prompt and generated cells. Dense BF16 projections
+accounted for 222.25 ms, GDN steps for 83.83 ms, and the two routed expert
+projections for 98.81 ms. With the conversion enabled, the trace recorded
+4,640 launches of the paired-conversion expert kernels. Their combined time
+fell to 46.58 ms and summed GPU kernel time fell to 469.98 ms. The trace
+measured kernel time. It supplied no hardware DRAM counters.
+
+Five interleaved 192-generation-token coding runs per arm measured a median
+101.01 tok/s with scalar conversion and 111.11 tok/s with paired conversion.
+The runs used GPU-resident n-grams and FP16 attention KV. The generated IDs
+and final 248,320 logits agreed byte for byte. So did the 10 forced short
+frontiers and the complete 2,055-token frontier. A depth-four MTP checkpoint
+at 2,051 tokens restored in a new process with zero prefix forwards and
+produced the same checkpoint bytes and logits after a four-token suffix.
+At a 2,047-token prefix all five cancellation boundaries produced exact
+retained tokens and logits and reopened with zero prefix forwards.
+
+The 192-token comparison measures the effect of the conversion on PCC.
+The matched 512-token single- and four-client comparison with vLLM is pending.
+
 ### QSA head grouping
 
 The eight-head group shares the existing split-K attention arithmetic and uses
