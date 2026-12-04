@@ -6,6 +6,19 @@ from context_time_travel.store import IntegrityError
 
 
 class SelectedTokenReceiptTests(unittest.TestCase):
+    def test_vllm_selected_decode_requires_pinned_text_profile(self):
+        from context_time_travel.execution_receipt import DIRECT_RESUME_CONTRACT
+        from context_time_travel.real import supports_consumed_selection
+        execution = dict(resume_contract=DIRECT_RESUME_CONTRACT, generated_operator='direct-decode',
+                         state_format='vllm-pcc-safetensors-v2', speculative_depth=0,
+                         selected_token_protocol='consumed-selected-receipt-v1')
+        self.assertTrue(supports_consumed_selection(dict(backend='vllm', execution=execution)))
+        for key, wrong in [('state_format','other'), ('selected_token_protocol',None),
+                           ('generated_operator','normal-verifier-decode'), ('speculative_depth',3),
+                           ('resume_contract','identical-mixed-native-operators-v1')]:
+            with self.subTest(key=key):
+                self.assertFalse(supports_consumed_selection(dict(backend='vllm', execution={**execution,key:wrong})))
+
     def test_grammar_tokenizer_is_bound_to_model_not_just_vocab_length(self):
         from tools.strata_tokenizer import Tokenizer
         from context_time_travel.grammar_first import GrammarEngine

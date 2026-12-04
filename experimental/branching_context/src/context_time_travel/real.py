@@ -30,6 +30,11 @@ def supports_consumed_selection(profile):
     """Declared operator boundary; the factory separately verifies native code."""
     e=profile.get('execution',{})
     if e.get('selected_token_protocol')!='consumed-selected-receipt-v1':return False
+    if profile.get('backend') == 'vllm':
+        return (e.get('resume_contract') == DIRECT_RESUME_CONTRACT
+                and e.get('generated_operator') == 'direct-decode'
+                and e.get('speculative_depth') == 0
+                and e.get('state_format') == 'vllm-pcc-safetensors-v2')
     if profile.get('backend')=='llama-dense-llama.cpp':
         return (e.get('generated_operator')=='llama-forward-consumed-v1'
             and e.get('resume_contract')=='identical-native-batches-v1'
