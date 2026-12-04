@@ -245,3 +245,22 @@ E4M3 indexer cache. The worker reports `indexer_dtype=fp8` and appends
 `-fp8-indexer` before the version suffix in the state codec. Checkpoint
 imports bind that codec along with the selected attention KV format.
 See the [Blackwell indexer evidence](QWEN4-35B-A3B-LOADING.md#packed-fp8-indexer-on-blackwell).
+
+## Qwen4 BF16 output-head adapter
+
+The Qwen4 integration branch provides `tools/qwen4_head_lora.py capture`
+and `train` for the bounded `qwen4-bf16-head-lora-v1` profile. Capture binds
+one selected hidden row and its full logits to each frozen base prefix.
+Training registers a candidate GGUF and an existing `PCCOPT1` completed-step
+file. Continuation requires the exact ordered features, parent candidate,
+optimizer settings and cursor. An incomplete request has no approved
+candidate. Attachment requires the owner's explicit selection through
+`tools/qwen4_profile.py --head-lora ADAPTER` on the BF16 text profile.
+
+A serving contract for that adapter records its digest and has its own
+model and execution IDs. Raw native file import also checks the actual
+factors associated with the given base. A base request refuses a checkpoint
+from the attached profile. Keep the original profile to reopen a base
+history with its saved state. The release candidate covers owner CLI training
+and the native COW inference routes. See the measured checks and bounds
+in the loading guide. [Qwen4 output-head evidence](QWEN4-35B-A3B-LOADING.md#frozen-bf16-output-head-lora)

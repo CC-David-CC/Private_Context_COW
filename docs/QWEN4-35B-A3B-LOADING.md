@@ -710,6 +710,47 @@ indexer. The allocation comparison used a configured million-cell capacity.
 The progressive run has also written a 65,536-cell checkpoint. Its full
 capacity and restart results are pending.
 
+### Frozen BF16 output-head LoRA
+
+PCC captures the output head's input and logits from the native BF16 text
+worker. The native trainer freezes those forward values and differentiates
+the two F32 LoRA factors through the full-vocabulary cross-entropy loss.
+The bounded profile uses rank 8 and alpha 8 on `output.weight`, with
+2,002,944 trainable values. It allows up to eight examples with at most
+128 input tokens and one supervised target each. Each completed AdamW
+update consumes one example. The documented CPU placement covers the
+factor graph, its gradients and optimizer state. Feature capture uses CUDA
+for the frozen trunk and ordinary BF16 output head.
+
+The real-model test used two synthetic examples and a separate evaluation
+input. At learning rate 0.002 the two updates changed training loss from
+1.14654 to 1.11548 and from 4.49503 to 4.16395 on their respective examples.
+An independent Torch AdamW run had maximum loss and factor errors of
+0.000006203 and 0.000001523. The largest relative gradient-norm error was
+0.000371. The native graph's peak allocation plan was 10,934,368 bytes with
+a 384 MiB host budget. The two AdamW moment pairs occupied 16,023,552 bytes.
+On the single held-out input, the target's negative log likelihood moved
+from 5.75456 to 5.49930. The synthetic examples assess the update mechanics.
+
+Two uninterrupted updates and a fresh process resuming after one update
+produced identical adapter and optimizer files at cursor two. The frozen
+checkpoint identity matched before and after the operation. The separate
+attached inference profile matched the Torch prediction on 248,320 logits
+with maximum error 0.000000530 and RMS 0.0000000567. It forked independent
+continuations, restored a durable fork with zero prefix forwards and matched
+an independent fresh replay byte for byte. The base profile refused the
+adapter's checkpoint, and the original base logits reproduced exactly.
+On synthetic features, the trainer refused an insufficient memory budget,
+a wrong rank and a corrupted optimizer file. A process cancelled during
+graph allocation published no candidate. Duplicate registration preserved
+the original manifest byte for byte.
+
+The local training command registers an immutable candidate for owner review.
+The serving profile takes an explicit adapter selection. This test covers
+FP32 factor training on the BF16 source checkpoint. Broader target sets,
+FP8-source training, video gradients and BranchWrite lesson-job dispatch for
+this profile are outside the measured envelope.
+
 ### QSA head grouping
 
 The eight-head group shares the existing split-K attention arithmetic and uses
@@ -921,4 +962,29 @@ python3 tools/test_qwen4_concurrent_cow.py "$WORK/concurrent-profile.json" "$WOR
 python3 tools/test_qwen4_concurrent_oracle.py "$WORK/concurrent-profile.json" "$WORK/four-clients" "$WORK/fresh"
 python3 tools/test_qwen4_long_context.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   "$WORK/long-context" --capacity 16384 --fp8-indexer --defer-branch-pools
+```
+
+For head LoRA, use the BF16 checkpoint and an unadapted text profile. Set
+`TRAINER` to `pcc-native-train` built with the pinned CPU instructions in
+the native training directory. Provide `EXAMPLES` as a JSON list of token
+prefixes and their next-token targets. Each entry has `tokens` and `target`
+fields. Use an independent `HOLDOUT` file with the same schema for evaluation.
+The one-update result returns a `version` path to use as `PARENT_VERSION`.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/experimental/branching_context/src"
+python3 tools/qwen4_head_lora.py capture "$WORK/profile.json" "$EXAMPLES" "$WORK/head-features"
+python3 tools/qwen4_head_lora.py capture "$WORK/profile.json" "$HOLDOUT" "$WORK/head-holdout"
+python3 tools/qwen4_head_lora.py train "$WORK/head-features/features.json" "$TRAINER" \
+  "$WORK/head-first" --steps 1 --learning-rate 0.002
+python3 tools/qwen4_head_lora.py train "$WORK/head-features/features.json" "$TRAINER" \
+  "$WORK/head-two" --steps 2 --learning-rate 0.002
+python3 tools/qwen4_head_lora.py train "$WORK/head-features/features.json" "$TRAINER" \
+  "$WORK/head-resumed" --steps 1 --learning-rate 0.002 --parent "$PARENT_VERSION"
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/head-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --head-lora "$WORK/head-two/native/adapter.gguf"
+python3 tools/test_qwen4_head_lora.py "$WORK/head-features/features.json" "$WORK/head-first" \
+  "$WORK/head-two" "$WORK/head-resumed" --serving "$WORK/head-holdout/features.json" \
+  "$WORK/head-profile.json" "$WORK/head-evaluation"
 ```

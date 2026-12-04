@@ -149,16 +149,25 @@ def validate_devices(devices):
         raise ValueError('Mixed CPU/CUDA placement is not qualified')
     return list(devices)
 
-def finalize_candidate(versions,base,candidate,mode,receipt):
+def finalize_candidate(versions,base,candidate,mode,receipt,*,checkpoint_weights_sha256=None):
     if mode not in ('lora','full') or receipt.get('native') is not True:
         raise ValueError('A completed native execution receipt and explicit mode required')
     base=Path(base).resolve(strict=True);candidate=Path(candidate).resolve(strict=True)
     if base==candidate:raise ValueError('Base model cannot be overwritten')
-    if not base.is_file() or not candidate.is_file():raise ValueError('Regular immutable artifacts required')
+    if not candidate.is_file():raise ValueError('Regular immutable candidate required')
+    if checkpoint_weights_sha256 is None:
+        if not base.is_file():raise ValueError('Regular immutable base required')
+        base_hash=sha256(base)
+    else:
+        if (not base.is_dir() or mode!='lora' or receipt.get('source_precision')!='bf16'
+                or not re.fullmatch('[0-9a-f]{64}',checkpoint_weights_sha256)
+                or receipt.get('frozen_base_sha256')!=checkpoint_weights_sha256):
+            raise ValueError('Candidate differs from the pinned immutable checkpoint')
+        base_hash=checkpoint_weights_sha256
     identity=sha256(candidate)
     versions=Path(versions);versions.mkdir(parents=True,exist_ok=True)
     destination=versions/(identity+'.json')
-    value=dict(schema=1,mode=mode,base_sha256=sha256(base),candidate_sha256=identity,
+    value=dict(schema=1,mode=mode,base_sha256=base_hash,candidate_sha256=identity,
                candidate_path=str(candidate),promoted=False,receipt=copy.deepcopy(receipt))
     if receipt.get('optimizer','sgd')!='sgd':
         checkpoint=receipt.get('optimizer_checkpoint',{})

@@ -7,6 +7,7 @@
 #include "gguf.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include "hash/sha256/sha256.h"
 #include <cmath>
@@ -97,14 +98,16 @@ struct Block {
     T *create(const std::string &name,int64_t n0,int64_t n1=1){
         auto*t=ggml_new_tensor_2d(ctx.p,GGML_TYPE_F32,n0,n1);ggml_set_name(t,name.c_str());return t;
     }
+    void add_adapter(const std::string& name,int64_t n0,int64_t n1){
+        auto& p=params[name];
+        p.a=create(name+".lora_a",n0,rank);p.b=create(name+".lora_b",rank,n1);
+        ggml_set_param(p.a);ggml_set_param(p.b);
+        p.da=create(name+".lora_a.gradient",n0,rank);p.db=create(name+".lora_b.gradient",rank,n1);
+    }
     void add(const std::string &name,int64_t n0,int64_t n1,bool linear){
         auto&p=params[name];p.w=create(name,n0,n1);
         if(full){ggml_set_param(p.w);p.grad=create(name+".gradient",n0,n1);}
-        else if(linear){
-            p.a=create(name+".lora_a",n0,rank);p.b=create(name+".lora_b",rank,n1);
-            ggml_set_param(p.a);ggml_set_param(p.b);
-            p.da=create(name+".lora_a.gradient",n0,rank);p.db=create(name+".lora_b.gradient",rank,n1);
-        }
+        else if(linear)add_adapter(name,n0,n1);
     }
     void allocate(){
         buffer=ggml_backend_alloc_ctx_tensors(ctx.p,device.backend);need(buffer,"Parameter allocation failed on "+device.name);
@@ -962,6 +965,8 @@ static json concat_test(const std::string&name){
     }
     return {{"status","PASS"},{"scope","odd concatenation shapes, every axis; ordinary backward"},{"checks",checks}};
 }
+#include "qwen4_head_training.h"
+
 static json native_training_capabilities(){
     return {{"schema",1},{"kind","pcc.native-training-capabilities.v1"},
         {"completed_update_budget",{{"schema",1},{"field","training_budget_seconds"},{"boundary","whole_update"},
@@ -1137,7 +1142,8 @@ int main(int argc,char**argv){try{
         std::ifstream in(argv[2]);need(bool(in),"Cannot read private training request");json config;in>>config;
         if(std::string(argv[1])=="--admit-training")config["admission_only"]=true;
         if(std::string(argv[1])=="--probe-gradients")config["gradient_probe_only"]=true;
-        std::cout<<train_model(config).dump(2)<<std::endl;return 0;
+        const bool qwen4=config.value("sequence_profile",std::string())=="qwen4-bf16-head-lora-v1";
+        std::cout<<(qwen4?qwen4_head_train(config):train_model(config)).dump(2)<<std::endl;return 0;
     }
     if(argc==3&&std::string(argv[1])=="--concat-test"){if(std::string(argv[2])!="CPU")load_cuda();std::cout<<concat_test(argv[2]).dump(2)<<std::endl;return 0;}
     if(argc==3&&(std::string(argv[1])=="--gradient-diagnostic"||std::string(argv[1])=="--llama-gradient-diagnostic")){

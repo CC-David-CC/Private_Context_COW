@@ -113,6 +113,7 @@ def main():
                  dependency_allocator=allocator_patch,
                   optimizer_source_sha256=hashlib.sha256(source.with_name('native_optimizer.h').read_bytes()).hexdigest(),
                   optimizer_state_source_sha256=hashlib.sha256(source.with_name('optimizer_state.h').read_bytes()).hexdigest(),
+                  qwen4_head_training_source_sha256=hashlib.sha256(source.with_name('qwen4_head_training.h').read_bytes()).hexdigest(),
                   sha256_dependency_sha256=hashlib.sha256((ll/'vendor/hash/sha256/sha256.c').read_bytes()).hexdigest(),
                   sha256_rotate_dependency_sha256=hashlib.sha256((ll/'vendor/hash/rotate-bits/rotate-bits.h').read_bytes()).hexdigest(),
                  dependency_core_sha256=hashlib.sha256(core.read_bytes()).hexdigest(),

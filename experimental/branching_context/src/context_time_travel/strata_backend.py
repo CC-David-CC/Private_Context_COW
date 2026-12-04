@@ -634,6 +634,20 @@ class StrataBackend:
             if args[:1] != ['--defer-branch-pools']:
                 raise IntegrityError('Qwen4 worker command omits branch-owned allocation')
             args = args[1:]
+        adapter = execution.get('head_lora')
+        adapters = profile['model_contract'].get('adapters', [])
+        if adapter is not None:
+            if (type(adapter) is not dict or set(adapter) != {'path','sha256','rank','target'}
+                    or adapter['rank'] != 8 or adapter['target'] != 'output.weight'
+                    or type(adapter['path']) is not str or not Path(adapter['path']).is_absolute()
+                    or type(adapter['sha256']) is not str or not re.fullmatch('[0-9a-f]{64}',adapter['sha256'])
+                    or profile['native_build']['sha256'].get(adapter['path']) != adapter['sha256']
+                    or adapters != [adapter['sha256']] or mixed or depth or kv_dtype != 'fp16' or indexer_dtype != 'fp32'
+                    or args[:3] != ['--head-lora',adapter['path'],profile['model_weights_sha256']]):
+                raise IntegrityError('Qwen4 head adapter differs from the pinned model and execution profile')
+            args = args[3:]
+        elif adapters:
+            raise IntegrityError('Qwen4 model contract declares an unavailable adapter')
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']
@@ -664,6 +678,8 @@ class StrataBackend:
     def contract_fields(self):
         fields = dict(attention=self.profile['model_contract']['attention'],
                       state_kind=self.profile['model_contract']['state_kind'])
+        if self.profile['execution'].get('head_lora') is not None:
+            fields['adapters'] = tuple(self.profile['model_contract']['adapters'])
         if self._vision_enabled():
             fields.update(positions=POSITION_CONVENTION,input_kind='canonical-mixed-spans-v1')
         return fields

@@ -1,5 +1,6 @@
 #include "strata/core/qwen4_text.hpp"
 
+#include "strata/artifact/gguf_reader.hpp"
 #include "strata/core/branch_driver.hpp"
 #include "strata/core/branch_session.hpp"
 #include "strata/core/conversation_file.hpp"
@@ -85,12 +86,77 @@ struct SessionSizes {
 using SaveWindowRow = std::function<void(size_t row, int64_t layer)>;
 using TeachDraft = std::function<bool(int32_t token, int64_t position, const float* residual, std::string&)>;
 
+class Qwen4HeadLora {
+public:
+    static constexpr uint64_t rank = 8;
+
+    Qwen4HeadLora(const std::string& path, const std::string& base, const Qwen4Model& model) {
+        const uint64_t hidden = model.geometry().n_embd;
+        const uint64_t vocabulary = model.vocabulary();
+        const uint64_t bytes = rank * (hidden + vocabulary) * sizeof(float);
+        if (model.precision() != "bf16" || base.size() != 64 ||
+            base.find_first_not_of("0123456789abcdef") != std::string::npos ||
+            std::filesystem::file_size(path) > bytes + (64 << 10))
+            throw std::invalid_argument("Qwen4 head LoRA requires a bounded adapter on the pinned BF16 base");
+        const GgufFile file(path);
+        const auto metadata = [&](const char* key, const std::string& value) {
+            const auto* field = file.get(key);
+            return field && field->type == MetaType::STRING && field->s == value;
+        };
+        const auto* alpha = file.get("adapter.lora.alpha");
+        if (!metadata("general.architecture", "qwen4_moe") || !metadata("general.type", "adapter") ||
+            !metadata("adapter.type", "lora") || !metadata("pcc.training.base_sha256", base) ||
+            !alpha || alpha->type != MetaType::F32 || alpha->f != rank || file.tensors().size() != 2)
+            throw std::invalid_argument("Qwen4 rank-eight head adapter metadata differs from the pinned profile");
+        const auto load = [&](const char* name, std::vector<uint64_t> shape) {
+            const auto* entry = file.find(name);
+            const auto payload = file.file_size() - file.data_start();
+            const auto size = shape[0] * shape[1] * sizeof(float);
+            if (!entry || entry->type != 0 || entry->shape != shape || entry->offset > payload ||
+                size > payload - entry->offset)
+                throw std::invalid_argument("Qwen4 head adapter tensor differs from the pinned geometry");
+            std::vector<float> values(size / sizeof(float));
+            std::memcpy(values.data(), file.tensor_data(*entry), size);
+            if (!std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); }))
+                throw std::invalid_argument("Qwen4 head adapter contains nonfinite weights");
+            return values;
+        };
+        a_ = load("output.weight.lora_a", {hidden, rank});
+        b_ = load("output.weight.lora_b", {rank, vocabulary});
+        tag_ = session_hash64(a_.data(), a_.size() * sizeof(float), 0);
+        tag_ = session_hash64(b_.data(), b_.size() * sizeof(float), tag_);
+    }
+
+    void apply(std::span<const float> hidden, std::span<float> logits) const {
+        std::array<float, rank> inner{};
+        for (size_t row = 0; row < rank; ++row) {
+            const float* weight = a_.data() + row * hidden.size();
+            for (size_t col = 0; col < hidden.size(); ++col)
+                inner[row] = std::fma(weight[col], hidden[col], inner[row]);
+        }
+        for (size_t row = 0; row < logits.size(); ++row) {
+            const float* weight = b_.data() + row * rank;
+            float update = 0;
+            for (size_t col = 0; col < rank; ++col)
+                update = std::fma(weight[col], inner[col], update);
+            logits[row] += update;
+        }
+    }
+
+    uint64_t tag() const { return tag_; }
+
+private:
+    std::vector<float> a_, b_;
+    uint64_t tag_ = 0;
+};
+
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
-                      bool vision = false, int64_t verify = 0, QsaStateOptions cache = {})
+                      bool vision = false, int64_t verify = 0, QsaStateOptions cache = {},
+                      const Qwen4HeadLora* adapter = nullptr)
         : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, cache),
-          buffers_(sizes_.total(), device) {
+          buffers_(sizes_.total(), device), adapter_(adapter), adapter_input_(adapter ? model.geometry().n_embd : 0) {
         auto& s = resources_.state;
         const auto& g = model_.geometry();
         const auto k = model_.experts_used();
@@ -125,11 +191,16 @@ public:
     }
 
     bool forward(std::span<const int32_t> tokens, int64_t position, std::span<float> frontier, std::string& error,
-                 bool prefill = false, std::span<const float* const> image_rows = {}, const TeachDraft& teach = {}) {
+                 bool prefill = false, std::span<const float* const> image_rows = {}, const TeachDraft& teach = {},
+                 std::span<float> head_input = {}) {
         if (tokens.empty() || position < 0 || position >= state().max_cells ||
             tokens.size() > size_t(state().max_cells - position) ||
             (!frontier.empty() && frontier.size_bytes() != sizes_.logits)) {
             error = "invalid Qwen4 forward extent";
+            return false;
+        }
+        if (!head_input.empty() && (frontier.empty() || head_input.size_bytes() != sizes_.embedding)) {
+            error = "invalid Qwen4 output head features";
             return false;
         }
         if (!image_rows.empty() && (!prefill || !resources_.owns_positions || image_rows.size() != tokens.size())) {
@@ -174,7 +245,11 @@ public:
             if (frontier.empty()) return true;
             if (!lm_head(w, g, s.block, logits_, stream(), error)) return false;
             check(cudaMemcpyAsync(frontier.data(), logits_, sizes_.logits, cudaMemcpyDeviceToHost, stream()));
+            if (head_input.empty()) head_input = adapter_input_;
+            if (!head_input.empty())
+                check(cudaMemcpyAsync(head_input.data(), s.block.mixed, sizes_.embedding, cudaMemcpyDeviceToHost, stream()));
             check(cudaStreamSynchronize(stream()));
+            if (adapter_) adapter_->apply(head_input, frontier);
             for (const float logit : frontier)
                 if (!std::isfinite(logit)) throw std::runtime_error("nonfinite Qwen4 logit");
             return true;
@@ -278,6 +353,8 @@ private:
     float* residuals_ = nullptr;
     float* window_mixed_ = nullptr;
     float* window_logits_ = nullptr;
+    const Qwen4HeadLora* adapter_;
+    std::vector<float> adapter_input_;
     ResidentRoutedExperts experts_{};
     uint64_t forward_tokens_ = 0;
 };
@@ -535,6 +612,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
     if (argc < 6) {
         std::cerr << "usage: strata-branch " << (mtp ? "--qwen4-mtp-logits" : "--qwen4-logits")
                   << " CHECKPOINT MODEL_PLAN OUTPUT " << (mtp ? "[--draft-tail DEPTH]" : "[--last]")
+                  << " [--head-input OUTPUT] [--head-lora ADAPTER BASE_SHA256]"
                   << " [--nvfp4-kv] [--fp8-indexer] [--gpu ORDINAL] TOKEN...\n";
         return 2;
     }
@@ -543,6 +621,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         int next = 5, device = 0;
         int32_t draft_tail = 1;
         bool last_only = false;
+        std::string head_input_path, adapter_path, adapter_base;
         QsaStateOptions cache;
         while (next < argc && std::string_view(argv[next]).starts_with("--")) {
             const std::string_view option(argv[next++]);
@@ -552,8 +631,19 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
             if (next == argc) throw std::invalid_argument("missing Qwen4 logit probe option value");
             if (option == "--gpu") device = parse_id(argv[next++]);
             else if (option == "--draft-tail" && mtp) draft_tail = parse_id(argv[next++]);
+            else if (option == "--head-input" && !mtp && head_input_path.empty()) head_input_path = argv[next++];
+            else if (option == "--head-lora" && !mtp && adapter_path.empty() && next + 1 < argc) {
+                adapter_path = argv[next++];
+                adapter_base = argv[next++];
+            }
             else throw std::invalid_argument("unknown Qwen4 logit probe option");
         }
+        if (!head_input_path.empty() && (!last_only || cache.nvfp4 || cache.fp8_indexer || !adapter_path.empty() ||
+                std::filesystem::absolute(head_input_path) == std::filesystem::absolute(argv[4]) ||
+                std::filesystem::exists(head_input_path)))
+            throw std::invalid_argument("Qwen4 head input export requires a fresh path and uncompressed base frontier");
+        if (!adapter_path.empty() && (cache.nvfp4 || cache.fp8_indexer))
+            throw std::invalid_argument("Qwen4 head LoRA uses the base cache formats");
         if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(device);
         for (int i = next; i < argc; ++i) tokens.push_back(parse_id(argv[i]));
         if (tokens.empty()) throw std::invalid_argument("Qwen4 logit probe needs at least one token");
@@ -564,7 +654,11 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         const Qwen4Model model(argv[2], plan, device, 2ull << 30);
         if (mtp && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
         if (tokens.size() > size_t(model.max_context())) throw std::invalid_argument("Qwen4 context exceeds model limit");
-        DirectTextSession run(model, tokens.size(), device, 1, false, 0, cache);
+        if (!head_input_path.empty() && model.precision() != "bf16")
+            throw std::invalid_argument("Qwen4 head input export requires the BF16 checkpoint");
+        std::unique_ptr<Qwen4HeadLora> adapter;
+        if (!adapter_path.empty()) adapter = std::make_unique<Qwen4HeadLora>(adapter_path, adapter_base, model);
+        DirectTextSession run(model, tokens.size(), device, 1, false, 0, cache, adapter.get());
         std::vector<float> host(model.vocabulary());
         std::ofstream output(argv[4], std::ios::binary);
         if (!output) throw std::runtime_error("cannot open Qwen4 logit output");
@@ -589,7 +683,14 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
             return 0;
         }
         if (last_only) {
-            if (!run.forward(tokens, 0, host, error)) throw std::runtime_error(error);
+            std::vector<float> head_input(head_input_path.empty() ? 0 : model.geometry().n_embd);
+            if (!run.forward(tokens, 0, host, error, false, {}, {}, head_input)) throw std::runtime_error(error);
+            if (!head_input.empty()) {
+                std::ofstream features(head_input_path, std::ios::binary);
+                features.write(reinterpret_cast<const char*>(head_input.data()), head_input.size() * sizeof(float));
+                features.close();
+                if (!features) throw std::runtime_error("cannot write Qwen4 head input");
+            }
             if (!output.write(reinterpret_cast<const char*>(host.data()), host.size() * sizeof(float)))
                 throw std::runtime_error("cannot write Qwen4 logits");
             output.close();
@@ -761,7 +862,7 @@ int qwen4_branch(int argc, char** argv) {
     if (argc < 5 || argc > 14) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
                      " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--fp8-indexer] [--defer-branch-pools]"
-                     " [--vision | --mtp-state | --mtp-depth DEPTH]\n";
+                     " [--vision | --mtp-state | --mtp-depth DEPTH | --head-lora ADAPTER BASE_SHA256]\n";
         return 2;
     }
     try {
@@ -772,6 +873,7 @@ int qwen4_branch(int argc, char** argv) {
         QsaStateOptions cache;
         bool mtp_state = false;
         int32_t depth = 0;
+        std::string adapter_path, adapter_base;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vision") { vision = true; continue; }
@@ -779,6 +881,11 @@ int qwen4_branch(int argc, char** argv) {
             if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
             if (option == "--defer-branch-pools") { cache.branch_owned_pools = true; continue; }
             if (option == "--mtp-state") { mtp_state = true; continue; }
+            if (option == "--head-lora" && adapter_path.empty() && i + 2 < argc) {
+                adapter_path = argv[++i];
+                adapter_base = argv[++i];
+                continue;
+            }
             if (++i == argc) throw std::invalid_argument("missing Qwen4 worker option value");
             const auto value = parse_id(argv[i]);
             if (option == "--gpu") device = value;
@@ -794,6 +901,8 @@ int qwen4_branch(int argc, char** argv) {
             throw std::invalid_argument("Qwen4 prefill chunk exceeds the context capacity");
         if (vision && (mtp_state || cache.nvfp4 || cache.fp8_indexer))
             throw std::invalid_argument("Qwen4 draft state and compressed caches currently require text input");
+        if (!adapter_path.empty() && (vision || mtp_state || cache.nvfp4 || cache.fp8_indexer))
+            throw std::invalid_argument("Qwen4 head LoRA requires base text operators");
         if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(device);
         const auto checkpoint = std::filesystem::canonical(argv[2]);
         std::ifstream plan_file(argv[3], std::ios::binary);
@@ -803,12 +912,15 @@ int qwen4_branch(int argc, char** argv) {
         const Qwen4Model model(checkpoint, plan, device, 2ull << 30);
         if (capacity < 1 || capacity > model.max_context()) throw std::invalid_argument("invalid Qwen4 context capacity");
         if (mtp_state && !model.draft()) throw std::invalid_argument("Qwen4 draft state requires a model plan with --mtp-device");
+        std::unique_ptr<Qwen4HeadLora> adapter;
+        if (!adapter_path.empty()) adapter = std::make_unique<Qwen4HeadLora>(adapter_path, adapter_base, model);
         const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
         const auto state_contract = "qwen4-gdn-qsa-ple-v1/rope-fp32/" + model.precision() + "/" +
             checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk) +
             (vision ? "/mrope" : mtp_state ? "/indexed-mtp" : "") + (cache.nvfp4 ? "/nvfp4" : "") +
-            (cache.fp8_indexer ? "/fp8-indexer" : "");
-        DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0, cache);
+            (cache.fp8_indexer ? "/fp8-indexer" : "") +
+            (adapter ? "/head-lora/" + adapter_base + "/" + std::to_string(adapter->tag()) : "");
+        DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0, cache, adapter.get());
         std::unique_ptr<DirectDraftSession> draft;
         std::unique_ptr<DirectMtpWindow> window;
         TeachDraft teach;

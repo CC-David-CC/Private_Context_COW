@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
     parser.add_argument('--videos', action='store_true', help='Enable two-frame MP4 input on the image profile')
+    parser.add_argument('--head-lora', type=Path, help='Attach an approved BF16 Qwen4 output-head adapter')
     parser.add_argument('--mtp-depth', type=int, choices=range(1, 5), help='Pin greedy MTP verification depth')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
@@ -58,6 +59,10 @@ def main():
         parser.error('--videos requires --images')
     if args.images and (args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
         parser.error('MTP and compressed cache profiles currently support native text input')
+    if args.head_lora and (args.images or args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
+        parser.error('Qwen4 head LoRA requires the BF16 text profile with the base cache formats')
+    if args.head_lora and (args.images or args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
+        parser.error('Head LoRA uses the BF16 base text operators')
     root = Path(__file__).resolve().parents[1]
     checkpoint = args.checkpoint.resolve(strict=True)
     plan = args.model_plan.resolve(strict=True)
@@ -149,6 +154,22 @@ def main():
     if args.defer_branch_pools:
         command.append('--defer-branch-pools')
         execution['defer_branch_pools'] = True
+    if args.head_lora:
+        from gguf_reader import GGUFFile
+        adapter = args.head_lora.resolve(strict=True)
+        if model.precision != 'bf16' or adapter.stat().st_size > 9*1024**2:
+            parser.error('Expected a bounded head adapter on the BF16 source checkpoint')
+        meta = GGUFFile(adapter).metadata
+        if (meta.get('general.architecture'), meta.get('general.type'), meta.get('adapter.type'),
+                meta.get('adapter.lora.alpha'), meta.get('pcc.training.base_sha256')) != (
+                    'qwen4_moe', 'adapter', 'lora', 8.0, weights):
+            parser.error('Adapter metadata differs from the rank-eight BF16 head profile')
+        adapter_hash = file_sha(adapter)
+        build['sha256'][str(adapter)] = adapter_hash
+        command.extend(['--head-lora', str(adapter), weights])
+        execution['oracle_command'].extend(['--head-lora', str(adapter), weights])
+        execution['head_lora'] = dict(path=str(adapter), sha256=adapter_hash, rank=8, target='output.weight')
+        contract['adapters'] = [adapter_hash]
     hardware = subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version,memory.total',
                                         '--format=csv,noheader'], text=True).strip()
     write_json(receipt, dict(model_files=model_files))
