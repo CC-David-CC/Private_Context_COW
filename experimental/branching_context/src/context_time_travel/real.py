@@ -1023,8 +1023,16 @@ class BranchingModel:
         return self._controller_transition(snapshot,decoder)
 
     def stream(self, snapshot, max_steps):
+        durable = self.profile.get('execution', {}).get('durable_token_stream', False)
+        if type(durable) is not bool:
+            raise InvalidOperation('Invalid direct token stream durability policy')
+        yield from self._generation_steps(snapshot, max_steps, durable=durable)
+
+    def _generation_steps(self, snapshot, max_steps, *, durable=False):
         if type(max_steps) is not int or max_steps<0:
             raise InvalidOperation('Invalid generation work bound')
+        if durable and max_steps:
+            self.store.authorize(snapshot, 'checkpoint')
         for _ in range(max_steps):
             decoder = self.controller(snapshot)
             if decoder['status'] == 'stopped':
@@ -1036,11 +1044,13 @@ class BranchingModel:
                 saved = self._consume_feed(lease,snapshot,(token,),history,generated=True)
             snapshot = self._publish_feed(snapshot,(token,),next_decoder,saved)
             # Store.append has fsynced and published the canonical object.
+            if durable:
+                self.checkpoint(snapshot)
             yield snapshot,token
 
     def generate(self, snapshot, max_steps):
         boundaries,tokens = [],[]
-        for snapshot,token in self.stream(snapshot,max_steps):
+        for snapshot,token in self._generation_steps(snapshot,max_steps):
             boundaries.append(snapshot)
             tokens.append(token)
         return Generation(snapshot,tuple(tokens),tuple(boundaries))

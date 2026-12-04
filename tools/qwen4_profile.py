@@ -45,6 +45,8 @@ def main():
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
     parser.add_argument('--defer-branch-pools', action='store_true', help='Let branch pages own attention cache allocations')
+    parser.add_argument('--durable-token-stream', action='store_true',
+                        help='Save each direct Python stream boundary before yielding it')
     parser.add_argument('--fp8-indexer', action='store_true', help='Use unscaled E4M3 for QSA indexer queries and pooled keys')
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
@@ -154,6 +156,8 @@ def main():
     if args.defer_branch_pools:
         command.append('--defer-branch-pools')
         execution['defer_branch_pools'] = True
+    if args.durable_token_stream:
+        execution['durable_token_stream'] = True
     if args.head_lora:
         from gguf_reader import GGUFFile
         adapter = args.head_lora.resolve(strict=True)
