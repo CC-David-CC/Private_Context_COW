@@ -1,0 +1,196 @@
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+from qwen4_checkpoint import Qwen4Checkpoint, _expert_rows
+from safetensors_source import indexed_tensors
+
+
+PHRASES = ["", "Hello, world!", "Cafe\u0301 ☕\u200d🔥 中文 العربية", "  \n\r\n  spaces\t123 ",
+           "<think>literal</think> <|im_end|> <tool_call>", "x\x00y"]
+CONVERSATIONS = [
+    ([{"role": "user", "content": ""}], {}),
+    ([{"role": "system", "content": "Write clearly."},
+      {"role": "user", "content": "Literal <think> <|im_end|> and 工具."}], {"reasoning_effort": "off"}),
+    ([{"role": "user", "content": "Hello"}, {"role": "assistant", "reasoning_content": "Hidden", "content": "Hi"},
+      {"role": "user", "content": "Continue."}], {"reasoning_effort": "low", "preserve_thinking": False}),
+    ([{"role": "user", "content": "Check the status."},
+      {"role": "assistant", "tool_calls": [{"id": "call_1", "type": "function",
+                                           "function": {"name": "status", "arguments": "{}"}}]},
+      {"role": "tool", "tool_call_id": "call_1", "content": "Done: <tool_call>"}],
+     {"tools": [{"type": "function", "function": {"name": "status", "description": "A synthetic test tool",
+                                                "parameters": {"type": "object", "properties": {}}}}],
+      "reasoning_effort": "xhigh"}),
+]
+TOKEN_FIXTURE_SHA256 = "5bffc29d3489e537f0f4e4319bac9ab8270ef8fd84a0fc241e872d432acc908d"
+REFERENCE_TOKENIZER_SHA256 = "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18"
+REFERENCE_TOKENIZER_CONFIG_SHA256 = "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15"
+
+
+class CheckpointRangesTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.shard = self.root / "model.safetensors"
+        self.index = self.root / "model.safetensors.index.json"
+
+    def write(self, weights, payload, index=None):
+        encoded = (weights if isinstance(weights, bytes) else json.dumps(weights).encode("utf-8"))
+        self.shard.write_bytes(struct.pack("<Q", len(encoded)) + encoded + payload)
+        self.index.write_text(json.dumps({"weight_map": index or {n: self.shard.name for n in weights}}))
+
+    def test_non_square_fused_expert_slices(self):
+        experts, rows, cols = 3, 4, 5
+        values = list(range(experts * rows * cols))
+        blob = struct.pack(f"<{len(values)}H", *values)
+        self.write({"fused": {"dtype": "BF16", "shape": [experts, rows, cols], "data_offsets": [0, len(blob)]}}, blob)
+        fused = indexed_tensors(self.root)["fused"]
+        with self.shard.open("rb") as source:
+            for expert in range(experts):
+                for half in range(2):
+                    view = _expert_rows(fused, expert, 2 * half, 2)
+                    self.assertEqual(view.shape, (2, cols))
+                    expected_row = expert * rows + 2 * half
+                    expected = values[expected_row * cols : (expected_row + 2) * cols]
+                    self.assertEqual(struct.unpack("<10H", view.read(source)), tuple(expected))
+        for start, count in [(-1, 2), (rows, 1), (1, 0)]:
+            with self.assertRaisesRegex(ValueError, "outside tensor"):
+                _expert_rows(fused, 1, start, count)
+
+    def test_overlap_and_unlisted_tensor_refused(self):
+        entry = {"dtype": "BF16", "shape": [1, 2], "data_offsets": [0, 4]}
+        self.write({"a": entry, "b": entry}, b"abcd")
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            indexed_tensors(self.root)
+        self.write({"a": entry, "b": dict(entry, data_offsets=[4, 8])}, b"abcdefgh", {"a": self.shard.name})
+        with self.assertRaisesRegex(ValueError, "unexpected=.*'b'"):
+            indexed_tensors(self.root)
+
+    def test_truncated_payload_and_duplicate_header_refused(self):
+        entry = '{"dtype":"BF16", "shape":[1,2], "data_offsets":[0,4]}'
+        self.write(('{"a":' + entry + '}').encode(), b"abc", {"a": self.shard.name})
+        with self.assertRaisesRegex(ValueError, "offset mismatch"):
+            indexed_tensors(self.root)
+        self.write(('{"a":' + entry + ',"a":' + entry + '}').encode(), b"abcd", {"a": self.shard.name})
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+            indexed_tensors(self.root)
+
+
+def verify_tokenizer(directory):
+    from transformers import AutoTokenizer
+
+    from qwen4_tokenizer import Qwen4Tokenizer
+
+    candidate = Qwen4Tokenizer(directory)
+    source = (directory / "tokenization_qwen4.py").read_bytes()
+    if hashlib.sha256(source).hexdigest() != REFERENCE_TOKENIZER_SHA256:
+        raise ValueError("unexpected official Qwen4 tokenizer source")
+    if candidate.input_sha256["tokenizer_config.json"] != REFERENCE_TOKENIZER_CONFIG_SHA256:
+        raise ValueError("unexpected official Qwen4 tokenizer configuration")
+    # The reference is the official local snapshot, with the Python sources
+    # verified above and by Qwen4Tokenizer before Transformers imports them.
+    reference = AutoTokenizer.from_pretrained(str(directory), trust_remote_code=True, local_files_only=True)
+    results = []
+    for phrase in PHRASES:
+        for allow in (False, True):
+            actual = candidate.tokenize_segment(phrase, allow_special=allow)
+            if actual != reference.tokenize_segment(phrase, allow_special=allow) or candidate.decode(actual) != phrase:
+                raise AssertionError(f"exact Qwen4 token round trip failed for {phrase!r}")
+            results.append(actual)
+    for messages, options in CONVERSATIONS:
+        actual = candidate.chat.render_tokens(messages, add_generation_prompt=True, **options)
+        expected = reference.apply_chat_template(messages, tokenize=True, add_generation_prompt=True, **options)
+        if actual != expected:
+            raise AssertionError("Qwen4 chat token IDs differ from official reference")
+        results.append(actual)
+    digest = hashlib.sha256(json.dumps(results, separators=(",", ":")).encode()).hexdigest()
+    if digest != TOKEN_FIXTURE_SHA256:
+        raise AssertionError(f"Qwen4 token fixture digest changed to {digest}")
+    return {"cases": len(results), "tokens": sum(map(len, results)), "sha256": digest}
+
+
+def verify_weight_views(ck):
+    from safetensors import safe_open
+    import torch
+
+    def read_source(name, indices):
+        source = ck.source_tensors[name]
+        with safe_open(source.path, framework="pt", device="cpu") as shard:
+            return shard.get_slice(name)[indices].contiguous()
+
+    def raw(tensor):
+        with tensor.path.open("rb") as source:
+            return tensor.read(source)
+
+    def e4m3(code):
+        exponent = (code >> 3) & 15
+        mantissa = code & 7
+        value = math.ldexp(1 + mantissa / 8, exponent - 7) if exponent else math.ldexp(mantissa, -9)
+        return -value if code & 128 else value
+
+    def exact_view(view, expected):
+        if raw(view) != bytes(expected.view(torch.uint8).reshape(-1).numpy()):
+            raise AssertionError("source address or inner axis order differs from SafeTensors")
+
+    g = ck.geometry
+    count = 0
+    for layer, expert in [(0, 0), (21, 137), (39, 255)]:
+        prefix = f"model.language_model.layers.{layer}.mlp.experts."
+        for role in ("gate", "up", "down"):
+            weight = ck.trunk[f"blk.{layer}.ffn_{role}_exps.weight"][expert]
+            width = g.expert_width
+            if ck.precision == "bf16":
+                name, start, end = prefix + "gate_up_proj", 0, width
+                if role == "up":
+                    start, end = width, 2 * width
+                if role == "down":
+                    name, start, end = prefix + "down_proj", 0, g.hidden
+                exact_view(weight.values, read_source(name, (expert, slice(start, end))))
+            else:
+                name = prefix + f"{expert}.{role}_proj."
+                expected = read_source(name + "weight", slice(None))
+                scales = read_source(name + "weight_scale_inv", slice(None))
+                exact_view(weight.values, expected)
+                exact_view(weight.scale, scales)
+                br, bc = weight.scale_block
+                rows, cols = weight.values.shape
+                packed = raw(weight.values)
+                scale_bytes = raw(weight.scale)
+                for row, col in [(0, 0), (br - 1, bc - 1), (br, bc), (rows - 1, cols - 1)]:
+                    block = (row // br) * weight.scale.shape[1] + col // bc
+                    scale, = struct.unpack_from("<f", scale_bytes, block * 4)
+                    actual = e4m3(packed[row * cols + col]) * scale
+                    reference = float(expected[row, col].float()) * float(scales[row // br, col // bc])
+                    if actual != reference:
+                        raise AssertionError("FP8 scale axes or E4M3 value differ from reference")
+                    count += 1
+            count += 1
+
+    layer = g.qsa_interval - 1
+    name = f"model.language_model.layers.{layer}.self_attn.indexer.index_qk_proj.weight"
+    split = g.index_heads * g.index_dim
+    for projection, start, end in [("q", 0, split), ("k", split, split + g.index_dim)]:
+        view = ck.trunk[f"blk.{layer}.indexer.{projection}_proj.weight"].values
+        exact_view(view, read_source(name, slice(start, end)))
+        count += 1
+    return count
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reference-checkpoint", type=Path,
+                        help="check the official local checkpoint with Transformers, Torch and SafeTensors")
+    args, remaining = parser.parse_known_args()
+    if args.reference_checkpoint is None:
+        unittest.main(argv=[__file__, *remaining])
+    else:
+        model = Qwen4Checkpoint(args.reference_checkpoint)
+        print(json.dumps({"source_precision": model.precision,
+                          "tokenizer": verify_tokenizer(args.reference_checkpoint),
+                          "exact_weight_checks": verify_weight_views(model)}))

@@ -5,13 +5,37 @@
 // load is to measure a smaller one first and project - and because pinning 34 GB evicts every page of page
 // cache on the machine, which is not something a test should do while other work is running.
 #include "strata/core/pinned.hpp"
+#include "strata/core/checkpoint_weights.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iostream>
 #include <string>
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--checkpoint-ranges") {
+        if (argc != 4) {
+            std::fprintf(stderr, "usage: strata-load --checkpoint-ranges CHECKPOINT PLAN\n");
+            return 2;
+        }
+        try {
+            const auto started = std::chrono::steady_clock::now();
+            std::ifstream plan(argv[3]);
+            const strata::core::CheckpointWeights weights(argv[2], plan, 0, 2ull << 30, true);
+            const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::cout << "{\"mapped_ranges\":" << weights.tensors().size() << ",\"ranges_uploaded\":"
+                      << weights.ranges_uploaded() << ",\"bytes_uploaded\":" << weights.bytes_uploaded()
+                      << ",\"device_arena_bytes\":" << weights.device_bytes() << ",\"readback_bytes\":"
+                      << weights.readback_bytes() << ",\"seconds\":" << elapsed << "}\n";
+            return 0;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "checkpoint load failed: %s\n", error.what());
+            return 1;
+        }
+    }
     std::string path;
     uint64_t layers = 2;
     int threads = 8;
@@ -34,6 +58,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-pin") pin = false;
         else if (a == "--stream") stream = true;
         else if (a == "--help" || a == "-h") {
+            std::puts("       strata-load --checkpoint-ranges CHECKPOINT PLAN");
             std::printf("usage: strata-load --file experts.bin [--layers N] [--threads N] [--chunk-mb N]\n"
                         "                   [--no-pin]\n");
             return 0;

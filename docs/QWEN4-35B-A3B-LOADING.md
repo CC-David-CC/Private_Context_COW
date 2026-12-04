@@ -1,0 +1,98 @@
+# Qwen4-35B-A3B checkpoint staging
+
+This is partial evidence for check-in 01. The native loader read both official
+checkpoints and placed the selected weights on a Blackwell GPU. Qwen4 model
+execution and PCC service admission are pending. The Flash Q4 comparison covered
+one 18-token prefill, one snapshot capture, and one forced decode frontier.
+
+## Source and placement
+
+The importer resolves both source layouts to the same trunk, MTP, vision, and
+n-gram tensor roles. It checks SafeTensors index membership, payload coverage,
+shape, dtype, block scale shape and values, and padded n-gram extents. It emits
+byte ranges into the original read-only shards. The loader uses the existing
+device arena and an 8 MiB staging buffer. GPU readback compares the head and tail
+of each uploaded range with the corresponding bytes in the source shard.
+
+BF16 trunk weights use BF16 bytes, including the slices of fused routed experts.
+The BF16 n-gram table uses file-backed ranges. FP8 trunk weights keep E4M3 bytes
+and F32 128×128 block scales for routed experts. Its GPU-resident n-gram table
+keeps E4M3 bytes and the separate scalar BF16 scale. The loader indexes MTP and
+vision weights as file-backed ranges for both profiles. The measured path
+performs no per-token math. Model-specific inference transforms and operators
+still need implementation and verification.
+
+The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
+and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
+The local shard checksum lists are retained with the run outputs.
+
+## Results
+
+One staged load per checkpoint with GPU readback enabled on an RTX PRO 6000
+Blackwell, CUDA 13.5.37, NVIDIA driver 620.70.06, and GCC 15.2.0. Base PCC
+revision `509603d79520e5b3e585ed3777242fc341978830` used the pinned ggml revision
+`3cf03257f219afbe7334045ff7c6a06ac68c627d`.
+
+| Measurement | BF16 | FP8 |
+| --- | ---: | ---: |
+| SafeTensors shards | 33 | 33 |
+| Source tensors | 1,466 | 64,361 |
+| Source tensor bytes | 113,646,523,896 | 60,156,564,986 |
+| Mapped ranges | 32,883 | 64,372 |
+| FP8 scale tensors checked | 0 | 31,489 |
+| Ranges uploaded | 31,621 | 62,473 |
+| Uploaded bytes | 70,075,214,080 | 58,351,282,714 |
+| GPU arena bytes | 70,075,225,600 | 58,351,294,976 |
+| GPU readback bytes compared exactly | 4,043,648 | 7,992,474 |
+| Peak GPU memory observed, MiB | 67,413 | 56,233 |
+| Peak process RSS observed, KiB | 248,076 | 277,408 |
+| Staging wall time with readback, seconds | 10.71 | 9.68 |
+
+Independent SafeTensors and Torch checks passed 11 BF16 comparisons and 47
+FP8 comparisons across routed expert slices, FP8 block boundaries, and the fused
+QSA index projection. The official Transformers tokenizer agreed with all 16
+fixtures and all 370 token IDs in each snapshot. The corpus includes Unicode,
+empty content, tool calls and results, text resembling control tokens, and
+reasoning controls. The prescribed tokenizer and segment-renderer files are
+checked by SHA-256.
+
+G0 passed 58 reference tests. The three source-range unit tests, four GGUF and
+native weight layout tests, and 11 Flash tokenizer tests passed. The native loader rejected a
+duplicate range and a missing FP8 scale before allocation. The Flash Q4
+candidate produced 248,320 finite logits and matched the baseline frontier byte
+for byte, SHA-256 `6d50f928790d4b1bc55b33996fc89c112a05773272f4addcc3f3880f7b41c2e7`.
+A separate initial IQ3 startup attempt rejected its `token_embd.weight` through
+the baseline loader. The Q4 regression used the existing Q4 profile. HIP
+configuration stopped at discovery of the ROCm toolchain. SYCL uses a separate
+build path. No Qwen4 G1–G5 or text-inference result is recorded here.
+
+SHA-256 of the private staging run output is
+`81f461aabcdf42d75abf7ed9a4dba8942e43506186a1ee70b8b3c01c7210142d`.
+The official tokenizer fixture digest for each checkpoint is
+`5bffc29d3489e537f0f4e4319bac9ab8270ef8fd84a0fc241e872d432acc908d`.
+
+An independent vLLM V1 rerun at `f247de72b` used the FP8 snapshot, three-token
+MTP, NVFP4 KV, FP8 indexer KV, and GPU-resident n-gram weights. Across five
+512-token requests the medians were 206.55 generated tokens/s during decode,
+204.85 tokens/s end to end, and 25.35 ms time to first token. One four-client
+trial, with 512 generated tokens per client, delivered 534.93 tokens/s
+aggregate end to end. This is a reference result for later PCC comparisons.
+
+## Reproduce
+
+Set `CHECKPOINT` to either official local snapshot, `WORK` to an empty scratch
+directory, and `BUILD` to the CUDA CMake build directory. Set
+`CMAKE_CUDA_COMPILER` through CMake if `nvcc` is outside the search path.
+The reference check uses Transformers, Torch, SafeTensors and tiktoken.
+
+```sh
+cmake -S . -B "$BUILD" -DSTRATA_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120 \
+  -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=ON
+cmake --build "$BUILD" --target strata-load strata-branch
+python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --hash-sources \
+  --load-plan "$WORK/qwen4.ranges" > "$WORK/qwen4-source.json"
+"$BUILD/strata-load" --checkpoint-ranges "$CHECKPOINT" "$WORK/qwen4.ranges"
+python3 tools/test_qwen4_checkpoint.py
+HF_HUB_OFFLINE=1 python3 tools/test_qwen4_checkpoint.py --reference-checkpoint "$CHECKPOINT"
+python3 experimental/branching_context/scripts/verify.py --gate G0 --no-write
+```
