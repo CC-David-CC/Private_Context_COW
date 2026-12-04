@@ -35,6 +35,8 @@ def exercise(command, output, prefix, suffix):
     incompatible = {'ordinary': command}
     if '--nvfp4-kv' in command:
         incompatible['fp16'] = [item for item in command if item != '--nvfp4-kv'] + ['--mtp-state']
+    if '--fp8-indexer' in command:
+        incompatible['f32-indexer'] = [item for item in command if item != '--fp8-indexer'] + ['--mtp-state']
     for name in ('hot', 'cold', *incompatible):
         (output / name).mkdir()
 
@@ -151,6 +153,7 @@ def main():
     for name in ('checkpoint', 'mtp_plan', 'binary', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--nvfp4-kv', action='store_true')
+    parser.add_argument('--fp8-indexer', action='store_true')
     parser.add_argument('--prefix', type=int, default=2051)
     parser.add_argument('--speculation-depth', type=int, choices=range(1, 5))
     args = parser.parse_args()
@@ -164,6 +167,8 @@ def main():
                args.mtp_plan.resolve(strict=True), '4096', '--prefill-chunk', '32']
     if args.nvfp4_kv:
         command.append('--nvfp4-kv')
+    if args.fp8_indexer:
+        command.append('--fp8-indexer')
     if args.speculation_depth:
         report = exercise_speculation(command, args.output.resolve(), prefix, args.speculation_depth)
     else:

@@ -10,6 +10,7 @@
 #include "strata/kernels/qsa.hpp"
 #include "strata/kernels/kv_q4.hpp"
 #include "strata/kernels/kv_nvfp4.hpp"
+#include "strata/kernels/qsa_index_fp8.hpp"
 #include "strata/kernels/kv_q8.hpp"
 #include "strata/kernels/quantize_act.hpp"
 #include "strata/kernels/rope.hpp"
@@ -714,11 +715,11 @@ int64_t qsa_kv_resident() { return g_kv_resident; }
 int64_t qsa_kv_resident_min() { return 20480; }
 uint64_t qsa_kv_host_bytes() { return g_kv_host_bytes; }
 
-uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_rope, int64_t ring_cells, bool nvfp4) {
+uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_rope, int64_t ring_cells, QsaCacheFormat cache) {
     const QsaShapes s = qsa_shapes(g);
     const KvPlan p = kv_plan(s, max_cells, ring_cells);
     uint64_t n = 0;
-    if (nvfp4)
+    if (cache.nvfp4)
         n += uint64_t(p.slots) * s.page_size * s.n_head_kv * strata::kernels::kv_nvfp4_row_bytes(s.head_dim) * 2 + 64;
     else if (!(g_kv_elastic && p.mode == 0))   // the elastic K/V's pools are in their own VMM range
         n += kv_pool_bytes(s, p.slots, g_kv_hybrid && ring_cells <= 0,
@@ -727,7 +728,7 @@ uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_ro
     if (p.mode == 1) n += strata::kernels::kv_stream_map_bytes(p.slots) + 6 * 16;   // the residency map
     n += (uint64_t) (s.idx_block - 1) * s.idx_dim * 4;                         // tail
     n += (uint64_t) s.idx_dim * 4;                                             // dead
-    n += (uint64_t) p.pooled_rows * s.idx_dim * 4;                             // pooled
+    n += (uint64_t) p.pooled_rows * s.idx_dim * (cache.fp8_indexer ? 1 : 4);      // pooled
     n += 16;                                                                   // block_pos
     if (with_rope) n += (uint64_t) max_cells * (s.n_rot / 2) * 4 * 2;          // cos + sin tables
     n += strata::kernels::qsa_step_bytes() + 16;                               // counts and aligned attention status
@@ -736,17 +737,28 @@ uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_ro
 }
 
 uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, QsaState& st,
-                        const QsaState* share_rope, int64_t ring_cells, bool nvfp4) {
+                        const QsaState* share_rope, int64_t ring_cells, QsaCacheFormat cache) {
     const QsaShapes s = qsa_shapes(g);
     const KvPlan p = kv_plan(s, max_cells, ring_cells);
-    if (nvfp4 && (p.mode != 0 || g_kv_elastic || g_kv_int8 || g_kv_q4 || g_kv_hybrid ||
+    if (cache.nvfp4 && (p.mode != 0 || g_kv_elastic || g_kv_int8 || g_kv_q4 || g_kv_hybrid ||
                  !g_fast_attn || native_flash_attn_short || s.head_dim != 256 || s.n_head != 8 * s.n_head_kv))
         return 0;
+    if (cache.fp8_indexer && (!g.qsa_rope_fp32 || p.mode != 0 || g_kv_elastic || !g_fast_select ||
+                             strata::kernels::native_qsa_indexer_enabled() || s.idx_dim != 128 || s.idx_n_head != 4 ||
+                             s.idx_block != 4 || s.n_rot != 64))
+        return 0;
+#if !defined(STRATA_USE_HIP)
+    if (cache.fp8_indexer && !strata::kernels::qsa_fp8_index_supported()) {
+        std::fprintf(stderr, "strata: this CUDA build lacks the E4M3 indexer instructions\n");
+        return 0;
+    }
+#endif
     const int64_t pages = p.pages;
     Cursor c{(uint8_t*) base};
     st.kv_int8 = g_kv_int8 && !g_kv_q4;
     st.kv_q4 = g_kv_q4;
-    st.kv_nvfp4 = nvfp4;
+    st.kv_nvfp4 = cache.nvfp4;
+    st.idx_fp8 = cache.fp8_indexer;
     // Hybrid K8V4, main layers only (the drafter's state is created with the globals toggled to INT8 -
     // mtp.cpp). A streamed one keeps its host copy in the same three runs (kv_stream.cu, kKvHybrid).
     if (g_kv_hybrid && ring_cells <= 0) {
@@ -833,7 +845,8 @@ uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, Q
     st.idx_tail = c.take<float>((uint64_t) (s.idx_block - 1) * s.idx_dim);
     st.idx_dead = c.take<float>((uint64_t) s.idx_dim);
     st.idx_pooled_rows = p.pooled_rows;
-    st.idx_pooled = c.take<float>((uint64_t) p.pooled_rows * s.idx_dim);
+    if (st.idx_fp8) st.idx_pooled_fp8 = c.take<uint8_t>(uint64_t(p.pooled_rows) * s.idx_dim);
+    else st.idx_pooled = c.take<float>(uint64_t(p.pooled_rows) * s.idx_dim);
     st.idx_block_pos = c.take<int32_t>(1);
     if (share_rope != nullptr) {
         st.cos_tab = share_rope->cos_tab;
@@ -953,7 +966,8 @@ void qsa_state_zero(const QsaState& st, const ModelGeometry& g, void* stream) {
     if (st.kv_mode == 1) strata::kernels::kv_stream_reset(st.map, stream);
     cudaMemsetAsync(st.idx_tail, 0, (size_t) (s.idx_block - 1) * s.idx_dim * 4, cs);
     cudaMemsetAsync(st.idx_dead, 0, (size_t) s.idx_dim * 4, cs);
-    cudaMemsetAsync(st.idx_pooled, 0, (size_t) st.idx_pooled_rows * s.idx_dim * 4, cs);
+    cudaMemsetAsync(qsa_indexer_pool(st), 0, st.idx_pooled_rows * qsa_indexer_row_bytes(st, s.idx_dim), cs);
+    if (st.idx_fp8) cudaMemsetAsync(st.idx_block_pos, 0, sizeof(int32_t), cs);
 }
 
 strata::kernels::QsaAttnPools qsa_attn_pools(const QsaState& st) {
@@ -1181,7 +1195,15 @@ if (st.kv_nvfp4) {
 #endif
 } else if (st.kv_q4) {
     strata::kernels::kv_append_q4_step(st.k_q4, st.v_q4, st.page_table, st.step, b.kcur, b.vcur, s, stream, &st.host);
-} else if (st.kv_int8) kv_append_q8_step(st.k_q, st.v_q, st.k_scale, st.v_scale, st.page_table, st.step, b.kcur, b.vcur, s, stream, &st.host);    else kv_append_step(st.k_pool, st.v_pool, st.page_table, st.step, b.kcur, b.vcur, s, stream, &st.host); } /* not K8V4 */    {        const uint64_t nvk = (uint64_t) g.n_head_kv * g.head_dim;        const uint64_t base = (uint64_t) 2 * g.n_embd + 2 * g.hc + (uint64_t) g.n_head * g.head_dim + 2 * nvk + 8;        if (!st.kv_int8 && !st.kv_hybrid) dump_slot(dump, g, layer, (const float*) st.k_pool, base, nvk / 2, stream);        if (!st.kv_int8 && !st.kv_hybrid) dump_slot(dump, g, layer, (const float*) st.v_pool, base + nvk / 2, nvk / 2, stream);        dump_slot(dump, g, layer, b.vcur, base + nvk, nvk, stream);        dump_slot(dump, g, layer, b.kcur, base + 2 * nvk, nvk, stream);    }    {        const QsaIndexerBuffers ib{st.idx_tail, st.idx_dead, st.idx_pooled, st.idx_block_pos};        if (native_qsa_indexer_enabled()) {
+} else if (st.kv_int8) kv_append_q8_step(st.k_q, st.v_q, st.k_scale, st.v_scale, st.page_table, st.step, b.kcur, b.vcur, s, stream, &st.host);    else kv_append_step(st.k_pool, st.v_pool, st.page_table, st.step, b.kcur, b.vcur, s, stream, &st.host); } /* not K8V4 */    {        const uint64_t nvk = (uint64_t) g.n_head_kv * g.head_dim;        const uint64_t base = (uint64_t) 2 * g.n_embd + 2 * g.hc + (uint64_t) g.n_head * g.head_dim + 2 * nvk + 8;        if (!st.kv_int8 && !st.kv_hybrid) dump_slot(dump, g, layer, (const float*) st.k_pool, base, nvk / 2, stream);        if (!st.kv_int8 && !st.kv_hybrid) dump_slot(dump, g, layer, (const float*) st.v_pool, base + nvk / 2, nvk / 2, stream);        dump_slot(dump, g, layer, b.vcur, base + nvk, nvk, stream);        dump_slot(dump, g, layer, b.kcur, base + 2 * nvk, nvk, stream);    }    {        const QsaIndexerBuffers ib{st.idx_tail, st.idx_dead, st.idx_pooled, st.idx_block_pos};        if (st.idx_fp8) {
+#if defined(STRATA_USE_HIP)
+            err = v.name("attn_indexer") + ": FP8 indexer requires CUDA";
+            return false;
+#else
+            qsa_fp8_index_append({st.idx_tail, st.idx_pooled_fp8, st.idx_block_pos, st.cos_tab, st.sin_tab}, b.idx_raw,
+                                 static_cast<const float*>(w_ikn->data), st.step, RMS_EPS, stream);
+#endif
+        } else if (native_qsa_indexer_enabled()) {
     try {
         native_qsa_indexer_append(b.idx_raw, st.step + kStepPos, pos_base,
             (const float*) w_ikn->data, RMS_EPS, ib, s, st.max_cells, rope_scaling(), stream);
@@ -1206,7 +1228,14 @@ if (!normalize_rotate(b.q_idx, w_iqn, (int) g.idx_q_heads, (int) g.idx_key_dim))
 // token's counts: a grid or a shared-memory size that follows the sequence length is baked into a captured
 // graph, and the kernels guard for the surplus.    const
 int64_t max_blocks = (st.max_cells / s.idx_block) + 2;
-    if (g_fast_select) {
+    if (st.idx_fp8) {
+#if !defined(STRATA_USE_HIP)
+        if (n_kv > qsa_selection_width(n_kv, s))
+            qsa_fp8_index_score(st.idx_pooled_fp8, b.q_idx, reinterpret_cast<uint8_t*>(b.idx_raw),
+                                n_kv / s.idx_block, n_kv % s.idx_block != 0, b.cell_scores, stream);
+        qsa_block_topk(b.cell_scores, st.step, 1, max_blocks, cap, s, b.ids, stream, n_kv / s.idx_block + 1);
+#endif
+    } else if (g_fast_select) {
         // Plan v0.3 P7: block-level FP32 scores and a radix selection over blocks (qsa_select.hpp).
         qsa_block_scores(st.idx_pooled, st.idx_dead, b.q_idx, st.step, 1, max_blocks, s, b.cell_scores, stream);
         qsa_block_topk(b.cell_scores, st.step, 1, max_blocks, cap, s, b.ids, stream);

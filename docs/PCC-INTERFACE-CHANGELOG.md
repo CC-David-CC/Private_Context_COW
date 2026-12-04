@@ -210,3 +210,11 @@ worker command. Cross-format file imports fail before continuation. The
 profile uses the existing fork, checkpoint, generation and recovery routes.
 See the measured numerical failures and scope in the
 [NVFP4 cache evidence](QWEN4-35B-A3B-LOADING.md#nvfp4-attention-kv-on-blackwell).
+
+## Qwen4 FP8 indexer
+
+The direct worker and profile builder accept `--fp8-indexer` to select an
+E4M3 indexer cache. The worker reports `indexer_dtype=fp8` and appends
+`-fp8-indexer` before the version suffix in the state codec. Checkpoint
+imports bind that codec along with the selected attention KV format.
+See the [Blackwell indexer evidence](QWEN4-35B-A3B-LOADING.md#packed-fp8-indexer-on-blackwell).

@@ -1380,12 +1380,11 @@ class BranchingModel:
         dense_llama=(self.profile.get('backend')=='llama-dense-llama.cpp'
             and supports_consumed_selection(self.profile)
             and execution.get('resume_contract')=='identical-native-batches-v1')
+        from .capabilities import qwen4_state_format
         direct_qwen4=(self.profile.get('backend')=='strata'
             and execution.get('resume_contract') in (DIRECT_RESUME_CONTRACT,RESUME_CONTRACT)
             and execution.get('generated_operator')=='direct-decode'
-            and execution.get('state_format') in ('qwen4-gdn-qsa-ple-v1','qwen4-gdn-qsa-ple-mrope-v1',
-                                                  'qwen4-gdn-qsa-ple-mtp-v1','qwen4-gdn-qsa-ple-nvfp4-v1',
-                                                  'qwen4-gdn-qsa-ple-mtp-nvfp4-v1')
+            and execution.get('state_format') == qwen4_state_format(execution)
             and execution.get('native_request_protocol')=='consumed-greedy-ack-v1')
         if not dense_llama and not direct_qwen4 and (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT)
                 or execution.get('generated_operator') != 'normal-verifier-decode'

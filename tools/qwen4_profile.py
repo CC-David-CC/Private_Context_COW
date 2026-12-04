@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--prefill-chunk', type=int, default=1)
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
+    parser.add_argument('--fp8-indexer', action='store_true', help='Use unscaled E4M3 for QSA indexer queries and pooled keys')
     parser.add_argument('--nvfp4-kv', action='store_true', help='Use Blackwell NVFP4 attention K/V')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
     parser.add_argument('--mtp-depth', type=int, choices=range(1, 5), help='Pin greedy MTP verification depth')
@@ -51,8 +52,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.prefill_chunk <= args.capacity:
         parser.error('--prefill-chunk must be within the context capacity')
-    if args.images and (args.mtp_depth or args.nvfp4_kv):
-        parser.error('MTP and NVFP4 profiles currently support native text input')
+    if args.images and (args.mtp_depth or args.nvfp4_kv or args.fp8_indexer):
+        parser.error('MTP and compressed cache profiles currently support native text input')
     root = Path(__file__).resolve().parents[1]
     checkpoint = args.checkpoint.resolve(strict=True)
     plan = args.model_plan.resolve(strict=True)
@@ -131,6 +132,12 @@ def main():
         execution['oracle_command'].append('--nvfp4-kv')
         execution['kv_dtype'] = 'nvfp4'
         execution['state_format'] = execution['state_format'].removesuffix('-v1') + '-nvfp4-v1'
+        contract['state_kind'] = execution['state_format']
+    if args.fp8_indexer:
+        command.append('--fp8-indexer')
+        execution['oracle_command'].append('--fp8-indexer')
+        execution['indexer_dtype'] = 'fp8'
+        execution['state_format'] = execution['state_format'].removesuffix('-v1') + '-fp8-indexer-v1'
         contract['state_kind'] = execution['state_format']
     hardware = subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version,memory.total',
                                         '--format=csv,noheader'], text=True).strip()

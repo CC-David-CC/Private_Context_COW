@@ -515,7 +515,7 @@ At a 2,047-token prefix all five cancellation boundaries produced exact
 retained tokens and logits and reopened with zero prefix forwards.
 
 The 192-token comparison measures the effect of the conversion on PCC.
-The matched 512-token single- and four-client comparison with vLLM is pending.
+See the separate served comparison below for 512-token trials.
 
 ### NVFP4 attention KV on Blackwell
 
@@ -579,6 +579,71 @@ replayed 80 trunk tokens and reproduced the previous logits, history and
 controller. Six capability tests, the 58-case G0 suite, and the three
 CUDA branch-page, branch-session and conversation-snapshot tests passed.
 The Flash Q4 live regression reproduced all 248,320 baseline logits.
+
+### Packed FP8 indexer on Blackwell
+
+Use `--fp8-indexer` to select unscaled E4M3 compressed index keys and
+queries on the direct text worker. This setting is independent of the
+attention K/V format. Each four-cell group averages the BF16-rounded raw
+keys, rounds the pooled mean to BF16, normalizes and rotates it, then saves
+128 E4M3 bytes. The F32 pool uses 512 bytes per row. The separate open
+raw group is retained for checkpoint continuation. The direct scorer uses
+`mma.sync.aligned.m16n8k32` with E4M3 inputs and F32 accumulation. Device
+code disassembly confirmed `QMMA.16832.F32.E4M3.E4M3`. The standalone
+Blackwell probe matched all 513 FP64 scores exactly.
+
+With the official FP8 checkpoint and FP16 attention KV, all ten short
+frontiers matched the uncompressed indexer byte for byte. The independent
+Torch E4M3-indexer reference at 2,055 tokens matched the top-five set and
+next-token argmax. Maximum absolute error was `0.019783` and RMS error
+was `0.003247`, within the frozen limits. The combined NVFP4 attention KV
+and E4M3 indexer experiment still exceeded those limits at `1.590304`
+maximum absolute error and `0.316036` RMS. Its top-five set matched.
+
+With both cache formats enabled, an FP8 MTP file at 2,051 tokens was
+79,947,304 bytes. It restored in the original and a new process with zero
+prefix forwards and identical continuation bytes and logits. A worker
+using an F32 indexer rejected the file. Cancellation at five consumed-token
+boundaries across the sparse-attention transition also matched ordinary
+native generation and reopened with zero prefix forwards. With FP16 attention
+KV and the FP8 indexer, the 2,051-token MTP file was 113,173,288 bytes. The
+same hot and cold recovery checks passed. An authenticated BranchWrite run
+with this profile and depth-one MTP delivered 24 tokens across thirteen
+windows, retained its constrained sibling, and rebuilt an evicted state
+with exactly 80 trunk forwards after a service restart. The CUDA FP8
+index-score test, seven capability tests and G0 passed. The Flash Q4 live
+regression matched all baseline logits byte for byte.
+
+### Short served throughput
+
+Five synthetic greedy continuation prompts used identical Qwen4 token IDs
+across the native PCC HTTP worker and vLLM V1 at `f247de72b`. Both used
+GPU-resident n-grams and a 512-token output limit with model EOS enabled.
+PCC held one common ready input token. The vLLM server had prefix reuse
+disabled. Each single- and four-client arm had five measured trials after
+a separate warmup. Four-client starts shared a barrier. Decode rates use
+output tokens after the first delivered chunk. End-to-end rates include
+queueing, and in PCC include acknowledgement and durable publication.
+
+| FP8 checkpoint profile | Complete 512-token single trials | Median decode tok/s | Median end-to-end tok/s | Median TTFT, ms | Complete four-client trials | Median aggregate tok/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PCC FP16 KV, F32 indexer, no MTP | 5 / 5 | 105.98 | 95.22 | 160.67 | 5 / 5 | 95.93 |
+| Experimental PCC NVFP4 KV, F32 indexer, MTP 1 | 4 / 5 | 105.19 | 94.27 | 171.48 | 1 / 5 | 95.38 |
+| vLLM NVFP4 KV, FP8 indexer, no MTP | 4 / 5 | 182.16 | 179.18 | 51.99 | 5 / 5 | 466.24 |
+| vLLM NVFP4 KV, FP8 indexer, MTP 3 | 5 / 5 | 231.98 | 229.83 | 24.77 | 5 / 5 | 574.31 |
+
+The table reports complete-length trials. In the other trials, one PCC
+NVFP4 stream stopped at 52 tokens and one vLLM no-MTP single stream stopped
+at 504. The four-client aggregate ranged from 95.69 to 96.03 tok/s in the
+PCC FP16 profile and from 524.60 to 617.09 tok/s in the vLLM MTP profile.
+Median client TTFT for these two four-client arms was 8,144.06 and 40.45 ms,
+respectively. PCC admits one active request on the measured GPU worker.
+
+The performance target remains missed. On the two complete five-trial
+arms, PCC delivered 45.7% of vLLM's single-client decode rate and 16.7% of
+its four-client aggregate rate. The earlier 318 tok/s estimate is the
+single-forward weight-bandwidth estimate. This serving comparison includes
+kernel launch costs, cache work, model scheduling and request publication.
 
 ### QSA head grouping
 

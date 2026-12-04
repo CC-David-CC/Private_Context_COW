@@ -83,5 +83,18 @@ class BackendCapabilityTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             describe_strata(value, dict(ready, state_format='qwen4-gdn-qsa-ple-v1'))
 
+    def test_qwen4_fp8_indexer_requires_matching_workers_and_codec(self):
+        value = profile('strata')
+        value['execution'].update(resume_contract='identical-direct-operators-v1',
+            prefill_operator='layer-prefill', generated_operator='direct-decode', kv_dtype='nvfp4',
+            state_format='qwen4-gdn-qsa-ple-nvfp4-fp8-indexer-v1', indexer_dtype='fp8')
+        ready = {key: item for key, item in value['execution'].items()
+                 if key not in ('capacity', 'resume_contract')}
+        self.assertEqual(describe_strata(value, ready).state_format, ready['state_format'])
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, indexer_dtype='fp32'))
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, state_format='qwen4-gdn-qsa-ple-nvfp4-v1'))
+
 
 if __name__ == '__main__': unittest.main()

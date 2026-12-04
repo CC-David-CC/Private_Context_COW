@@ -385,9 +385,15 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
                           src/ngram/ple_reader.cpp
                           src/platform/direct_file.cpp)
   if(STRATA_ENABLE_CUDA)
-    target_sources(strata_kernels PRIVATE src/kernels/cuda/kv_nvfp4.cu)
+    target_sources(strata_kernels PRIVATE src/kernels/cuda/kv_nvfp4.cu src/kernels/cuda/qsa_index_fp8.cu)
   endif()
   target_link_libraries(strata_kernels PUBLIC strata_core strata_artifact)
+  if(STRATA_BUILD_TESTS AND STRATA_ENABLE_CUDA)
+    add_executable(qsa_index_fp8_parity src/kernels/qsa_index_fp8_parity.cpp)
+    target_link_libraries(qsa_index_fp8_parity PRIVATE strata_kernels CUDA::cudart)
+    add_test(NAME qsa_index_fp8_parity COMMAND qsa_index_fp8_parity)
+    set_tests_properties(qsa_index_fp8_parity PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
   # perf-review D-1: the tensor-core prompt attention vs the FP32 kernel and FP64 (GPU, synthetic, no model); with
   # the tests, or alone with -DSTRATA_PARITY_PROMPT_ATTN=ON.  CUDA only: HIP compiles the tensor-core kernel out.
   if((STRATA_BUILD_TESTS OR STRATA_PARITY_PROMPT_ATTN) AND STRATA_ENABLE_CUDA)

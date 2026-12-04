@@ -27,11 +27,48 @@ def nvfp4_kv(values):
     return (levels[nearest] * scales).copysign(blocks).reshape_as(values)
 
 
+def fp8_indexer_select(indexer, hidden_states, position_embeddings, attention_mask, cache=None):
+    """Independent E4M3 indexer reference for a complete causal text prefix."""
+    if cache is not None:
+        raise ValueError("FP8 indexer probe expects a complete prefix")
+    batch, count, _ = hidden_states.shape
+    group = indexer.compress_ratio
+    dim, heads = indexer.index_head_dim, indexer.index_n_heads
+    positions = torch.arange(count, device=hidden_states.device)
+    causal = positions[None, :] <= positions[:, None]
+    visible = attention_mask if attention_mask.dtype == torch.bool else attention_mask == 0
+    if not torch.equal(visible, causal.expand_as(visible)):
+        raise ValueError("FP8 indexer probe requires contiguous text positions")
+    if count <= indexer.token_budget:
+        return visible
+    cosine, sine = position_embeddings
+    projection = indexer.index_qk_proj(hidden_states).reshape(batch, count, heads + 1, dim)
+    query = indexer.q_layernorm(projection[:, :, :heads])
+    query = reference.apply_rotary_pos_emb(query, cos=cosine, sin=sine, unsqueeze_dim=2)
+    rows = count // group
+    raw_key = projection[:, :rows * group, heads].bfloat16().float()
+    mean = raw_key.reshape(batch, rows, group, dim).mean(dim=2).bfloat16().float()
+    key = indexer.k_layernorm(mean).unsqueeze(2)
+    key = reference.apply_rotary_pos_emb(key, cos=cosine[:, :rows * group:group],
+                                         sin=sine[:, :rows * group:group], unsqueeze_dim=2).squeeze(2)
+    query, key = [value.to(torch.float8_e4m3fn).float() for value in (query, key)]
+    scores = torch.einsum('bthd,bkd->bthk', query, key).relu().sum(dim=2)
+    count_completed = (positions + 1) // group
+    completed = torch.arange(rows, device=positions.device)[None, :] < count_completed[:, None]
+    ranked = scores.masked_fill(~completed, -torch.inf).argsort(dim=-1, descending=True, stable=True)
+    chosen = ranked[:, :, :indexer.block_topk]
+    blocks = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, chosen, chosen < count_completed[None, :, None])
+    selected = torch.nn.functional.pad(blocks.repeat_interleave(group, dim=-1), (0, count % group))
+    tail = positions[None, :] >= (count_completed * group)[:, None]
+    return (selected | tail).unsqueeze(1) & visible
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("native_logits", type=Path)
     parser.add_argument("tokens", type=int, nargs="+")
+    parser.add_argument("--fp8-indexer", action="store_true", help="quantize indexer queries and pooled keys to E4M3")
     parser.add_argument("--nvfp4-kv", action="store_true", help="use Qwen4 E2M1 cache with E4M3 group scales")
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
     parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
@@ -61,6 +98,8 @@ def main():
         return eager(attention, query, cached(key), cached(value), mask, **kwargs)
 
     reference.eager_attention_forward = with_cache_precision
+    if args.fp8_indexer:
+        reference.Qwen4ExpTextQSAIndexer.forward = fp8_indexer_select
     config._experts_implementation = "eager"
 
     with ExitStack() as stack, torch.inference_mode():

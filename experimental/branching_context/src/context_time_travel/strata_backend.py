@@ -616,6 +616,13 @@ class StrataBackend:
             if args[:1] != ['--nvfp4-kv']:
                 raise IntegrityError('Qwen4 worker command omits the pinned NVFP4 cache')
             args = args[1:]
+        indexer_dtype = execution.get('indexer_dtype', 'fp32')
+        if indexer_dtype not in ('fp32', 'fp8') or (indexer_dtype == 'fp8' and mixed):
+            raise IntegrityError('Invalid Qwen4 indexer format')
+        if indexer_dtype == 'fp8':
+            if args[:1] != ['--fp8-indexer']:
+                raise IntegrityError('Qwen4 worker command omits the pinned FP8 indexer')
+            args = args[1:]
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']

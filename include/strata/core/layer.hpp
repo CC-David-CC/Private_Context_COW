@@ -206,6 +206,11 @@ bool layer_shared_early();
 /// `max_cells` is the sequence capacity the arena was sized for, and it fixes the rope table's length: a table
 /// shorter than the sequence would have `rope_neox_apply` read past it, which is a wrong rotation rather than a
 /// fault.
+struct QsaCacheFormat {
+    bool nvfp4 = false;
+    bool fp8_indexer = false;
+};
+
 struct QsaState {
     bool kv_nvfp4 = false;
     uint8_t* k_nvfp4 = nullptr;
@@ -249,6 +254,8 @@ struct QsaState {
     float* idx_tail = nullptr;       ///< (idx_block - 1, idx_dim): the raw tail of the block being filled
     float* idx_dead = nullptr;       ///< (idx_dim,): the spare slot's key, CONSTANT for the sequence
     float* idx_pooled = nullptr;     ///< (max_cells/idx_block + 2, idx_dim)
+    uint8_t* idx_pooled_fp8 = nullptr; ///< unscaled E4M3, same row geometry
+    bool idx_fp8 = false;
     int32_t* idx_block_pos = nullptr;
 
     float* cos_tab = nullptr;        ///< (max_cells, n_rot/2), built on the HOST in float64
@@ -276,11 +283,18 @@ struct QsaState {
     int32_t* host_pos = nullptr;     ///< (n_head,) pinned
 };
 
+inline uint8_t* qsa_indexer_pool(const QsaState& state) {
+    return state.idx_fp8 ? state.idx_pooled_fp8 : reinterpret_cast<uint8_t*>(state.idx_pooled);
+}
+inline uint64_t qsa_indexer_row_bytes(const QsaState& state, int64_t dim) {
+    return dim * (state.idx_fp8 ? sizeof(uint8_t) : sizeof(float));
+}
+
 /// Plan v0.3 P7: the RoPE cos/sin table (max_cells x n_rot/2 x 2 floats, 64 MiB at 262K) is identical in every
 /// QSA layer. `with_rope = false` sizes a state that borrows it; `share_rope` points `st` at another state's table
 /// instead of building a copy (the session builds it once, in the first QSA layer).
 uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_rope = true,
-                         int64_t ring_cells = 0, bool nvfp4 = false);
+                         int64_t ring_cells = 0, QsaCacheFormat cache = {});
 /// KV streaming: keep `cells` cells of each QSA layer in VRAM and the rest in pinned host memory (0: all in VRAM,
 /// the default). Set before sizing and initializing the session; a context that fits in `cells` is not streamed.
 /// Also puts the MTP drafter's K/V in a ring of its window (`ring_cells` of qsa_state_bytes/init; -1 forces a fully
@@ -328,7 +342,7 @@ inline int qsa_kv_format(const QsaState& st) {
     return st.kv_q4 ? strata::kernels::kKvQ4 : st.kv_int8 ? strata::kernels::kKvInt8 : strata::kernels::kKvF16;
 }
 uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, QsaState& st,
-                        const QsaState* share_rope = nullptr, int64_t ring_cells = 0, bool nvfp4 = false);
+                        const QsaState* share_rope = nullptr, int64_t ring_cells = 0, QsaCacheFormat cache = {});
 /// KV streaming: the pools a reader sees (the VRAM slots) and, when streamed, make the selection's blocks resident.
 strata::kernels::QsaAttnPools qsa_attn_pools(const QsaState& st);
 void qsa_kv_resolve(const QsaState& st, const ModelGeometry& g, const int32_t* ids, const int32_t* steps, int64_t n_q,

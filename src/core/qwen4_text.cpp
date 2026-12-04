@@ -31,15 +31,15 @@ void check(cudaError_t status) {
     if (status != cudaSuccess) throw CudaError(cudaGetErrorString(status), static_cast<int>(status));
 }
 
-void require_nvfp4_device(int device) {
+void require_blackwell_cache_device(int device) {
 #if defined(STRATA_USE_HIP)
     (void)device;
-    throw std::invalid_argument("Qwen4 NVFP4 KV requires CUDA on Blackwell or later");
+    throw std::invalid_argument("Qwen4 compressed cache requires CUDA on SM 12.0 or later");
 #else
     cudaDeviceProp properties{};
     check(cudaGetDeviceProperties(&properties, device));
     if (properties.major < 12)
-        throw std::invalid_argument("Qwen4 NVFP4 KV requires CUDA on Blackwell or later");
+        throw std::invalid_argument("Qwen4 compressed cache requires CUDA on SM 12.0 or later");
 #endif
 }
 
@@ -66,8 +66,8 @@ struct SessionResources {
 struct SessionSizes {
     uint64_t state, embedding, logits, experts, parts, ple, batch, positions, window;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, bool nvfp4)
-        : state(session_bytes(m.geometry(), cells, m.experts_used(), 0, -1, nvfp4)),
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, QsaCacheFormat cache)
+        : state(session_bytes(m.geometry(), cells, m.experts_used(), 0, -1, cache)),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
           experts(m.experts_used() * m.geometry().n_ff * sizeof(float)),
@@ -88,13 +88,13 @@ using TeachDraft = std::function<bool(int32_t token, int64_t position, const flo
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
-                      bool vision = false, int64_t verify = 0, bool nvfp4 = false)
-        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, nvfp4),
+                      bool vision = false, int64_t verify = 0, QsaCacheFormat cache = {})
+        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, cache),
           buffers_(sizes_.total(), device) {
         auto& s = resources_.state;
         const auto& g = model_.geometry();
         const auto k = model_.experts_used();
-        if (!session_init(g, capacity, k, buffers_.alloc(sizes_.state), s, 0, -1, nvfp4))
+        if (!session_init(g, capacity, k, buffers_.alloc(sizes_.state), s, 0, -1, cache))
             throw std::runtime_error("Qwen4 session initialization failed");
         input_ = allocate(sizes_.embedding);
         logits_ = allocate(sizes_.logits);
@@ -285,16 +285,16 @@ private:
 class DirectDraftSession {
 public:
     DirectDraftSession(const Qwen4Model& model, const Qwen4MtpWeights& weights, int64_t capacity, int device,
-                       bool nvfp4 = false)
+                       QsaCacheFormat cache = {})
         : draft_(weights), embedding_bytes_(draft_.geometry.n_embd * sizeof(float)),
           residual_bytes_(draft_.geometry.hc_dim() * sizeof(float)), logits_bytes_(model.vocabulary() * sizeof(float)),
-          resources_bytes_(session_bytes(draft_.geometry, capacity, model.experts_used(), 0, -1, nvfp4)),
+          resources_bytes_(session_bytes(draft_.geometry, capacity, model.experts_used(), 0, -1, cache)),
           expert_bytes_(model.experts_used() * draft_.geometry.n_ff * sizeof(float)),
           parts_bytes_(model.experts_used() * embedding_bytes_),
           buffers_(resources_bytes_ + 2 * (embedding_bytes_ + residual_bytes_) + logits_bytes_ +
                    expert_bytes_ + parts_bytes_ + 2048, device) {
         auto& state = resources_.state;
-        if (!session_init(draft_.geometry, capacity, model.experts_used(), buffers_.alloc(resources_bytes_), state, 0, -1, nvfp4))
+        if (!session_init(draft_.geometry, capacity, model.experts_used(), buffers_.alloc(resources_bytes_), state, 0, -1, cache))
             throw std::runtime_error("Qwen4 MTP session initialization failed");
         experts_ = {draft_.device_experts, allocate(expert_bytes_), allocate(parts_bytes_), model.precision() == "fp8"};
         embedding_ = allocate(embedding_bytes_);
@@ -403,7 +403,10 @@ public:
             copy(layer.idx_tail, indexer, sizes_.tail, stream);
             copy(layer.idx_dead, indexer + sizes_.tail, sizes_.dead, stream);
             copy(layer.idx_block_pos, indexer + sizes_.tail + sizes_.dead, sizes_.block_pos, stream);
-            copy(layer.idx_pooled + spare * geometry_.idx_key_dim, layer.idx_dead, sizes_.dead, stream);
+            const auto index_row = qsa_indexer_row_bytes(layer, geometry_.idx_key_dim);
+            auto* const row_ptr = qsa_indexer_pool(layer) + spare * index_row;
+            if (layer.idx_fp8) check(cudaMemsetAsync(row_ptr, 0, index_row, stream));
+            else copy(row_ptr, layer.idx_dead, sizes_.dead, stream);
         }
         state_.ple_prev[0] = previous;
         state_.ple_prev[1] = latest;
@@ -532,7 +535,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
     if (argc < 6) {
         std::cerr << "usage: strata-branch " << (mtp ? "--qwen4-mtp-logits" : "--qwen4-logits")
                   << " CHECKPOINT MODEL_PLAN OUTPUT " << (mtp ? "[--draft-tail DEPTH]" : "[--last]")
-                  << " [--nvfp4-kv] [--gpu ORDINAL] TOKEN...\n";
+                  << " [--nvfp4-kv] [--fp8-indexer] [--gpu ORDINAL] TOKEN...\n";
         return 2;
     }
     try {
@@ -540,17 +543,18 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         int next = 5, device = 0;
         int32_t draft_tail = 1;
         bool last_only = false;
-        bool nvfp4 = false;
+        QsaCacheFormat cache;
         while (next < argc && std::string_view(argv[next]).starts_with("--")) {
             const std::string_view option(argv[next++]);
             if (option == "--last" && !mtp) { last_only = true; continue; }
-            if (option == "--nvfp4-kv") { nvfp4 = true; continue; }
+            if (option == "--nvfp4-kv") { cache.nvfp4 = true; continue; }
+            if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
             if (next == argc) throw std::invalid_argument("missing Qwen4 logit probe option value");
             if (option == "--gpu") device = parse_id(argv[next++]);
             else if (option == "--draft-tail" && mtp) draft_tail = parse_id(argv[next++]);
             else throw std::invalid_argument("unknown Qwen4 logit probe option");
         }
-        if (nvfp4) require_nvfp4_device(device);
+        if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(device);
         for (int i = next; i < argc; ++i) tokens.push_back(parse_id(argv[i]));
         if (tokens.empty()) throw std::invalid_argument("Qwen4 logit probe needs at least one token");
         if (mtp && (!draft_tail || size_t(draft_tail) >= tokens.size()))
@@ -560,13 +564,13 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         const Qwen4Model model(argv[2], plan, device, 2ull << 30);
         if (mtp && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
         if (tokens.size() > size_t(model.max_context())) throw std::invalid_argument("Qwen4 context exceeds model limit");
-        DirectTextSession run(model, tokens.size(), device, 1, false, 0, nvfp4);
+        DirectTextSession run(model, tokens.size(), device, 1, false, 0, cache);
         std::vector<float> host(model.vocabulary());
         std::ofstream output(argv[4], std::ios::binary);
         if (!output) throw std::runtime_error("cannot open Qwen4 logit output");
         std::string error;
         if (mtp) {
-            DirectDraftSession draft(model, *model.draft(), tokens.size() - 1, device, nvfp4);
+            DirectDraftSession draft(model, *model.draft(), tokens.size() - 1, device, cache);
             const auto prefix = tokens.size() - draft_tail;
             for (size_t pos = 0; pos + 1 < tokens.size(); ++pos) {
                 if (pos < prefix && !run.forward(std::span(tokens).subspan(pos, 1), pos, {}, error))
@@ -611,7 +615,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
 int qwen4_greedy_probe(int argc, char** argv) {
     if (argc < 8) {
         std::cerr << "usage: strata-branch --qwen4-greedy-probe CHECKPOINT MODEL_PLAN OUTPUT"
-                     " MAX_NEW DRAFT_DEPTH [--nvfp4-kv] [--eos ID] TOKEN...\n";
+                     " MAX_NEW DRAFT_DEPTH [--nvfp4-kv] [--fp8-indexer] [--eos ID] TOKEN...\n";
         return 2;
     }
     try {
@@ -619,11 +623,10 @@ int qwen4_greedy_probe(int argc, char** argv) {
         const auto depth = parse_id(argv[6]);
         if (!limit || depth > 4) throw std::invalid_argument("invalid generation limit or draft depth");
         int next = 7;
-        const bool nvfp4 = std::string_view(argv[next]) == "--nvfp4-kv";
-        if (nvfp4) {
-            require_nvfp4_device(0);
-            ++next;
-        }
+        QsaCacheFormat cache;
+        if (std::string_view(argv[next]) == "--nvfp4-kv") { cache.nvfp4 = true; ++next; }
+        if (next < argc && std::string_view(argv[next]) == "--fp8-indexer") { cache.fp8_indexer = true; ++next; }
+        if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(0);
         std::vector<int32_t> eos, prompt;
         while (next < argc && std::string_view(argv[next]) == "--eos") {
             if (++next == argc) throw std::invalid_argument("missing EOS token ID");
@@ -638,13 +641,14 @@ int qwen4_greedy_probe(int argc, char** argv) {
         if (capacity > size_t(model.max_context()) || std::any_of(prompt.begin(), prompt.end(), invalid_id) ||
             std::any_of(eos.begin(), eos.end(), invalid_id)) throw std::invalid_argument("context or token outside model limit");
         if (depth && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
-        DirectTextSession target(model, capacity, 0, depth + 1, false, depth ? depth + 1 : 0, nvfp4);
-        BranchSession trunk(target.state(), model.geometry(), nvfp4 ? "qwen4-greedy-thread-nvfp4-v1" :
-                                                                    "qwen4-greedy-thread-v1");
+        DirectTextSession target(model, capacity, 0, depth + 1, false, depth ? depth + 1 : 0, cache);
+        const std::string state_contract = std::string("qwen4-greedy-thread-v1") + (cache.nvfp4 ? "/nvfp4" : "") +
+            (cache.fp8_indexer ? "/fp8-indexer" : "");
+        BranchSession trunk(target.state(), model.geometry(), state_contract);
         std::unique_ptr<DirectDraftSession> draft;
         std::unique_ptr<DirectWindowSnapshots> snapshots;
         if (depth) {
-            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, 0, nvfp4);
+            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, 0, cache);
             snapshots = std::make_unique<DirectWindowSnapshots>(target.state(), model.geometry(), depth, 0);
         }
         std::string error;
@@ -754,9 +758,9 @@ int qwen4_greedy_probe(int argc, char** argv) {
 }
 
 int qwen4_branch(int argc, char** argv) {
-    if (argc < 5 || argc > 12) {
+    if (argc < 5 || argc > 13) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
-                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--vision | --mtp-state | --mtp-depth DEPTH]\n";
+                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--fp8-indexer] [--vision | --mtp-state | --mtp-depth DEPTH]\n";
         return 2;
     }
     try {
@@ -764,13 +768,14 @@ int qwen4_branch(int argc, char** argv) {
         int device = 0;
         int64_t chunk = 1;
         bool vision = false;
-        bool nvfp4 = false;
+        QsaCacheFormat cache;
         bool mtp_state = false;
         int32_t depth = 0;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vision") { vision = true; continue; }
-            if (option == "--nvfp4-kv") { nvfp4 = true; continue; }
+            if (option == "--nvfp4-kv") { cache.nvfp4 = true; continue; }
+            if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
             if (option == "--mtp-state") { mtp_state = true; continue; }
             if (++i == argc) throw std::invalid_argument("missing Qwen4 worker option value");
             const auto value = parse_id(argv[i]);
@@ -785,9 +790,9 @@ int qwen4_branch(int argc, char** argv) {
         }
         if (chunk < 1 || chunk > capacity)
             throw std::invalid_argument("Qwen4 prefill chunk exceeds the context capacity");
-        if (vision && (mtp_state || nvfp4))
-            throw std::invalid_argument("Qwen4 draft state and NVFP4 currently require text input");
-        if (nvfp4) require_nvfp4_device(device);
+        if (vision && (mtp_state || cache.nvfp4 || cache.fp8_indexer))
+            throw std::invalid_argument("Qwen4 draft state and compressed caches currently require text input");
+        if (cache.nvfp4 || cache.fp8_indexer) require_blackwell_cache_device(device);
         const auto checkpoint = std::filesystem::canonical(argv[2]);
         std::ifstream plan_file(argv[3], std::ios::binary);
         if (!plan_file) throw std::runtime_error("cannot open Qwen4 model plan");
@@ -799,14 +804,15 @@ int qwen4_branch(int argc, char** argv) {
         const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
         const auto state_contract = "qwen4-gdn-qsa-ple-v1/rope-fp32/" + model.precision() + "/" +
             checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk) +
-            (vision ? "/mrope" : mtp_state ? "/indexed-mtp" : "") + (nvfp4 ? "/nvfp4" : "");
-        DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0, nvfp4);
+            (vision ? "/mrope" : mtp_state ? "/indexed-mtp" : "") + (cache.nvfp4 ? "/nvfp4" : "") +
+            (cache.fp8_indexer ? "/fp8-indexer" : "");
+        DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0, cache);
         std::unique_ptr<DirectDraftSession> draft;
         std::unique_ptr<DirectMtpWindow> window;
         TeachDraft teach;
         BranchGreedyWindow speculate;
         if (mtp_state) {
-            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, device, nvfp4);
+            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, device, cache);
             teach = [&](int32_t token, int64_t position, const float* residual, std::string& error) {
                 return draft->forward(token, position, residual, {}, error);
             };

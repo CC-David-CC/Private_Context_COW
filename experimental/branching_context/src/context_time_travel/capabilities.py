@@ -75,6 +75,19 @@ def describe_dense(profile):
         e['selected_token_protocol'], 'finite-mask-argmax-v1')
 
 
+def qwen4_state_format(execution):
+    name = 'qwen4-gdn-qsa-ple'
+    if execution.get('speculative_depth'):
+        name += '-mtp'
+    elif execution.get('resume_contract') == 'identical-mixed-native-operators-v1':
+        name += '-mrope'
+    if execution.get('kv_dtype') == 'nvfp4':
+        name += '-nvfp4'
+    if execution.get('indexer_dtype') == 'fp8':
+        name += '-fp8-indexer'
+    return name + '-v1'
+
+
 def describe_strata(profile, ready):
     e = _identity(profile)
     mixed = e.get('resume_contract') == 'identical-mixed-native-operators-v1'
@@ -98,17 +111,17 @@ def describe_strata(profile, ready):
                 or type(ready.get('speculative_depth')) is not int or ready['speculative_depth'] != depth))
             or (not depth and (e.get('speculative_operator') or ready.get('speculative_operator')))):
         raise CapabilityError('Native MTP capability differs from the pinned profile')
-    qwen4_state = ('qwen4-gdn-qsa-ple-mtp-v1' if depth else
-                   'qwen4-gdn-qsa-ple-mrope-v1' if mixed else 'qwen4-gdn-qsa-ple-v1')
     if direct and isinstance(state_format, str) and state_format.startswith('qwen4-'):
         kv_dtype = e.get('kv_dtype', 'fp16')
         if (kv_dtype not in ('fp16', 'nvfp4') or (kv_dtype == 'nvfp4' and mixed)
                 or ready.get('kv_dtype', 'fp16') != kv_dtype):
             raise CapabilityError('Native attention K/V differs from the pinned profile')
-        if kv_dtype == 'nvfp4':
-            qwen4_state = qwen4_state.removesuffix('-v1') + '-nvfp4-v1'
+        indexer_dtype = e.get('indexer_dtype', 'fp32')
+        if (indexer_dtype not in ('fp32', 'fp8') or (indexer_dtype == 'fp8' and mixed)
+                or ready.get('indexer_dtype', 'fp32') != indexer_dtype):
+            raise CapabilityError('Native indexer differs from the pinned profile')
     if direct and (mixed or state_format != 'execution-profile-bound') and (
-            state_format != qwen4_state or ready.get('state_format') != state_format):
+            state_format != qwen4_state_format(e) or ready.get('state_format') != state_format):
         raise CapabilityError('Native checkpoint codec differs from the pinned profile')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):

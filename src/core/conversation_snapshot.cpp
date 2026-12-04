@@ -13,6 +13,7 @@
 namespace strata::core {
 namespace {
 constexpr int kSnapshotKvNvFp4 = 4;
+constexpr int kSnapshotFp8Indexer = 32;
 
 struct Layout {
     int format;
@@ -60,12 +61,12 @@ bool layout(const QsaState& st, const ModelGeometry& g, int64_t upto, bool index
     // (Q4_0 is always rotated: nothing to tell apart; without the rotation the format is the one it always was.)
     const int rotated = st.kv_rot && !st.kv_q4 && !st.kv_hybrid ? 16 : 0;
     const int format = st.kv_nvfp4 ? kSnapshotKvNvFp4 : qsa_kv_format(st) + rotated;
-    l = {format, cells, pooled, s.page_size, 0, 0, 0, 0, 0};
+    l = {format + (st.idx_fp8 ? kSnapshotFp8Indexer : 0), cells, pooled, s.page_size, 0, 0, 0, 0, 0};
     using conversation_detail::product;
     if (!product(l.data, {(uint64_t) cells, (uint64_t) g.n_head_kv, per}) ||
         !product(l.scales, {(uint64_t) cells, (uint64_t) g.n_head_kv,
                            int8_keys && !st.kv_q4 ? (uint64_t) (g.head_dim / 64) * 2 : 0}) ||
-        !product(l.pooled, {(uint64_t) pooled, (uint64_t) g.idx_key_dim, sizeof(float)})) {
+        !product(l.pooled, {(uint64_t) pooled, qsa_indexer_row_bytes(st, g.idx_key_dim)})) {
         error = "conversation snapshot: K/V byte count overflow";
         return false;
     }
@@ -84,16 +85,17 @@ bool layout(const QsaState& st, const ModelGeometry& g, int64_t upto, bool index
 
 std::array<void*, 5> pools(const QsaState& st, bool resident = false) {
     const bool host = st.kv_mode != 0 && !resident;
-    if (st.kv_nvfp4) return {st.k_nvfp4, st.v_nvfp4, nullptr, nullptr, st.idx_pooled};
+    auto* const index = qsa_indexer_pool(st);
+    if (st.kv_nvfp4) return {st.k_nvfp4, st.v_nvfp4, nullptr, nullptr, index};
     if (st.kv_hybrid)
         return {host ? st.host.k_q : st.k_q, host ? st.host.v_q4 : st.v_q4, host ? st.host.k_scale : st.k_scale,
-                nullptr, st.idx_pooled};
+                nullptr, index};
     if (st.kv_q4)
-        return {host ? st.host.k_q4 : st.k_q4, host ? st.host.v_q4 : st.v_q4, nullptr, nullptr, st.idx_pooled};
+        return {host ? st.host.k_q4 : st.k_q4, host ? st.host.v_q4 : st.v_q4, nullptr, nullptr, index};
     if (st.kv_int8)
         return {host ? st.host.k_q : st.k_q, host ? st.host.v_q : st.v_q,
-                host ? st.host.k_scale : st.k_scale, host ? st.host.v_scale : st.v_scale, st.idx_pooled};
-    return {host ? st.host.k_pool : st.k_pool, host ? st.host.v_pool : st.v_pool, nullptr, nullptr, st.idx_pooled};
+                host ? st.host.k_scale : st.k_scale, host ? st.host.v_scale : st.v_scale, index};
+    return {host ? st.host.k_pool : st.k_pool, host ? st.host.v_pool : st.v_pool, nullptr, nullptr, index};
 }
 
 bool valid(const QsaState& st, const Layout& l, int64_t upto, std::string& error) {
@@ -198,7 +200,7 @@ bool conversation_kv_save(ConversationKv& image, const QsaState& st, const Model
     for (size_t i = 0; i < dst.size(); ++i) {
         // Recopy the partial page and the indexer's moving spare row. Completed
         // pages/rows strictly before the first rewritten token remain identical.
-        const size_t keep = i == 4 ? (index ? size_t(unchanged_tokens / strata::kernels::qsa_real_shapes().idx_block) * g.idx_key_dim * 4 : 0)
+        const size_t keep = i == 4 ? (index ? size_t(unchanged_tokens / strata::kernels::qsa_real_shapes().idx_block) * qsa_indexer_row_bytes(st, g.idx_key_dim) : 0)
                                   : l.cells ? (sizes[i] / size_t(l.cells)) * size_t(whole_cells) : 0;
         if (keep > dst[i]->size()) { error = "conversation snapshot: missing reusable prefix"; return false; }
         dst[i]->resize(sizes[i]);

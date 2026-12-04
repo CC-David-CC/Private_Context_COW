@@ -62,10 +62,10 @@ bool checkpoint_targets(const SessionState& ss, const ModelGeometry& g, size_t t
         const auto& st = owned(ss, j);
         const auto block = strata::kernels::qsa_real_shapes().idx_block;
         size_t pooled_bytes = 0;
-        if (!st.idx_tail || !st.idx_dead || !st.idx_block_pos || !st.idx_pooled ||
+        if (!st.idx_tail || !st.idx_dead || !st.idx_block_pos || !qsa_indexer_pool(st) ||
             st.max_cells < 0 || tokens > (uint64_t) st.max_cells ||
             (tokens && tokens / (uint64_t) block >= (uint64_t) std::max<int64_t>(0, st.idx_pooled_rows)) ||
-            !product(pooled_bytes, {tokens / (uint64_t) block + 1, (uint64_t) g.idx_key_dim, sizeof(float)}))
+            !product(pooled_bytes, {tokens / (uint64_t) block + 1, qsa_indexer_row_bytes(st, g.idx_key_dim)}))
             return fail(error, "invalid indexer running-state target");
     }
     return true;
@@ -197,9 +197,14 @@ bool conversation_checkpoint_restore(const ConversationCheckpoint& c, SessionSta
     if (!conversation_session_sizes(g, ss, z, error)) return false;
     if (!c.ids.empty()) {
         const size_t row = c.ids.size() / strata::kernels::qsa_real_shapes().idx_block;
-        for (size_t j = 0; j < owned_qsa(ss); ++j)
-            if (!copy(owned(ss, j).idx_pooled + row * g.idx_key_dim,
-                      c.dead.data() + j * z.dead, z.dead, error)) return false;
+        for (size_t j = 0; j < owned_qsa(ss); ++j) {
+            const auto& state = owned(ss, j);
+            const auto row_bytes = qsa_indexer_row_bytes(state, g.idx_key_dim);
+            auto* const spare = qsa_indexer_pool(state) + row * row_bytes;
+            if (state.idx_fp8) {
+                if (cudaMemset(spare, 0, row_bytes) != cudaSuccess) return fail(error, "cannot clear FP8 indexer spare row");
+            } else if (!copy(spare, c.dead.data() + j * z.dead, z.dead, error)) return false;
+        }
     }
     return sync(error);
 }

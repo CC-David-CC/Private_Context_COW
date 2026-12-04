@@ -49,7 +49,7 @@ bool sync(std::string& error) {
     return result == cudaSuccess || fail(error, cudaGetErrorString(result));
 }
 void* pool_pointer(const QsaState& q, size_t part) {
-    if (part == 4) return q.idx_pooled;
+    if (part == 4) return qsa_indexer_pool(q);
     if (part == 2) return q.k_scale;
     if (part == 3) return q.v_scale;
     if (q.kv_nvfp4) return part == 0 ? q.k_nvfp4 : q.v_nvfp4;
@@ -59,7 +59,10 @@ void* pool_pointer(const QsaState& q, size_t part) {
     return part == 0 ? q.k_pool : q.v_pool;
 }
 void set_pointer(QsaState& q, size_t part, void* p) {
-    if (part == 4) q.idx_pooled = (float*)p;
+    if (part == 4) {
+        if (q.idx_fp8) q.idx_pooled_fp8 = static_cast<uint8_t*>(p);
+        else q.idx_pooled = static_cast<float*>(p);
+    }
     else if (part == 2) q.k_scale = (uint16_t*)p;
     else if (part == 3) q.v_scale = (uint16_t*)p;
     else if (q.kv_nvfp4) { if (part == 0) q.k_nvfp4 = (uint8_t*)p; else q.v_nvfp4 = (uint8_t*)p; }
@@ -157,16 +160,18 @@ bool BranchSession::bind(std::string& error) {
                 if (table[p] != (int32_t)p) return fail(error, "attention page table is not the identity");
             std::array<uint64_t, 5> parts{};
             if (!conversation_kv_part_sizes(q, g, q.max_cells, true, parts, error)) return false;
-            parts[4] = (uint64_t)q.idx_pooled_rows * g.idx_key_dim * sizeof(float);
+            const auto index_row = qsa_indexer_row_bytes(q, g.idx_key_dim);
+            parts[4] = uint64_t(q.idx_pooled_rows) * index_row;
             layout_.insert(layout_.end(), {q.kv_int8, q.kv_q4, q.kv_hybrid, q.kv_rot,
                 q.max_cells, q.n_pages, q.n_slots, q.idx_pooled_rows});
             if (q.kv_nvfp4) layout_.insert(layout_.end(), {-2, static_cast<int64_t>(parts[0])});
+            if (q.idx_fp8) layout_.insert(layout_.end(), {-3, static_cast<int64_t>(index_row)});
             const uint64_t cells = (uint64_t)q.n_pages * strata::kernels::qsa_real_shapes().page_size;
             for (size_t p = 0; p < parts.size(); ++p) {
                 if (!parts[p]) continue;
                 auto b = std::make_unique<Binding>();
                 b->state = &q; b->part = p; b->original = pool_pointer(q, p); b->bytes = parts[p]; b->draft = draft;
-                b->per_cell = p == 4 ? (uint64_t)g.idx_key_dim * sizeof(float) : parts[p] / cells;
+                b->per_cell = p == 4 ? index_row : parts[p] / cells;
                 if (!b->original || !b->memory.reserve(parts[p]))
                     return fail(error, "cannot allocate private session mapping");
                 // Bind is required on an initialized empty session before any
