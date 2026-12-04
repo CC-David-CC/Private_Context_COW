@@ -319,6 +319,14 @@ budget and returned the requested final text. The second preserved all 42
 previous tokens. A cancelled stream kept its original branch head. Image
 admission requires a separate image-enabled profile and encoder config.
 
+The vLLM reference worker also passed authenticated greedy text on both
+checkpoints. PCC reused the resident vLLM snapshot for an eight-token fork,
+so only the final logit row crossed to the driver. A fresh server reopening
+the saved source transferred two rows, reproduced the fork's eight IDs and
+full final logits, and ran zero prefix forwards. Through the HTTP create
+path, all four 67- and 2,055-token rows matched independent Torch.
+[Resident text and recovery receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-resident-text-20261204.json)
+
 ### BranchWrite still-image workflow
 
 Both official source checkpoints produced the same 333 vision tensors. The
@@ -725,6 +733,13 @@ passed in both integration profiles. The target is at least 100 tokens/s
 with the independent accuracy and restore gates passing together. The
 integration measurements are in the vLLM fork's
 `pcc-qwen4-durable-restore` branch, `checkins/04-persistent-recovery.md`.
+
+Capturing the single-token residual mixer in vLLM CUDA graphs improved
+the FP8 median to 28.78 tokens/s on the five-prompt test at `0c5eb2f4e`
+(28.53 including the turn boundary). All five output sequences and
+terminal logit rows matched the earlier reference engine. For identical
+12-token turns including the final row, the timing prototype raised FP8
+from 25.08 to 27.06 tokens/s and BF16 from 25.27 to 32.90.
 
 ### Dense BF16 projection on Blackwell
 

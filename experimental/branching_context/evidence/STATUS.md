@@ -1,3 +1,10 @@
+The December 4 Qwen4 vLLM reference run passed authenticated greedy text on
+both official checkpoints. Each warm eight-token fork exported only its final
+row. A fresh server exported the restored and final rows, reproduced the
+same eight tokens and all 248,320 logits, and did zero prefix forwards.
+Each profile also matched the frozen independent Torch rows at 67 and 2,055
+tokens through the HTTP create path. [Receipt](runs/qwen4-vllm-resident-text-20261204.json)
+
 2026-12-04: Qwen4-35B-A3B-FP8 reached 1,048,576 native positions on one
 RTX PRO 6000 Blackwell, with all three retrieval checks and exact restart
 after 512 generated tokens. Four reordered native forks shared 10,370
