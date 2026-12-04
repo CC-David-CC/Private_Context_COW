@@ -94,6 +94,7 @@ struct BranchSessionSnapshot {
     std::vector<int64_t> layout;
     std::vector<BranchPageSnapshot> pages;
     ConversationCheckpoint running;
+    std::vector<uint8_t> auxiliary;
     std::vector<float> logits;
     std::vector<VisionPlacement> input_images;
 };
@@ -106,11 +107,13 @@ struct BranchSession::Binding {
     size_t part = 0;
     void* original = nullptr;
     uint64_t bytes = 0, per_cell = 0;
+    bool draft = false;
     BranchPages memory;
 };
 
-BranchSession::BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract)
-    : session_(session), geometry_(geometry), contract_(std::move(contract)) {}
+BranchSession::BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract,
+                             QsaState* qwen4_draft)
+    : session_(session), geometry_(geometry), contract_(std::move(contract)), qwen4_draft_(qwen4_draft) {}
 BranchSession::~BranchSession() {
     if (bindings_.empty()) return;
     if (cudaDeviceSynchronize() != cudaSuccess) std::terminate();
@@ -126,10 +129,23 @@ bool BranchSession::bind(std::string& error) {
         g.ssm_d_conv, g.ssm_conv_channels, g.ssm_value_dim, g.n_head, g.n_head_kv, g.head_dim,
         g.idx_q_heads, g.idx_key_dim, g.hc, g.hc_lr, g.n_expert, g.n_ff,
         session_.max_cells, session_.layer_lo, session_.layer_hi, session_.qsa_ord0, session_.qsa_alloc};
+    if (qwen4_draft_) {
+        if (qwen4_draft_->max_cells != session_.max_cells || !qwen4_draft_->idx_tail || !qwen4_draft_->idx_dead ||
+            !qwen4_draft_->idx_block_pos || !session_.R || strata::kernels::mrope_table())
+            return fail(error, "invalid Qwen4 draft or trunk residual layout");
+        auxiliary_regions_ = {{{reinterpret_cast<uint8_t*>(session_.R), g.hc_dim() * sizeof(float)},
+            {reinterpret_cast<uint8_t*>(qwen4_draft_->idx_tail), sizes.tail},
+            {reinterpret_cast<uint8_t*>(qwen4_draft_->idx_dead), sizes.dead},
+            {reinterpret_cast<uint8_t*>(qwen4_draft_->idx_block_pos), sizes.block_pos}}};
+        for (const auto region : auxiliary_regions_) auxiliary_bytes_ += region.size();
+        layout_.insert(layout_.end(), {-1, static_cast<int64_t>(auxiliary_bytes_)});
+    }
     std::vector<std::unique_ptr<Binding>> staged;
     try {
-        for (int64_t i = 0; i < session_.qsa_alloc; ++i) {
-            auto& q = session_.qsa_states[session_.qsa_ord0 + i];
+        const auto layer_count = session_.qsa_alloc + (qwen4_draft_ ? 1 : 0);
+        for (int64_t i = 0; i < layer_count; ++i) {
+            const bool draft = i == session_.qsa_alloc;
+            auto& q = draft ? *qwen4_draft_ : session_.qsa_states[session_.qsa_ord0 + i];
             if (q.kv_mode != 0 || q.kv_elastic >= 0 || q.n_pages != q.n_slots)
                 return fail(error, "hot pages require fully resident, identity-mapped QSA pools");
             std::vector<int32_t> table((size_t)q.n_pages);
@@ -146,7 +162,7 @@ bool BranchSession::bind(std::string& error) {
             for (size_t p = 0; p < parts.size(); ++p) {
                 if (!parts[p]) continue;
                 auto b = std::make_unique<Binding>();
-                b->state = &q; b->part = p; b->original = pool_pointer(q, p); b->bytes = parts[p];
+                b->state = &q; b->part = p; b->original = pool_pointer(q, p); b->bytes = parts[p]; b->draft = draft;
                 b->per_cell = p == 4 ? (uint64_t)g.idx_key_dim * sizeof(float) : parts[p] / cells;
                 if (!b->original || !b->memory.reserve(parts[p]))
                     return fail(error, "cannot allocate private session mapping");
@@ -180,13 +196,16 @@ bool BranchSession::begin(int64_t position, int64_t count, std::string& error) {
     try { writes.reserve(bindings_.size()); }
     catch (...) { state_ = State::failed; return fail(error, "cannot allocate write list"); }
     for (const auto& b : bindings_) {
+        const auto start = b->draft ? std::max<int64_t>(0, position - 1) : position;
+        const auto after = position + count - (b->draft ? 1 : 0);
+        if (after <= start) continue;
         uint64_t first, end;
         if (b->part == 4) {
-            first = position / shape.idx_block;
-            end = (position + count) / shape.idx_block + 1; // includes the moving spare row
+            first = start / shape.idx_block;
+            end = after / shape.idx_block + 1; // includes the moving spare row
         } else {
-            first = position / shape.page_size * shape.page_size;
-            end = (position + count + shape.page_size - 1) / shape.page_size * shape.page_size;
+            first = start / shape.page_size * shape.page_size;
+            end = (after + shape.page_size - 1) / shape.page_size * shape.page_size;
         }
         writes.push_back({&b->memory,first*b->per_cell,(end-first)*b->per_cell});
     }
@@ -211,7 +230,7 @@ bool BranchSession::install_positions(const VisionLayout& plan, std::string& err
 bool BranchSession::begin_inputs(const std::vector<int32_t>& tokens,
                                  const std::vector<VisionPlacement>& images,
                                  int64_t vocab, std::string& error) {
-    if (state_ != State::ready || tokens.empty() || images.size() < input_images_.size() ||
+    if (qwen4_draft_ || state_ != State::ready || tokens.empty() || images.size() < input_images_.size() ||
         !std::equal(input_images_.begin(), input_images_.end(), images.begin()) ||
         (!logits_.empty() && logits_.size() != static_cast<uint64_t>(vocab)))
         return fail(error, "image append changes existing inputs or frontier vocabulary");
@@ -235,9 +254,31 @@ bool BranchSession::map_prefix(int64_t tokens, std::string& error) {
     if (tokens < 0 || tokens > session_.max_cells) return fail(error, "invalid prefix extent");
     for (const auto& binding : bindings_) {
         std::array<uint64_t, 5> sizes{};
-        if (!conversation_kv_part_sizes(*binding->state, geometry_, tokens, true, sizes, error)) return false;
+        const auto consumed = binding->draft ? std::max<int64_t>(0, tokens - 1) : tokens;
+        if (!conversation_kv_part_sizes(*binding->state, geometry_, consumed, true, sizes, error)) return false;
         if (sizes[binding->part] && !binding->memory.grow(sizes[binding->part]))
             return fail(error, "cannot map validated checkpoint prefix");
+    }
+    return true;
+}
+bool BranchSession::capture_auxiliary(std::vector<uint8_t>& data, std::string& error) const {
+    data.resize(auxiliary_bytes_);
+    size_t offset = 0;
+    for (const auto region : auxiliary_regions_) {
+        if (region.empty()) continue;
+        const auto status = conversation_detail::copy_nonblocking(data.data() + offset, region.data(), region.size());
+        if (status != cudaSuccess) return fail(error, cudaGetErrorString(status));
+        offset += region.size();
+    }
+    return true;
+}
+bool BranchSession::restore_auxiliary(std::span<const uint8_t> data, std::string& error) {
+    if (data.size() != auxiliary_bytes_) return fail(error, "incompatible auxiliary running-state size");
+    for (const auto region : auxiliary_regions_) {
+        if (region.empty()) continue;
+        const auto status = conversation_detail::copy_nonblocking(region.data(), data.data(), region.size());
+        if (status != cudaSuccess) return fail(error, cudaGetErrorString(status));
+        data = data.subspan(region.size());
     }
     return true;
 }
@@ -259,6 +300,8 @@ bool BranchSession::reset(std::string& error) {
         if (!zero(q.idx_tail, sizes.tail) || !zero(q.idx_dead, sizes.dead) || !zero(q.idx_block_pos, sizes.block_pos))
             return fail(error, "cannot clear indexer state");
     }
+    for (const auto region : auxiliary_regions_)
+        if (!zero(region.data(), region.size())) return fail(error, "cannot clear auxiliary running state");
     if (!sync(error)) return false;
     session_.ple_prev[0] = session_.ple_prev[1] = session_.ple_token = -1;
     if (strata::kernels::mrope_table()) {
@@ -301,12 +344,13 @@ bool BranchSession::restrict_text_window(size_t kept, const std::function<bool()
     state_ = State::failed;
     if (!sync(error)) return false;
     const auto shape = strata::kernels::qsa_real_shapes();
-    const uint64_t first = ids_.size() + kept, end = ids_.size() + pending_;
     for (const auto& binding : bindings_) {
+        const uint64_t first = ids_.size() + kept - binding->draft;
+        const uint64_t end = ids_.size() + pending_ - binding->draft;
         auto* const pool = binding->memory.data();
         const auto stride = binding->per_cell;
         if (binding->part == 4) {
-            const auto keep = first / shape.idx_block + 1;
+            const auto keep = first ? first / shape.idx_block + 1 : 0;
             const auto written = end / shape.idx_block + 1;
             if (written > keep && cudaMemset(pool + keep * stride, 0, (written - keep) * stride) != cudaSuccess)
                 return fail(error, "cannot clear private indexer rows");
@@ -329,7 +373,8 @@ bool BranchSession::restrict_text_window(size_t kept, const std::function<bool()
     }
     if (!sync(error) || !restore_running() || !sync(error)) return false;
     for (const auto& binding : bindings_) {
-        const auto keep = binding->part == 4 ? first / shape.idx_block + 1 :
+        const uint64_t first = ids_.size() + kept - binding->draft;
+        const auto keep = binding->part == 4 ? (first ? first / shape.idx_block + 1 : 0) :
             ((first + shape.page_size - 1) / shape.page_size) * shape.page_size;
         if (!binding->memory.trim(keep * binding->per_cell)) return fail(error, "cannot release private window pages");
     }
@@ -347,8 +392,9 @@ BranchSessionImage BranchSession::freeze(std::string& error) {
         image->contract = contract_; image->layout = layout_;
         image->running.ids = ids_; image->logits = logits_;
         image->input_images = input_images_;
-        if (!conversation_checkpoint_save(image->running, session_, geometry_, error)) return {};
-        counters_.saved_running_bytes += running_bytes(image->running);
+        if (!conversation_checkpoint_save(image->running, session_, geometry_, error) ||
+            !capture_auxiliary(image->auxiliary, error)) return {};
+        counters_.saved_running_bytes += running_bytes(image->running) + image->auxiliary.size();
         for (const auto& b : bindings_) {
             auto pages = b->memory.freeze();
             if (!pages) { fail(error, "cannot protect captured pages"); return {}; }
@@ -356,14 +402,16 @@ BranchSessionImage BranchSession::freeze(std::string& error) {
         }
         uint64_t input_bytes = image->input_images.capacity() * sizeof(VisionPlacement);
         for (const auto& input : image->input_images) input_bytes += input.embedding_sha256.capacity() + 1;
-        image->lifetime.publish(image->running.bytes() + image->logits.capacity() * sizeof(float) + input_bytes);
+        image->lifetime.publish(image->running.bytes() + image->auxiliary.capacity() +
+                                image->logits.capacity() * sizeof(float) + input_bytes);
         ++counters_.captures;
         return image;
     } catch (const std::exception& e) { fail(error, e.what()); return {}; }
 }
 bool BranchSession::restore(const BranchSessionImage& image, std::string& error) {
     if (state_ == State::unbound || !image || image->contract != contract_ || image->layout != layout_ ||
-        image->pages.size() != bindings_.size()) return fail(error, "checkpoint contract or layout differs");
+        image->pages.size() != bindings_.size() || image->auxiliary.size() != auxiliary_bytes_)
+        return fail(error, "checkpoint contract or layout differs");
     try {
         auto next_images = image->input_images;
         const bool has_table = strata::kernels::mrope_table() != nullptr;
@@ -379,8 +427,9 @@ bool BranchSession::restore(const BranchSessionImage& image, std::string& error)
             if (!bindings_[i]->memory.restore(image->pages[i])) return fail(error, "cannot activate checkpoint pages");
         // The pooled spare row is already in the frozen page image. Restoring it a
         // second time would write a shared, read-only page for no semantic change.
-        if (!conversation_checkpoint_restore_running(image->running, session_, geometry_, error)) return false;
-        counters_.restored_running_bytes += running_bytes(image->running);
+        if (!conversation_checkpoint_restore_running(image->running, session_, geometry_, error) ||
+            !restore_auxiliary(image->auxiliary, error)) return false;
+        counters_.restored_running_bytes += running_bytes(image->running) + image->auxiliary.size();
         ids_ = image->running.ids; logits_ = image->logits;
         input_images_.swap(next_images); pending_images_.clear(); pending_input_ids_.clear();
         pending_ = 0; state_ = State::ready; ++counters_.restores;
@@ -398,12 +447,19 @@ bool BranchSession::write(const std::string& path, size_t& bytes, std::string& e
         std::vector<SessionKvSource> sources;
         const ConversationView view{ids_, images, checkpoints, false};
         if (!conversation_snapshot_sources(meta, sources, view, session_, geometry_, nullptr, error) ||
-            !session_file_write(path, meta, sources, file_identity(contract_, layout_), bytes, error)) return false;
+            !capture_auxiliary(meta.auxiliary, error)) return false;
+        if (qwen4_draft_) {
+            sources.emplace_back();
+            if (!conversation_kv_source(sources.back(), *qwen4_draft_, geometry_, ids_.size() - 1, true, error))
+                return false;
+        }
+        if (!session_file_write(path, meta, sources, file_identity(contract_, layout_), bytes, error)) return false;
         counters_.written_file_bytes += bytes;
         return true;
     } catch (const std::exception& e) { return fail(error, e.what()); }
 }
 bool BranchSession::host_capture_bytes(size_t& bytes, std::string& error) const {
+    if (qwen4_draft_) return fail(error, "host parking of the Qwen4 draft is unavailable");
     if (!input_images_.empty()) return fail(error, "host image checkpoint bindings are not implemented");
     if (state_ != State::ready || ids_.empty() || logits_.empty())
         return fail(error, "host capture requires a consumed frontier");
@@ -431,7 +487,7 @@ bool BranchSession::capture_host(SavedConversation& image, std::string& error) {
 }
 bool BranchSession::restore_host(const SavedConversation& image, const std::vector<int32_t>& expected_ids,
                                 const std::vector<float>& frontier, std::string& error) {
-    if (state_ == State::unbound || expected_ids.empty() || expected_ids.size() > (size_t)session_.max_cells ||
+    if (qwen4_draft_ || state_ == State::unbound || expected_ids.empty() || expected_ids.size() > (size_t)session_.max_cells ||
         image.live.ids != expected_ids || !image.live.imgs.empty() || !image.checkpoints.empty() || image.cvec ||
         frontier.empty() || std::any_of(frontier.begin(), frontier.end(), [](float x) { return !std::isfinite(x); }))
         return fail(error, "invalid host checkpoint history or frontier");
@@ -456,7 +512,8 @@ bool BranchSession::load(const std::string& path, const std::vector<int32_t>& ex
 bool BranchSession::load_inputs(const std::string& path, const std::vector<int32_t>& expected_ids,
                                 const std::vector<VisionPlacement>& expected_images,
                                 const std::vector<float>& frontier, std::string& error) {
-    if (state_ == State::unbound || expected_ids.empty() || expected_ids.size() > (size_t)session_.max_cells ||
+    if ((qwen4_draft_ && !expected_images.empty()) || state_ == State::unbound || expected_ids.empty() ||
+        expected_ids.size() > (size_t)session_.max_cells ||
         std::any_of(expected_ids.begin(), expected_ids.end(), [](int32_t t) { return t < 0; }) ||
         frontier.empty() || std::any_of(frontier.begin(), frontier.end(), [](float x) { return !std::isfinite(x); }))
         return fail(error, "invalid cold history or frontier");
@@ -472,6 +529,13 @@ bool BranchSession::load_inputs(const std::string& path, const std::vector<int32
         SessionReadLimits limits;
         if (!conversation_session_read_limits(limits, session_, geometry_, nullptr, session_.max_cells, 0, error))
             return false;
+        if (qwen4_draft_) {
+            ++limits.max_kv_layers;
+            limits.auxiliary_bytes = auxiliary_bytes_;
+            limits.max_kv_bytes.emplace_back();
+            if (!conversation_kv_part_sizes(*qwen4_draft_, geometry_, session_.max_cells - 1, true,
+                                           limits.max_kv_bytes.back(), error)) return false;
+        }
         auto next_logits = frontier; // Allocate before any private state is reset.
         SavedConversation image;
         size_t bytes = 0;
@@ -485,34 +549,17 @@ bool BranchSession::load_inputs(const std::string& path, const std::vector<int32
             if (parsed.live.ids != expected_ids || parsed.live.imgs != expected_keys || !parsed.checkpoints.empty() || parsed.cvec) {
                 why = "cold checkpoint history differs"; return false;
             }
-            if (!conversation_snapshot_validate_meta(parsed, session_, geometry_, nullptr, why)) return false;
-            for (size_t layer = 0; layer < parsed.kv.size(); ++layer) {
-                if (layer >= (size_t)session_.qsa_alloc) { why = "cold checkpoint contains an unsupported layer"; return false; }
-                const QsaState& q = session_.qsa_states[session_.qsa_ord0 + layer];
-                std::array<uint64_t, 5> expected{};
-                if (!conversation_kv_part_sizes(q, geometry_, (int64_t)expected_ids.size(), true, expected, why)) return false;
-                if (part_sizes[layer] != expected) { why = "cold checkpoint K/V part sizes differ"; return false; }
-            }
+            if (!conversation_snapshot_validate_meta(parsed, session_, geometry_, nullptr, why, qwen4_draft_) ||
+                !conversation_kv_targets(parsed, session_, geometry_, nullptr, targets, why, qwen4_draft_)) return false;
+            for (size_t layer = 0; layer < targets.size(); ++layer)
+                if (targets[layer].sizes != part_sizes[layer]) { why = "cold checkpoint target sizes differ"; return false; }
             if (!reset(why)) return false;
             state_ = State::failed; // any failure after private reset/apply is fail-stop
             prepared = true;
             if (has_table && !install_positions(positions, why)) return false;
             // Metadata and exact extents are checked before mapping destinations;
             // the streaming callback starts only after the full set is mapped.
-            for (size_t layer = 0; layer < part_sizes.size(); ++layer) {
-                if (layer >= (size_t)session_.qsa_alloc) { why = "cold checkpoint contains an unsupported layer"; return false; }
-                for (const auto& binding : bindings_) {
-                    if (binding->state != &session_.qsa_states[session_.qsa_ord0 + layer]) continue;
-                    if (part_sizes[layer][binding->part] &&
-                        !binding->memory.grow(part_sizes[layer][binding->part])) {
-                        why = "cannot map validated cold prefix"; return false;
-                    }
-                }
-            }
-            if (!conversation_kv_targets(parsed, session_, geometry_, (const QsaState*)nullptr, targets, why)) return false;
-            for (size_t layer = 0; layer < targets.size(); ++layer)
-                if (targets[layer].sizes != part_sizes[layer]) { why = "cold checkpoint target sizes differ"; return false; }
-            return true;
+            return map_prefix(expected_ids.size(), why);
         };
         const SessionRestoreApply apply = [&](size_t layer, size_t part, uint64_t offset, const void* data, size_t n) {
             if (layer >= targets.size()) { error = "branch session: K/V layer outside validated targets"; return false; }
@@ -528,7 +575,8 @@ bool BranchSession::load_inputs(const std::string& path, const std::vector<int32
         counters_.cold_restore_copy_bytes += conversation_detail::completed_copies.bytes-before_copy.bytes;
         counters_.cold_restore_copy_calls += conversation_detail::completed_copies.calls-before_copy.calls;
         for (const auto& target : targets) if (!target.finish(error)) { state_ = State::failed; return false; }
-        if (!conversation_checkpoint_restore_running(image.live, session_, geometry_, error) || !sync(error)) {
+        if (!conversation_checkpoint_restore_running(image.live, session_, geometry_, error) ||
+            !restore_auxiliary(image.auxiliary, error) || !sync(error)) {
             state_ = State::failed; return false;
         }
         ids_.swap(image.live.ids); logits_.swap(next_logits);
@@ -583,15 +631,16 @@ bool BranchSession::audit(const BranchSessionImage& image, const std::string& pa
             const auto& binding = bindings_[i];
             const auto pages = BranchPages::ownership(image->pages[i]);
             uint64_t pool_offset = 0;
-            const auto complete = binding->part == 4 ? result.consumed / shape.idx_block :
-                result.consumed / shape.page_size * shape.page_size;
+            const auto consumed = binding->draft ? result.consumed - 1 : result.consumed;
+            const auto complete = binding->part == 4 ? consumed / shape.idx_block :
+                consumed / shape.page_size * shape.page_size;
             const auto filled = complete * binding->per_cell;
             for (size_t p = 0; p < pages.size(); ++p) {
                 std::vector<uint8_t> bytes;
                 if (!BranchPages::read_page(image->pages[i], p, bytes)) return fail(error, "cannot read saved physical page");
                 BranchAuditRegion region;
                 region.kind = pool_kinds[binding->part]; region.pool = (int64_t)i;
-                region.qsa_ordinal = binding->state - session_.qsa_states;
+                region.qsa_ordinal = binding->draft ? session_.qsa_alloc : binding->state - session_.qsa_states;
                 region.pool_offset = pool_offset; region.bytes_per_cell = binding->per_cell;
                 region.filled_prefix_bytes = pool_offset < filled ? std::min(pages[p].bytes, filled - pool_offset) : 0;
                 region.page = pages[p];
@@ -606,7 +655,8 @@ bool BranchSession::audit(const BranchSessionImage& image, const std::string& pa
         const auto& running = image->running;
         if (!field("gdn", running.gdn) || !field("ple", running.ple) || !field("tails", running.tails) ||
             !field("dead", running.dead) || !field("block_pos", running.block_pos) ||
-            !field("ids", running.ids) || !field("logits", image->logits)) return fail(error, "cannot write running audit bytes");
+            !field("ids", running.ids) || !field("logits", image->logits) ||
+            !field("auxiliary", image->auxiliary)) return fail(error, "cannot write running audit bytes");
         for (const auto& input : image->input_images) {
             const std::vector<int64_t> dimensions{input.start, input.rows, input.grid_width,
                 input.grid_height, input.width, input.pad_token};

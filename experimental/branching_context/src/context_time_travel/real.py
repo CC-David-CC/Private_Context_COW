@@ -620,6 +620,9 @@ class BranchingModel:
                         # this provisional request as a canonical snapshot.
                         check_cancelled()
                 generation_seconds = time.monotonic()-generation_started
+                native_verification = None
+                if execution.get('speculative_depth'):
+                    native_verification = self.backend.last_native_request['verified_target_tokens']
                 consumed_history = prompt_history+tuple(outputs)
                 schedule = self._completed_schedule(schedule,consumed_history)
                 accepted_before=decoder['accepted_in_scope']
@@ -632,8 +635,11 @@ class BranchingModel:
                 if saved.consumed != len(consumed_history):
                     raise IntegrityError('Resident request capture omitted consumed inputs')
             sid = self._publish_feed(snapshot,ids+tuple(outputs),decoder,saved)
-        return dict(snapshot=sid,tokens=outputs,generation_seconds=generation_seconds,
-                    request_seconds=time.monotonic()-started)
+        result = dict(snapshot=sid,tokens=outputs,generation_seconds=generation_seconds,
+                      request_seconds=time.monotonic()-started)
+        if native_verification is not None:
+            result['native_verification_forwards'] = native_verification
+        return result
 
     def run_state_request(self, snapshot, ids, max_steps, *, engine, state, stream,
                           resume=False, on_token=None, cancelled=None, sampling=None,
@@ -946,8 +952,9 @@ class BranchingModel:
         if contract == 'identical-native-operators-v1':
             return 3, validate_operator_schedule
         if contract == DIRECT_RESUME_CONTRACT:
-            return 3, partial(validate_direct_schedule,
-                              prefill=self.profile['execution'].get('prefill_operator','serial-prefill'))
+            execution = self.profile['execution']
+            return 3, partial(validate_direct_schedule, prefill=execution.get('prefill_operator','serial-prefill'),
+                              speculative_depth=execution.get('speculative_depth',0))
         if contract == RESUME_CONTRACT:
             execution = self.profile['execution']
             direct_prefill = execution.get('prefill_operator') if execution.get('generated_operator') == 'direct-decode' else None
@@ -1376,7 +1383,8 @@ class BranchingModel:
         direct_qwen4=(self.profile.get('backend')=='strata'
             and execution.get('resume_contract') in (DIRECT_RESUME_CONTRACT,RESUME_CONTRACT)
             and execution.get('generated_operator')=='direct-decode'
-            and execution.get('state_format') in ('qwen4-gdn-qsa-ple-v1','qwen4-gdn-qsa-ple-mrope-v1')
+            and execution.get('state_format') in ('qwen4-gdn-qsa-ple-v1','qwen4-gdn-qsa-ple-mrope-v1',
+                                                  'qwen4-gdn-qsa-ple-mtp-v1')
             and execution.get('native_request_protocol')=='consumed-greedy-ack-v1')
         if not dense_llama and not direct_qwen4 and (execution.get('resume_contract') not in ('identical-native-operators-v1',RESUME_CONTRACT)
                 or execution.get('generated_operator') != 'normal-verifier-decode'

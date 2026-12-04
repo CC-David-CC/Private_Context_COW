@@ -5,6 +5,7 @@ import struct
 
 
 DIRECT_RESUME_CONTRACT = 'identical-direct-operators-v1'
+MTP_VERIFIED_DECODE = 'mtp-verified-decode'
 
 
 def tokens_digest(ids):
@@ -24,13 +25,18 @@ def validate_operator_schedule(schedule, history, chunk_limit):
     return _validate_schedule(schedule, history, chunk_limit, {'batched-prefill','normal-verifier-decode'})
 
 
-def validate_direct_schedule(schedule, history, chunk_limit, *, prefill='serial-prefill'):
+def validate_direct_schedule(schedule, history, chunk_limit, *, prefill='serial-prefill', speculative_depth=0):
     if type(chunk_limit) is not int or chunk_limit < 1:
         raise ValueError('Invalid direct prefill chunk limit')
     if prefill not in ('serial-prefill', 'layer-prefill'):
         raise ValueError('Invalid direct prefill operator')
+    if type(speculative_depth) is not int or not 0 <= speculative_depth <= 4:
+        raise ValueError('Invalid speculative depth')
+    operators = {prefill, 'direct-decode'}
+    if speculative_depth:
+        operators.add(MTP_VERIFIED_DECODE)
     return _validate_schedule(schedule, history, 1 if prefill == 'serial-prefill' else chunk_limit,
-                              {prefill, 'direct-decode'})
+                              operators, speculative_depth=speculative_depth)
 
 
 def _mixed_token_validator(direct_prefill):
@@ -72,7 +78,7 @@ def validate_input_schedule(schedule, history, chunk_limit, *, direct_prefill=No
     return schedule_digest(schedule)
 
 
-def _validate_schedule(schedule, history, chunk_limit, operators):
+def _validate_schedule(schedule, history, chunk_limit, operators, *, speculative_depth=0):
     if not isinstance(schedule, (list, tuple)) or type(chunk_limit) is not int or chunk_limit <= 0:
         raise ValueError('Missing or invalid native execution schedule')
     position = 0
@@ -90,10 +96,11 @@ def _validate_schedule(schedule, history, chunk_limit, operators):
         if not isinstance(chunks, (list, tuple)) or not chunks:
             raise ValueError('Missing completed native chunks')
         cursor = position
+        maximum = speculative_depth + 1 if event['operator'] == MTP_VERIFIED_DECODE else chunk_limit
         for entry in chunks:
             if (not isinstance(entry, (list, tuple)) or len(entry) != 2
                     or any(type(v) is not int for v in entry)
-                    or entry[0] != cursor or not 0 < entry[1] <= chunk_limit
+                    or entry[0] != cursor or not 0 < entry[1] <= maximum
                     or (event['operator'] in ('normal-verifier-decode', 'direct-decode') and entry[1] != 1)
                     or cursor+entry[1] > position+count):
                 raise ValueError('Invalid completed native chunk boundary')

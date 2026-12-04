@@ -43,11 +43,13 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   int64_t chunk, void* stream,
                   const std::function<bool(const float*, float*, std::string&)>& head_rows,
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
-                  int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract) {
+                  int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract,
+                  QsaState* qwen4_draft, const std::function<uint64_t()>& draft_forward_tokens,
+                  const BranchGreedyWindow& greedy_window, size_t speculative_depth) {
     std::string error;
     // Hot handles belong to this process. File imports also check the native
     // state contract after the API validates the model and execution profile.
-    BranchSession session(state, geometry, std::move(state_contract));
+    BranchSession session(state, geometry, std::move(state_contract), qwen4_draft);
     if (!session.bind(error)) { error_reply(error); return 1; }
     Verifier forward;
     // Strata requires capacity for at least two rows even when run() consumes
@@ -91,8 +93,10 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
               << ",\"capacity\":" << state.max_cells
               << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
     if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
-                            "\"state_format\":\"" << (strata::kernels::mrope_table()
-                                ? "qwen4-gdn-qsa-ple-mrope-v1" : "qwen4-gdn-qsa-ple-v1") << '"';
+                            "\"state_format\":\"" << (qwen4_draft ? "qwen4-gdn-qsa-ple-mtp-v1" :
+                                strata::kernels::mrope_table() ? "qwen4-gdn-qsa-ple-mrope-v1" : "qwen4-gdn-qsa-ple-v1") << '"';
+    if (greedy_window) std::cout << ",\"speculative_operator\":\"mtp-verified-decode\",\"speculative_depth\":"
+                                 << speculative_depth;
     std::cout << '}' << std::endl;
 
     strata::prefill::Prefill batched;
@@ -124,6 +128,9 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
         std::string command;
         in >> command;
         error.clear();
+        if (qwen4_draft && (command == "park" || command == "activate")) {
+            error_reply("Qwen4 draft restoration requires a hot or disk checkpoint"); continue;
+        }
         if (!session.input_images().empty() && (command == "park" || command == "activate")) {
             error_reply("legacy native host cache has no canonical image lookup"); continue;
         }
@@ -1409,6 +1416,47 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::string extra;
             if (!valid || (in >> extra)) { error_reply("invalid greedy request"); continue; }
             const auto start_position = session.ids().size();
+            if (greedy_window) {
+                bool stopped = false;
+                size_t verified = 0, offered = 0;
+                std::vector<std::pair<size_t, size_t>> accepted_windows;
+                try {
+                    const BranchTokenProgress progress = [&](int32_t token, size_t consumed, bool& stop) {
+                        std::cout << "{\"status\":\"token\",\"token\":" << token
+                                  << ",\"consumed\":" << consumed << "}" << std::endl;
+                        std::string acknowledgment;
+                        if (!std::getline(std::cin, acknowledgment) ||
+                            (acknowledgment != "advance" && acknowledgment != "cancel")) return false;
+                        stop = stopped = acknowledgment == "cancel" ||
+                            std::find(eos.begin(), eos.end(), token) != eos.end();
+                        return true;
+                    };
+                    while (!stopped && session.ids().size() - start_position < size_t(limit)) {
+                        const auto position = session.ids().size();
+                        BranchWindowReport report;
+                        if (!greedy_window(session, limit - (position - start_position), eos, progress, report, error) ||
+                            !report.emitted || session.ids().size() != position + report.emitted) {
+                            error_reply(error.empty() ? "invalid native MTP window result" : error); return 1;
+                        }
+                        accepted_windows.emplace_back(position, report.emitted);
+                        verified += report.target_forwards;
+                        offered += report.offered_draft_tokens;
+                    }
+                } catch (const std::exception& e) { error_reply(e.what()); return 1; }
+                direct_tokens += verified;
+                const auto count = session.ids().size() - start_position;
+                std::cout << "{\"status\":\"ok\",\"operator\":\"mtp-verified-decode\",\"position\":" << start_position
+                          << ",\"count\":" << count << ",\"generated\":" << count << ",\"consumed\":" << session.ids().size()
+                          << ",\"forward_tokens\":" << (forward.completed_forward_tokens + direct_tokens + prefill_tokens)
+                          << ",\"verified_target_tokens\":" << verified << ",\"offered_draft_tokens\":" << offered
+                          << ",\"chunks\":[";
+                for (size_t i = 0; i < accepted_windows.size(); ++i) {
+                    if (i) std::cout << ',';
+                    std::cout << '[' << accepted_windows[i].first << ',' << accepted_windows[i].second << ']';
+                }
+                std::cout << "]}" << std::endl;
+                continue;
+            }
             std::vector<int64_t> completed_positions;
             bool ok = true;
             for (int64_t i = 0; i < limit; ++i) {
@@ -1711,6 +1759,8 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
 #else
             std::cout << "null";
 #endif
+            if (qwen4_draft && draft_forward_tokens)
+                std::cout << ",\"draft_forward_tokens\":" << draft_forward_tokens();
             std::cout << "}" << std::endl;
         } else error_reply("unknown command");
     }

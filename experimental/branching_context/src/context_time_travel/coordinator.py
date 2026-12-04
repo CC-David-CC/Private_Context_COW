@@ -1798,6 +1798,8 @@ class ContextCoordinator:
             peer_cache_recovery=feature(True,self._peers is not None,qualification='experimental'),
             prefill_decode_placement=feature(True,self.config.prefill_gpus is not None,qualification='experimental'),
             tokenizer_fastokens=feature(False))
+        if native and all(n is not None and n.get('speculative_depth', 0) > 0 for n in native):
+            features['greedy_mtp']=feature(True,qualification='experimental')
         return dict(workers=workers,features=features,limits=dict(
             ram_cache_bytes=self.config.ram_bytes,disk_cache_bytes=self.config.disk_bytes,
             minimum_available_ram_bytes=self.config.min_available_bytes),
@@ -2456,7 +2458,15 @@ class ContextCoordinator:
                         if transfer is not None: transfer.release();transfer=None
                         pin.__exit__(None,None,None)
         after = model.backend.work_counters()
-        expected = len(job.ids)+len(answer['tokens'])
+        target = len(answer['tokens'])
+        if 'native_verification_forwards' in answer:
+            verified = answer['native_verification_forwards']
+            depth = model.profile.get('execution',{}).get('speculative_depth',0)
+            if (type(depth) is not int or not 1 <= depth <= 4 or type(verified) is not int
+                    or not target <= verified <= target * (depth + 1)):
+                raise InvalidOperation('Invalid native verification work receipt')
+            target = verified
+        expected = len(job.ids)+target
         if after['forward_tokens']-before['forward_tokens'] != expected:
             raise InvalidOperation('Request recomputed a saved prefix or omitted consumed work')
         answer['counter_deltas'] = {k:after[k]-v for k,v in before.items()

@@ -389,9 +389,38 @@ run reached 111.13 tok/s versus 100.82 serial. In the single BF16 coding run,
 depth one reached 94.64 tok/s versus 95.71 serial. Depth four still slowed
 the coding fixture in both formats, at 60.75 tok/s FP8 and 57.01 tok/s BF16.
 
-The greedy verifier remains a local probe. HTTP streaming, stochastic and
-grammar speculation, and strict checkpoint restore with active draft state
-remain to be qualified.
+An opt-in `--mtp-depth` PCC profile now uses the same verified window in the
+native greedy streaming route. Each emitted token is within the target's
+verified prefix. Cancellation restricts the active window to the last
+emitted cell before the worker completes the request. The work receipt
+counts discarded target rows separately from committed output. The native
+probe cancelled at five boundaries for each checkpoint at both 10- and
+2,047-cell prefixes. It recovered serial token IDs and full final logits at
+each boundary and continued from fresh-process disk restores with zero
+prefix forwards.
+
+The draft cache shares the trunk's branch handle and keeps one fewer
+committed cell. Native disk state includes indexed draft K/V, the draft's
+running indexer state, and the final trunk residual needed for the next
+proposal. For both checkpoints, a 2,051-cell test wrote 115,340,200 bytes
+of native state. Hot and cold restoration followed by a four-cell suffix
+reproduced the checkpoint bytes and full logits. The ordinary text codec
+refused the draft-bearing checkpoint before forward work.
+
+With this profile, the authenticated BranchWrite client generated 24 greedy
+tokens in eight verified windows per checkpoint and completed a separate
+grammar-controlled sibling. The source remained fixed. After a server
+restart, the same client continued the greedy branch from the durable shared
+pool. Deliberate numerical eviction required explicit reconstruction of 80
+cells in both runs. The full logits, history, and controller matched the
+saved boundary. The legacy Flash Q4 regression reproduced its original
+248,320 logits byte for byte. The CPU session-file golden bytes and focused
+CUDA page, session, and snapshot tests passed.
+
+The profile speculates on unmasked greedy requests. Grammar selection and
+sampling use the consumed-token controller route with draft state maintained
+for subsequent requests. Speculative grammar and stochastic selection remain
+unqualified.
 
 ## Results
 
@@ -607,4 +636,13 @@ HF_HUB_OFFLINE=1 python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK
   --draft-tail 4 5 123 123 248044 88 248044 248044 88 1045 248319
 python3 tools/test_qwen4_mtp_greedy.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
   "$BUILD/strata-branch" "$WORK/mtp-benchmark"
+python3 tools/test_qwen4_mtp_checkpoint.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
+  "$BUILD/strata-branch" "$WORK/mtp-checkpoint"
+python3 tools/test_qwen4_mtp_checkpoint.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" \
+  "$BUILD/strata-branch" "$WORK/mtp-cancel" --prefix 2047 --speculation-depth 4
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4-mtp.model" "$BUILD/strata-branch" \
+  "$WORK/mtp-profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096 \
+  --prefill-chunk 32 --mtp-depth 4
+PYTHONPATH="$PWD:$PWD/experimental/branching_context/src:$BRANCHWRITE" \
+  python3 tools/test_qwen4_branchwrite_mtp.py "$WORK/mtp-profile.json" "$WORK/mtp-http"
 ```

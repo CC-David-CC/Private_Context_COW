@@ -2,8 +2,10 @@
 #include "strata/core/branch_pages.hpp"
 #include "strata/core/session.hpp"
 #include "strata/core/vision_layout.hpp"
+#include <array>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -52,7 +54,10 @@ struct BranchSessionAudit {
 // This is an optional derived checkpoint, never the authoritative history store.
 class BranchSession {
 public:
-    BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract);
+    // An indexed Qwen4 draft consumes one fewer cell than the trunk. Both
+    // cache components follow the same immutable history and branch handle.
+    BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract,
+                  QsaState* qwen4_draft = nullptr);
     ~BranchSession();
     BranchSession(const BranchSession&) = delete;
     BranchSession& operator=(const BranchSession&) = delete;
@@ -107,6 +112,9 @@ private:
     SessionState& session_;
     ModelGeometry geometry_;
     std::string contract_;
+    QsaState* qwen4_draft_ = nullptr;
+    std::array<std::span<uint8_t>, 4> auxiliary_regions_{};
+    size_t auxiliary_bytes_ = 0;
     std::vector<int64_t> layout_;
     std::vector<std::unique_ptr<Binding>> bindings_;
     BranchDigestWorkspace integrity_; // all-pool scratch reserved before decoding
@@ -116,6 +124,8 @@ private:
     std::vector<int32_t> pending_input_ids_;
     bool install_positions(const VisionLayout& plan, std::string& error);
     bool map_prefix(int64_t tokens, std::string& error);
+    bool capture_auxiliary(std::vector<uint8_t>& data, std::string& error) const;
+    bool restore_auxiliary(std::span<const uint8_t> data, std::string& error);
     BranchSessionCounters counters_;
     State state_ = State::unbound;
     int64_t pending_ = 0;

@@ -45,10 +45,13 @@ def main():
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--reasoning-effort', choices=('off', 'low', 'high', 'xhigh'), default='off')
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
+    parser.add_argument('--mtp-depth', type=int, choices=range(1, 5), help='Pin greedy MTP verification depth')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
     if not 1 <= args.prefill_chunk <= args.capacity:
         parser.error('--prefill-chunk must be within the context capacity')
+    if args.images and args.mtp_depth:
+        parser.error('MTP verification currently supports native text input')
     root = Path(__file__).resolve().parents[1]
     checkpoint = args.checkpoint.resolve(strict=True)
     plan = args.model_plan.resolve(strict=True)
@@ -63,6 +66,10 @@ def main():
     with plan.open(encoding='utf-8') as stream:
         if stream.readline().split() != ['strata-qwen4-model-v1', model.precision]:
             raise ValueError('Model plan precision differs from the source checkpoint')
+        if args.mtp_depth:
+            placements = {line.split()[1] for line in stream if line.startswith('mtp/')}
+            if placements != {'device'}:
+                raise ValueError('MTP profiles require a model plan written with --mtp-device')
 
     metadata = set(IDENTITY_FILES) | {'model.safetensors.index.json'}
     files = {checkpoint/name for name in metadata} | {tensor.path for tensor in model.source_tensors.values()}
@@ -84,6 +91,8 @@ def main():
         command += ['--prefill-chunk',str(args.prefill_chunk)]
     if args.images:
         command.append('--vision')
+    if args.mtp_depth:
+        command.extend(['--mtp-depth', str(args.mtp_depth)])
     execution = dict(sut_command=command,
         oracle_command=[str(binary),'--qwen4-logits',str(checkpoint),str(plan)],
         capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=args.prefill_chunk,
@@ -100,6 +109,10 @@ def main():
         rope_base=str(architecture['rope_parameters']['rope_theta']), yarn='model-default',
         tokenizer_identity=weights, template_identity='exact-token-ids/no-template',
         input_kind='token_ids', adapters=[], attention='causal-qsa-indexed', state_kind='qwen4-gdn-qsa-ple-v1')
+    if args.mtp_depth:
+        execution.update(state_format='qwen4-gdn-qsa-ple-mtp-v1',
+            speculative_operator='mtp-verified-decode', speculative_depth=args.mtp_depth)
+        contract['state_kind'] = execution['state_format']
     if args.images:
         execution.update(state_format='qwen4-gdn-qsa-ple-mrope-v1',
             resume_contract='identical-mixed-native-operators-v1',

@@ -184,3 +184,19 @@ explicit reconstruction after checkpoint eviction.
 
 See the [BranchWrite image procedure](QWEN4-35B-A3B-LOADING.md#branchwrite-still-image-workflow)
 and the [live client probe](../tools/test_qwen4_branchwrite_image.py).
+
+## Qwen4 greedy MTP profile
+
+Generate an optional device-resident draft plan with `--mtp-device` and a
+pinned text profile with `--mtp-depth 1` through `--mtp-depth 4`. Discovery
+reports `greedy_mtp` and the worker's checked speculative depth. Unmasked
+greedy requests use `mtp-verified-decode`. Constrained and sampled requests
+keep the existing consumed-token route. The client uses the same generation
+endpoints, progress messages, and cancellation acknowledgment.
+
+The new `qwen4-gdn-qsa-ple-mtp-v1` checkpoint includes the indexed draft cache
+and the trunk's last residual. Its execution receipts identify completed
+verified windows and count all actual target forwards during the request.
+Start a new branch under the pinned mode or explicitly reconstruct compatible
+retained input and controller state. Other profiles require their original
+checkpoint codec. Native RAM parking of the draft remains unavailable.

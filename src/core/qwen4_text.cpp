@@ -54,15 +54,15 @@ struct SessionResources {
 struct SessionSizes {
     uint64_t state, embedding, logits, experts, parts, ple, batch, positions, window;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, bool verify)
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify)
         : state(session_bytes(m.geometry(), cells, m.experts_used())),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
           experts(m.experts_used() * m.geometry().n_ff * sizeof(float)),
           parts(m.experts_used() * embedding),
           ple(ple_run_scratch_bytes({int(m.geometry().n_embd), int(m.geometry().hc)})),
-          batch(chunk > 1 ? chunk * m.geometry().hc * embedding : 0),
-          positions(vision ? cells * 3 * sizeof(int32_t) : 0), window(verify ? chunk : 0) {}
+          batch(std::max(chunk, verify) > 1 ? std::max(chunk, verify) * m.geometry().hc * embedding : 0),
+          positions(vision ? cells * 3 * sizeof(int32_t) : 0), window(verify) {}
 
     uint64_t total() const {
         return state + 2 * embedding + logits + experts + parts + ple + batch + positions +
@@ -71,11 +71,12 @@ struct SessionSizes {
 };
 
 using SaveWindowRow = std::function<void(size_t row, int64_t layer)>;
+using TeachDraft = std::function<bool(int32_t token, int64_t position, const float* residual, std::string&)>;
 
 class DirectTextSession {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
-                      bool vision = false, bool verify = false)
+                      bool vision = false, int64_t verify = 0)
         : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify),
           buffers_(sizes_.total(), device) {
         auto& s = resources_.state;
@@ -112,7 +113,7 @@ public:
     }
 
     bool forward(std::span<const int32_t> tokens, int64_t position, std::span<float> frontier, std::string& error,
-                 bool prefill = false, std::span<const float* const> image_rows = {}) {
+                 bool prefill = false, std::span<const float* const> image_rows = {}, const TeachDraft& teach = {}) {
         if (tokens.empty() || position < 0 || position >= state().max_cells ||
             tokens.size() > size_t(state().max_cells - position) ||
             (!frontier.empty() && frontier.size_bytes() != sizes_.logits)) {
@@ -129,11 +130,16 @@ public:
         const auto& g = model_.geometry();
         const auto& w = model_.weights();
         try {
-            if (prefill && residuals_) {
+            if (prefill && chunk_ > 1) {
                 while (!tokens.empty()) {
                     const auto count = std::min(tokens.size(), size_t(chunk_));
                     const auto rows = image_rows.empty() ? image_rows : image_rows.first(count);
-                    if (!prefill_layers(tokens.first(count), position, rows, error)) return false;
+                    if (teach && position && !teach(tokens.front(), position - 1, s.R, error)) return false;
+                    if (!prefill_layers(tokens.first(count), position, rows, error, nullptr, bool(teach))) return false;
+                    if (teach) {
+                        for (size_t i = 1; i < count; ++i)
+                            if (!teach(tokens[i], position + i - 1, residuals_ + (i - 1) * g.hc_dim(), error)) return false;
+                    }
                     forward_tokens_ += count;
                     position += count;
                     tokens = tokens.subspan(count);
@@ -142,6 +148,7 @@ public:
             } else {
                 for (size_t i = 0; i < tokens.size(); ++i) {
                     const auto token = tokens[i];
+                    if (teach && position && !teach(token, position - 1, s.R, error)) return false;
                     if (!embed(token, s.R, image_rows.empty() ? nullptr : image_rows[i], error)) return false;
                     qwen4_ngram_embedding(model_, token, s.ple_prev, s.ple.emb_dev, stream());
                     if (!session_token(w, g, position++, 0, s, nullptr, stream(), false, error, &experts_)) return false;
@@ -217,7 +224,8 @@ private:
     }
 
     bool prefill_layers(std::span<const int32_t> tokens, int64_t position,
-                        std::span<const float* const> image_rows, std::string& error, const SaveWindowRow* save = nullptr) {
+                        std::span<const float* const> image_rows, std::string& error, const SaveWindowRow* save = nullptr,
+                        bool retain_residuals = false) {
         const auto& g = model_.geometry();
         auto& s = state();
         const auto width = g.hc_dim();
@@ -236,7 +244,7 @@ private:
                 }
                 if (!session_layer_token(model_.weights(), g, layer, position + i, 0, s, nullptr, stream(),
                                          error, &experts_)) return false;
-                if (layer + 1 < g.n_layers || save)
+                if (layer + 1 < g.n_layers || save || retain_residuals)
                     check(cudaMemcpyAsync(row, s.R, bytes, cudaMemcpyDeviceToDevice, stream()));
                 if (save && i + 1 < tokens.size()) (*save)(i, layer);
                 if (is_qsa_layer(g, layer)) check(cudaStreamSynchronize(stream()));
@@ -325,6 +333,7 @@ public:
 
     const float* residual() const { return resources_.state.R; }
     uint64_t forward_tokens() const { return forward_tokens_; }
+    QsaState& qsa() { return resources_.state.qsa_states[0]; }
 
 private:
     float* allocate(uint64_t bytes) { return static_cast<float*>(buffers_.alloc(bytes)); }
@@ -425,6 +434,84 @@ int32_t greedy(std::span<const float> logits) {
         throw std::runtime_error("nonfinite or empty Qwen4 greedy frontier");
     return std::distance(logits.begin(), std::max_element(logits.begin(), logits.end()));
 }
+
+class DirectMtpWindow {
+public:
+    DirectMtpWindow(DirectTextSession& target, DirectDraftSession& draft, const Qwen4Model& model,
+                    size_t depth, int device)
+        : target_(target), draft_(draft), snapshots_(target.state(), model.geometry(), depth, device), depth_(depth),
+          vocab_(model.vocabulary()), frontiers_((depth + 1) * vocab_),
+          draft_logits_(vocab_), final_(vocab_) {}
+
+    bool run(BranchSession& branch, size_t limit, std::span<const int32_t> eos, const BranchTokenProgress& progress,
+             BranchWindowReport& report, std::string& error) {
+        const auto position = branch.ids().size();
+        const auto is_eos = [&](int32_t token) { return std::find(eos.begin(), eos.end(), token) != eos.end(); };
+        const auto anchor = greedy(branch.logits());
+        const size_t reserve = is_eos(anchor) ? 1 : std::min(depth_ + 1, limit);
+        if (!reserve || !branch.begin(position, reserve, error)) return false;
+        std::vector<int32_t> tokens{anchor};
+        const auto draft_frontier = reserve > 1 ? std::span(draft_logits_) : std::span<float>{};
+        if (!draft_.forward(anchor, position - 1, target_.state().R, draft_frontier, error)) return false;
+        for (size_t i = 1; i < reserve; ++i) {
+            tokens.push_back(greedy(draft_logits_));
+            if (is_eos(tokens.back()) || i + 1 == reserve) break;
+            if (i == 1) {
+                draft_prefix_.ids.assign(branch.ids().begin() + 1, branch.ids().end());
+                draft_prefix_.ids.push_back(anchor);
+                if (!draft_.capture_prefix(draft_prefix_, error)) return false;
+            }
+            if (!draft_.forward(tokens.back(), position + i - 1, draft_.residual(), draft_logits_, error)) return false;
+        }
+        if (tokens.size() > 2 && !draft_.restore_prefix(draft_prefix_, error)) return false;
+
+        size_t verified = 1;
+        if (tokens.size() == 1) {
+            if (!target_.forward(tokens, position, frontier(0), error)) return false;
+        } else {
+            const SaveWindowRow save = [&](size_t row, int64_t layer) { snapshots_.save(row, layer, target_.stream()); };
+            if (!target_.verify(tokens, position, std::span(frontiers_).first(tokens.size() * vocab_), save, error))
+                return false;
+            for (; verified < tokens.size(); ++verified)
+                if (tokens[verified] != greedy(frontier(verified - 1))) break;
+        }
+
+        size_t emitted = 0;
+        for (; emitted < verified;) {
+            bool stop = false;
+            const auto token = tokens[emitted++];
+            if (!progress(token, position + emitted, stop)) {
+                error = "invalid MTP window acknowledgment";
+                return false;
+            }
+            if (stop) break;
+        }
+        if (emitted < reserve && !branch.restrict_text_window(emitted, [&] {
+                if (emitted < tokens.size())
+                    snapshots_.restore(emitted - 1, position + emitted, target_.verified_residual(emitted - 1),
+                        emitted > 1 ? tokens[emitted - 2] : branch.ids().back(), tokens[emitted - 1], target_.stream());
+                return true;
+            }, error)) return false;
+        for (size_t i = 1; i < emitted; ++i)
+            if (!draft_.forward(tokens[i], position + i - 1, target_.verified_residual(i - 1), {}, error)) return false;
+
+        report = {emitted, tokens.size(), tokens.size() - 1};
+        const auto accepted = frontier(emitted - 1);
+        std::copy(accepted.begin(), accepted.end(), final_.begin());
+        tokens.resize(emitted);
+        return branch.finish(tokens, final_, error);
+    }
+
+private:
+    std::span<float> frontier(size_t row) { return std::span(frontiers_).subspan(row * vocab_, vocab_); }
+
+    DirectTextSession& target_;
+    DirectDraftSession& draft_;
+    DirectWindowSnapshots snapshots_;
+    size_t depth_, vocab_;
+    std::vector<float> frontiers_, draft_logits_, final_;
+    ConversationCheckpoint draft_prefix_;
+};
 
 } // namespace
 
@@ -531,7 +618,7 @@ int qwen4_greedy_probe(int argc, char** argv) {
         if (capacity > size_t(model.max_context()) || std::any_of(prompt.begin(), prompt.end(), invalid_id) ||
             std::any_of(eos.begin(), eos.end(), invalid_id)) throw std::invalid_argument("context or token outside model limit");
         if (depth && !model.draft()) throw std::invalid_argument("Qwen4 MTP requires a model plan with --mtp-device");
-        DirectTextSession target(model, capacity, 0, depth + 1, false, depth != 0);
+        DirectTextSession target(model, capacity, 0, depth + 1, false, depth ? depth + 1 : 0);
         BranchSession trunk(target.state(), model.geometry(), "qwen4-greedy-thread-v1");
         std::unique_ptr<DirectDraftSession> draft;
         std::unique_ptr<DirectWindowSnapshots> snapshots;
@@ -646,9 +733,9 @@ int qwen4_greedy_probe(int argc, char** argv) {
 }
 
 int qwen4_branch(int argc, char** argv) {
-    if (argc < 5 || argc > 10) {
+    if (argc < 5 || argc > 11) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
-                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--vision]\n";
+                     " [--prefill-chunk SIZE] [--gpu ORDINAL] [--vision | --mtp-state | --mtp-depth DEPTH]\n";
         return 2;
     }
     try {
@@ -656,17 +743,26 @@ int qwen4_branch(int argc, char** argv) {
         int device = 0;
         int64_t chunk = 1;
         bool vision = false;
+        bool mtp_state = false;
+        int32_t depth = 0;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vision") { vision = true; continue; }
+            if (option == "--mtp-state") { mtp_state = true; continue; }
             if (++i == argc) throw std::invalid_argument("missing Qwen4 worker option value");
             const auto value = parse_id(argv[i]);
             if (option == "--gpu") device = value;
             else if (option == "--prefill-chunk") chunk = value;
+            else if (option == "--mtp-depth") {
+                if (value < 1 || value > 4) throw std::invalid_argument("Qwen4 MTP depth must be between 1 and 4");
+                depth = value;
+                mtp_state = true;
+            }
             else throw std::invalid_argument("unknown Qwen4 worker option");
         }
         if (chunk < 1 || chunk > capacity)
             throw std::invalid_argument("Qwen4 prefill chunk exceeds the context capacity");
+        if (vision && mtp_state) throw std::invalid_argument("Qwen4 draft state currently requires text input");
         const auto checkpoint = std::filesystem::canonical(argv[2]);
         std::ifstream plan_file(argv[3], std::ios::binary);
         if (!plan_file) throw std::runtime_error("cannot open Qwen4 model plan");
@@ -674,17 +770,35 @@ int qwen4_branch(int argc, char** argv) {
         std::istringstream plan(plan_bytes);
         const Qwen4Model model(checkpoint, plan, device, 2ull << 30);
         if (capacity < 1 || capacity > model.max_context()) throw std::invalid_argument("invalid Qwen4 context capacity");
+        if (mtp_state && !model.draft()) throw std::invalid_argument("Qwen4 draft state requires a model plan with --mtp-device");
         const auto plan_tag = session_hash64(plan_bytes.data(), plan_bytes.size(), 0);
         const auto state_contract = "qwen4-gdn-qsa-ple-v1/rope-fp32/" + model.precision() + "/" +
             checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk) +
-            (vision ? "/mrope" : "");
-        DirectTextSession run(model, capacity, device, chunk, vision);
+            (vision ? "/mrope" : mtp_state ? "/indexed-mtp" : "");
+        DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0);
+        std::unique_ptr<DirectDraftSession> draft;
+        std::unique_ptr<DirectMtpWindow> window;
+        TeachDraft teach;
+        BranchGreedyWindow speculate;
+        if (mtp_state) {
+            draft = std::make_unique<DirectDraftSession>(model, *model.draft(), capacity, device);
+            teach = [&](int32_t token, int64_t position, const float* residual, std::string& error) {
+                return draft->forward(token, position, residual, {}, error);
+            };
+        }
+        if (depth) {
+            window = std::make_unique<DirectMtpWindow>(run, *draft, model, depth, device);
+            speculate = [&](auto& branch, auto limit, auto eos, const auto& progress, auto& report, auto& error) {
+                return window->run(branch, limit, eos, progress, report, error);
+            };
+        }
         ExpertDispatch dispatch{};
         return branch_driver(model.weights(), model.geometry(), run.state(), {}, nullptr, nullptr, nullptr,
                              dispatch, 0, nullptr, nullptr, nullptr, chunk, run.stream(), {}, {}, {}, 0,
                              [&](auto tokens, auto position, bool prefill, auto image_rows, auto frontier, auto& error) {
-                                 return run.forward(tokens, position, frontier, error, prefill, image_rows);
-                             }, state_contract);
+                                 return run.forward(tokens, position, frontier, error, prefill, image_rows, teach);
+                             }, state_contract, draft ? &draft->qsa() : nullptr,
+                             [&]() { return draft ? draft->forward_tokens() : 0; }, speculate, depth);
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 branch initialization failed: " << error.what() << '\n';
         return 1;

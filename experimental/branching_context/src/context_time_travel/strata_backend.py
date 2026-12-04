@@ -29,7 +29,7 @@ import weakref
 from .store import IntegrityError, InvalidOperation
 from .pools import normalize_gpu_selection
 from .input_spans import InputHistory
-from .execution_receipt import DIRECT_RESUME_CONTRACT, validate_direct_schedule
+from .execution_receipt import DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE, validate_direct_schedule
 from .vision_execution import (VISION_PROTOCOL, RESUME_CONTRACT, POSITION_CONVENTION,
                                input_binding, placements, validate_boundary)
 
@@ -307,12 +307,15 @@ class _NativeRequest:
 
     def _finish(self, response, *, cancelled=False):
         execution = self.backend.profile['execution']
-        operator = execution.get('generated_operator', 'normal-verifier-decode')
+        operator = execution.get('speculative_operator', execution.get('generated_operator', 'normal-verifier-decode'))
+        speculative = operator == MTP_VERIFIED_DECODE
+        target_work = response.get('verified_target_tokens') if speculative else self.count
         if (response.get('status') != 'ok' or response.get('operator') != operator
                 or type(response.get('generated')) is not int or response['generated'] != self.count
                 or type(response.get('consumed')) is not int or response['consumed'] != self.initial+self.count
                 or type(response.get('forward_tokens')) is not int
-                or response['forward_tokens']-self.before_work != self.count
+                or type(target_work) is not int or target_work < self.count
+                or response['forward_tokens']-self.before_work != target_work
                 or (self.count < self.limit and not cancelled and self.last_token not in self.eos)):
             raise IntegrityError('Incomplete or inconsistent native request completion')
         from .execution_receipt import tokens_digest, validate_operator_schedule
@@ -324,9 +327,16 @@ class _NativeRequest:
         try:
             local = dict(receipt, position=0,
                          chunks=[[p-self.initial,n] for p,n in receipt['chunks']])
-            validate = (validate_direct_schedule if operator == 'direct-decode'
+            depth = execution.get('speculative_depth', 0)
+            validate = (partial(validate_direct_schedule, speculative_depth=depth)
+                        if operator in ('direct-decode', MTP_VERIFIED_DECODE)
                         else validate_operator_schedule)
             validate([local],self.tokens,1)
+            if speculative:
+                offered = response.get('offered_draft_tokens')
+                windows = len(local['chunks'])
+                if type(offered) is not int or offered != target_work - windows or target_work > windows * (depth + 1):
+                    raise ValueError('Inconsistent speculative work receipt')
         except (ValueError,TypeError) as error:
             raise IntegrityError('Missing or invalid native request receipt') from error
         self.backend.last_execution_receipt = receipt
@@ -592,6 +602,13 @@ class StrataBackend:
             if args[:1] != ['--vision']:
                 raise IntegrityError('Qwen4 mixed worker command omits its position table')
             args = args[1:]
+        depth = execution.get('speculative_depth', 0)
+        if type(depth) is not int or not 0 <= depth <= 4 or (depth and mixed):
+            raise IntegrityError('Invalid Qwen4 speculative depth')
+        if depth:
+            if args[:2] != ['--mtp-depth', str(depth)] or execution.get('speculative_operator') != MTP_VERIFIED_DECODE:
+                raise IntegrityError('Qwen4 worker command omits the pinned MTP depth')
+            args = args[2:]
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
             raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']

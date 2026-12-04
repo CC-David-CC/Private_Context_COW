@@ -377,7 +377,8 @@ bool conversation_snapshot_validate(const SavedConversation& image, const Sessio
 }
 
 bool conversation_snapshot_validate_meta(const SavedConversation& image, const SessionState& ss,
-                                         const ModelGeometry& g, const QsaState* draft, std::string& error) {
+                                         const ModelGeometry& g, const QsaState* draft, std::string& error,
+                                         const QsaState* indexed_draft) {
     if (!image.stage_images.empty() || !image.live.stage_parts.empty())
         return fail(error, "split-stage data cannot be restored as one running session");
     if (image.geometry != geometry_key(g)) return fail(error, "incompatible runtime geometry");
@@ -386,10 +387,13 @@ bool conversation_snapshot_validate_meta(const SavedConversation& image, const S
     const ConversationView view{image.live.ids, image.live.imgs, image.checkpoints, image.cvec};
     if (!view_validate(view, ss, g, error) || !conversation_checkpoint_validate(image.live, ss, g, error)) return false;
     const size_t layers = owned_qsa(ss);
-    if (image.kv.size() != layers + (draft ? 1 : 0)) return fail(error, "invalid K/V layer count");
+    if ((draft && indexed_draft) || image.kv.size() != layers + ((draft || indexed_draft) ? 1 : 0))
+        return fail(error, "invalid K/V layer count");
     const int64_t upto = (int64_t)image.live.ids.size();
     for (size_t j = 0; j < layers; ++j)
         if (!conversation_kv_validate_meta(image.kv[j], owned(ss, j), g, upto, true, error)) return false;
+    if (indexed_draft)
+        return conversation_kv_validate_meta(image.kv.back(), *indexed_draft, g, std::max<int64_t>(0, upto - 1), true, error);
     return !draft || conversation_kv_validate_meta(image.kv.back(), *draft, g, upto, false, error);
 }
 

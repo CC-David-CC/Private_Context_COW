@@ -104,7 +104,8 @@ bool same_checkpoint(const ConversationCheckpoint& a, const ConversationCheckpoi
 
 bool same(const SavedConversation& a, const SavedConversation& b) {
     if (a.geometry != b.geometry || a.layer_lo != b.layer_lo || a.layer_hi != b.layer_hi || a.cvec != b.cvec ||
-        !same_checkpoint(a.live, b.live) || a.checkpoints.size() != b.checkpoints.size() || a.kv.size() != b.kv.size())
+        a.auxiliary != b.auxiliary || !same_checkpoint(a.live, b.live) ||
+        a.checkpoints.size() != b.checkpoints.size() || a.kv.size() != b.kv.size())
         return false;
     for (size_t i = 0; i < a.checkpoints.size(); ++i)
         if (!same_checkpoint(a.checkpoints[i], b.checkpoints[i])) return false;
@@ -189,6 +190,37 @@ int main() {
         check(session_file_read(good.string(), id, back, read, error), "read succeeds");
         check(read == written, "read reports the file size");
         check(same(original, back), "round trip is identical");
+    }
+    {
+        const auto path = dir / "auxiliary.bin";
+        const SessionFileIdentity auxiliary_id{id.model, id.config + 1};
+        SavedConversation needle = original;
+        needle.auxiliary = bytes_of(32768 + 4, 91);
+        size_t bytes = 0;
+        check(session_file_write(path.string(), needle, auxiliary_id, bytes, error), "write checked auxiliary state");
+        check(bytes == written + 8 + needle.auxiliary.size(), "auxiliary state extends only the selected profile");
+        SessionReadLimits limits;
+        limits.auxiliary_bytes = needle.auxiliary.size();
+        SavedConversation loaded;
+        error.clear();
+        check(!session_file_read(path.string(), id, loaded, bytes, error, limits), "refuse another profile before restore");
+        error.clear();
+        check(!session_file_read(path.string(), auxiliary_id, loaded, bytes, error), "ordinary reader refuses auxiliary payload");
+        error.clear();
+        ++limits.auxiliary_bytes;
+        check(!session_file_read(path.string(), auxiliary_id, loaded, bytes, error, limits), "refuse wrong running-state extent");
+        error.clear();
+        --limits.auxiliary_bytes;
+        check(session_file_read(path.string(), auxiliary_id, loaded, bytes, error, limits) && same(needle, loaded),
+              "round trip auxiliary state and primary content");
+        bool prepared = false;
+        const auto prepare = [&](const SavedConversation& meta, const auto&, std::string&) {
+            prepared = meta.auxiliary == needle.auxiliary;
+            return prepared;
+        };
+        const auto apply = [](size_t, size_t, uint64_t, const void*, size_t) { return true; };
+        check(session_file_restore_streamed(path.string(), auxiliary_id, limits, prepare, apply, loaded, bytes, error) &&
+              prepared && loaded.auxiliary == needle.auxiliary, "streamed restore validates auxiliary state before applying K/V");
     }
 #ifndef _WIN32
     // A path replacement between validation and application must not switch the restore to another inode.

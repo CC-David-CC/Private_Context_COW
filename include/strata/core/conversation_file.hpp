@@ -215,6 +215,9 @@ struct SessionReadLimits {
     std::optional<std::pair<int64_t, int64_t>> layer_range;
     // the most bytes of each running-state array (gdn, ple, tails, dead, block_pos), live and per checkpoint
     std::array<uint64_t, 5> max_state_bytes{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+    // Exact bytes required by the checked profile's optional running component.
+    // Zero selects the original payload with no auxiliary section.
+    uint64_t auxiliary_bytes = 0;
     // per K/V layer (the QSA layers, then the draft): the most bytes of each part (k, v, k_scale, v_scale, pooled).
     // A layer past the end of the list is bounded by the payload only.
     std::vector<std::array<uint64_t, 5>> max_kv_bytes;

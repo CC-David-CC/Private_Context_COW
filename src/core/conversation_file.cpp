@@ -703,6 +703,7 @@ void put_payload(Out& o, const SavedConversation& s, const std::vector<SessionKv
     put_checkpoint(o, s.live);
     o.u64(s.checkpoints.size());
     for (const auto& c : s.checkpoints) put_checkpoint(o, c);
+    if (!s.auxiliary.empty()) o.vec(s.auxiliary);
     if (sources) {
         o.u64(sources->size());
         for (const auto& k : *sources) {
@@ -791,6 +792,9 @@ bool get_meta_prefix(In& in, SavedConversation& s) {
     if (!in.count(n, 72, in.limits.max_checkpoints)) return false;
     s.checkpoints.resize((size_t)n);
     for (auto& c : s.checkpoints) if (!get_checkpoint(in, c)) return false;
+    if (in.limits.auxiliary_bytes && (!in.vec(s.auxiliary, in.limits.auxiliary_bytes) ||
+                                    s.auxiliary.size() != in.limits.auxiliary_bytes))
+        return in.fail("auxiliary running-state extent differs from the profile");
     if (in.expected_meta) {
         const auto& e = *in.expected_meta;
         auto same_cp = [](const ConversationCheckpoint& a, const ConversationCheckpoint& b) {
@@ -798,7 +802,7 @@ bool get_meta_prefix(In& in, SavedConversation& s) {
                    a.tails == b.tails && a.dead == b.dead && a.block_pos == b.block_pos && a.used == b.used;
         };
         if (s.geometry != e.geometry || s.layer_lo != e.layer_lo || s.layer_hi != e.layer_hi || s.cvec != e.cvec ||
-            !same_cp(s.live, e.live) || s.checkpoints.size() != e.checkpoints.size())
+            !same_cp(s.live, e.live) || s.auxiliary != e.auxiliary || s.checkpoints.size() != e.checkpoints.size())
             return in.fail("state metadata differs from validation pass");
         for (size_t i = 0; i < s.checkpoints.size(); ++i)
             if (!same_cp(s.checkpoints[i], e.checkpoints[i])) return in.fail("checkpoint metadata differs from validation pass");
@@ -852,23 +856,8 @@ bool get_payload_streamed(In& in, SavedConversation& s, const SessionRestoreAppl
 }
 
 bool get_payload(In& in, SavedConversation& s) {
-    for (auto& g : s.geometry) if (!in.i64(g)) return false;
-    // checked before any state array is read: a file of another geometry allocates nothing
-    if (in.limits.geometry && *in.limits.geometry != s.geometry)
-        return in.fail("saved with another model geometry than this runtime's");
-    uint64_t cvec = 0;
-    if (!in.i64(s.layer_lo) || !in.i64(s.layer_hi) || !in.u64(cvec)) return false;
-    if (in.limits.layer_range &&
-        (in.limits.layer_range->first != s.layer_lo || in.limits.layer_range->second != s.layer_hi))
-        return in.fail("saved with another layer range than this runtime's");
-    if (cvec > 1) return in.fail("invalid cvec flag");
-    s.cvec = cvec == 1;
-    if (!get_checkpoint(in, s.live)) return false;
+    if (!get_meta_prefix(in, s)) return false;
     uint64_t n = 0;
-    // a checkpoint is at least 8 counts + used = 72 bytes; a K/V layer at least 7 + 5 = 96
-    if (!in.count(n, 72, in.limits.max_checkpoints)) return false;
-    s.checkpoints.resize((size_t) n);
-    for (auto& c : s.checkpoints) if (!get_checkpoint(in, c)) return false;
     if (!in.count(n, 96, in.limits.max_kv_layers)) return false;
     s.kv.resize((size_t) n);
     for (auto& k : s.kv) {
@@ -1098,6 +1087,7 @@ uint64_t session_read_max_file_bytes(const SessionReadLimits& l) {
     uint64_t n = kHeader + kTrailer + 18 * 8 + 3 * 8;             // geometry, layer range, cvec
     n = sat_add(n, cp);                                            // live
     n = sat_add(n, sat_add(8, sat_mul(l.max_checkpoints, cp)));    // checkpoints
+    if (l.auxiliary_bytes) n = sat_add(n, sat_add(8, l.auxiliary_bytes));
     n = sat_add(n, 8);
     for (uint64_t i = 0; i < l.max_kv_layers; ++i) {
         n = sat_add(n, 7 * 8);
@@ -1120,7 +1110,7 @@ uint64_t session_read_stream_peak_bytes(uint64_t file_bytes, const SessionReadLi
     for (uint64_t b : limits.max_state_bytes) cp = sat_add(cp, b);
     cp = sat_add(cp, 64);
     const uint64_t checkpoints = limits.max_checkpoints == UINT64_MAX ? file_bytes : sat_mul(limits.max_checkpoints, cp);
-    n = sat_add(n, sat_mul(2, std::min(sat_add(cp, checkpoints), file_bytes)));
+    n = sat_add(n, sat_mul(2, std::min(sat_add(sat_add(cp, checkpoints), limits.auxiliary_bytes), file_bytes)));
     n = sat_add(n, sat_mul(file_bytes / kBlock + 1, 6 * sizeof(uint64_t)));
     return n;
 }

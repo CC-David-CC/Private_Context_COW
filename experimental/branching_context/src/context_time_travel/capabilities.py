@@ -6,7 +6,7 @@ model/profile, payload, controller and input checks still apply at admission.
 from dataclasses import asdict, dataclass
 import re
 
-from .execution_receipt import DIRECT_RESUME_CONTRACT
+from .execution_receipt import DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE
 
 
 class CapabilityError(ValueError):
@@ -31,10 +31,13 @@ class NativeCapabilities:
     native_residency: bool = False
     physical_prefix_sharing: bool = False
     worker_topology: str = 'independent'
+    speculative_depth: int = 0
 
     def to_json(self):
         result = asdict(self)
         result['inputs'] = list(self.inputs)
+        if not self.speculative_depth:
+            result.pop('speculative_depth')
         return result
 
 
@@ -88,7 +91,15 @@ def describe_strata(profile, ready):
                 or (ready.get('prefill_operator'), ready.get('generated_operator')) != (prefill, operator)):
             raise CapabilityError('Native capability differs from the pinned token operators')
     state_format = e.get('state_format', 'execution-profile-bound') if direct else 'execution-profile-bound'
-    qwen4_state = 'qwen4-gdn-qsa-ple-mrope-v1' if mixed else 'qwen4-gdn-qsa-ple-v1'
+    depth = e.get('speculative_depth', 0)
+    if (type(depth) is not int or not 0 <= depth <= 4
+            or (depth and (not direct or mixed or e.get('speculative_operator') != MTP_VERIFIED_DECODE
+                or ready.get('speculative_operator') != MTP_VERIFIED_DECODE
+                or type(ready.get('speculative_depth')) is not int or ready['speculative_depth'] != depth))
+            or (not depth and (e.get('speculative_operator') or ready.get('speculative_operator')))):
+        raise CapabilityError('Native MTP capability differs from the pinned profile')
+    qwen4_state = ('qwen4-gdn-qsa-ple-mtp-v1' if depth else
+                   'qwen4-gdn-qsa-ple-mrope-v1' if mixed else 'qwen4-gdn-qsa-ple-v1')
     if direct and (mixed or state_format != 'execution-profile-bound') and (
             state_format != qwen4_state or ready.get('state_format') != state_format):
         raise CapabilityError('Native checkpoint codec differs from the pinned profile')
@@ -104,7 +115,7 @@ def describe_strata(profile, ready):
         profile['execution_profile_id'], ('text', 'image') if mixed else ('text',),
         state_format, e['resume_contract'], e['capacity'],
         e.get('sampling_protocol'), e.get('selected_token_protocol'),
-        e.get('grammar_selection_protocol'), native_residency=True)
+        e.get('grammar_selection_protocol'), native_residency=True, speculative_depth=depth)
 
 
 def feature(supported, enabled=None, *, qualification='startup-checked'):

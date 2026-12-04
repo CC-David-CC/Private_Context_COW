@@ -38,7 +38,8 @@ struct ConversationKvTarget {
     bool finish(std::string& error) const;
 };
 bool conversation_kv_targets(const SavedConversation& image, const SessionState& session, const ModelGeometry& g,
-                             const QsaState* draft, std::vector<ConversationKvTarget>& targets, std::string& error);
+                             const QsaState* draft, std::vector<ConversationKvTarget>& targets, std::string& error,
+                             const QsaState* indexed_draft = nullptr);
 // Diagnostic read-back after a synchronized restore. Uses 64 KiB of stack
 // workspace, compares authoritative bytes and resident draft-ring pages, and
 // fingerprints the authoritative payload only. Never changes model state.
@@ -136,7 +137,8 @@ bool conversation_snapshot_save(SavedConversation& image, const ConversationView
 bool conversation_snapshot_validate(const SavedConversation& image, const SessionState& session,
                                     const ModelGeometry& g, const QsaState* draft, std::string& error);
 bool conversation_snapshot_validate_meta(const SavedConversation& image, const SessionState& session,
-                                         const ModelGeometry& g, const QsaState* draft, std::string& error);
+                                         const ModelGeometry& g, const QsaState* draft, std::string& error,
+                                         const QsaState* indexed_draft = nullptr);
 ConversationRestore conversation_snapshot_restore(const SavedConversation& image, SessionState& session,
                                                    const ModelGeometry& g, const QsaState* draft, std::string& error);
 

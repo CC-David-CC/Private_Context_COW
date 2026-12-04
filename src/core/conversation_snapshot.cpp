@@ -237,26 +237,31 @@ bool conversation_kv_validate_meta(const ConversationKv& image, const QsaState& 
 }
 
 bool conversation_kv_targets(const SavedConversation& image, const SessionState& ss, const ModelGeometry& g,
-                             const QsaState* draft, std::vector<ConversationKvTarget>& targets, std::string& error) {
+                             const QsaState* draft, std::vector<ConversationKvTarget>& targets, std::string& error,
+                             const QsaState* indexed_draft) {
     targets.clear();
     const size_t layers = (size_t)std::max<int64_t>(ss.qsa_alloc, 0);
-    if (image.kv.size() != layers + (draft ? 1 : 0)) { error = "conversation snapshot: invalid K/V layer count"; return false; }
+    if ((draft && indexed_draft) || image.kv.size() != layers + ((draft || indexed_draft) ? 1 : 0)) {
+        error = "conversation snapshot: invalid K/V layer count"; return false;
+    }
     const int64_t upto = (int64_t)image.live.ids.size();
     targets.reserve(image.kv.size());
     for (size_t j = 0; j < image.kv.size(); ++j) {
-        const bool index = j < layers;
-        if (index && (!ss.qsa_states || ss.qsa_ord0 < 0 || j >= (size_t)ss.qsa_alloc ||
+        const bool trunk = j < layers;
+        if (trunk && (!ss.qsa_states || ss.qsa_ord0 < 0 || j >= (size_t)ss.qsa_alloc ||
                       (uint64_t)ss.qsa_ord0 > SIZE_MAX - j)) {
             error = "conversation snapshot: missing session K/V layer";
             return false;
         }
-        const QsaState& st = index ? ss.qsa_states[ss.qsa_ord0 + j] : *draft;
-        if (!conversation_kv_validate_meta(image.kv[j], st, g, upto, index, error)) return false;
+        const QsaState& st = trunk ? ss.qsa_states[ss.qsa_ord0 + j] : (indexed_draft ? *indexed_draft : *draft);
+        const bool index = trunk || indexed_draft;
+        const auto consumed = !trunk && indexed_draft ? std::max<int64_t>(0, upto - 1) : upto;
+        if (!conversation_kv_validate_meta(image.kv[j], st, g, consumed, index, error)) return false;
         ConversationKvTarget t;
-        t.state = &st; t.geometry = &g; t.upto = upto; t.index = index;
+        t.state = &st; t.geometry = &g; t.upto = consumed; t.index = index;
         const auto dst = pools(st);
         for (size_t i = 0; i < 5; ++i) t.pool[i] = static_cast<uint8_t*>(dst[i]);
-        if (!conversation_kv_part_sizes(st, g, upto, index, t.sizes, error)) return false;
+        if (!conversation_kv_part_sizes(st, g, consumed, index, t.sizes, error)) return false;
         targets.push_back(t);
     }
     return true;
