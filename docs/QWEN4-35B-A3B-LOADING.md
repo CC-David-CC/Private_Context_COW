@@ -140,7 +140,50 @@ also matched all 248,320 logits byte for byte at 16,384 consumed tokens.
 FP8 took 114.20 seconds layer-major and 149.29 seconds serial. BF16 took
 123.32 seconds layer-major and 145.16 seconds serial. The context limit
 refused the next token at both tested lengths. An independent Torch
-medium-context trace is pending.
+comparison at 2,055 tokens matched the top-five set and next-token
+argmax for both formats. RMS and maximum absolute errors were 0.01499
+and 0.07446 for BF16 and 0.13114 and 0.76255 for FP8. Both exceed the
+predeclared 0.005 RMS and 0.05 absolute bounds. In the FP8 trace, the
+sparse key selections matched at all 11 inspected positions across
+10 attention layers. At layer 22, position 2,047, the reference separated
+its eighth and ninth expert scores by 0.000178 and the workers chose
+different eighth experts. Medium cross-engine numerical qualification
+remains open.
+
+### Hot fork evidence
+
+The native worker uses the existing CUDA VMM page tables for attention K/V
+and the pooled indexer keys. Each retained image carries its own GDN
+recurrent and convolution state, PLE convolution history, indexer tail,
+spare key and block cursor, consumed IDs and frontier logits. PLE token
+predecessors come from consumed IDs on restore. Each next token begins
+from its own embedding. The Qwen4 model instance owns the read-only trunk,
+routed weights and lexical table bindings for the lifetime of the worker.
+
+For each checkpoint on the RTX PRO 6000, the test drove a 2,051-token root
+through divergent siblings, a nested continuation, reordering, and a root
+continuation. It compared six full logit frontiers with four separately
+launched fresh-history processes. Every comparison was byte-exact. Page
+audits confirmed that both retained root handles preserved identical
+bytes and that both siblings held the same unchanged physical pages.
+
+| Per checkpoint | Result |
+| --- | ---: |
+| Root physical cache pages | 50 |
+| Physical page size | 2 MiB |
+| Unchanged pages shared with both siblings | 20 |
+| Private tail bytes copied per initial sibling append | 60 MiB |
+| Prefix tokens recomputed on hot restores | 0 |
+| Live cache page bytes after release and reset | 0 |
+
+The independent CUDA page allocation test passed. The conversation snapshot
+fixture now checks that growth retains an unchanged host page and that a
+rewind into that page creates a separate allocation. The original fixture
+had expected the retained pointer even when a rewind dirtied the first
+page. With both assertions in place the fixture passed on llm-60.
+The hot fork exercise covers the native page and running-state boundary.
+Full PCC G1–G5 certification, broader interleaving and persistent recovery
+remain open.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -279,4 +322,6 @@ fresh processes.
 ```sh
 python3 tools/test_qwen4_prefill.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
   --context 4096 --chunk 32
+python3 tools/test_qwen4_cow.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  "$WORK/hot-fork-evidence"
 ```

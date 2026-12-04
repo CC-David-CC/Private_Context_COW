@@ -215,7 +215,9 @@ void full_session(int fmt, int mode, int experts) {
               equal(incremental.kv[1],fresh.kv[1]),"incremental capture equals full capture after growth or rewind");
         check((dirty>=4)==(reused>0),"only complete unchanged pages or rows are retained");
         incremental.kv[0].k.visit(0,1,[&](const uint8_t* p,size_t,size_t){
-            check(p==original,"growth never reallocates the retained payload");return true;
+            if (dirty >= 4) check(p==original,"growth retains the first unchanged page");
+            else check(p!=original,"rewind rebuilds the first modified page");
+            return true;
         });
         check(conversation_snapshot_restore(incremental,ss,g,draft.state,err)==ConversationRestore::restored,"restore segmented incremental snapshot");
         uint64_t fingerprint=0;
