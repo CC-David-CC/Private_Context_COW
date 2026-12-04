@@ -81,8 +81,11 @@ def describe_strata(profile, ready):
                                                 DIRECT_RESUME_CONTRACT)
             or e.get('generated_operator') != operator):
         raise CapabilityError('Unknown Strata continuation protocol')
-    if direct and (ready.get('prefill_operator'),ready.get('generated_operator')) != ('serial-prefill',operator):
-        raise CapabilityError('Native capability differs from the pinned token operators')
+    if direct:
+        prefill = e.get('prefill_operator', 'serial-prefill')
+        if (prefill not in ('serial-prefill', 'layer-prefill')
+                or (ready.get('prefill_operator'), ready.get('generated_operator')) != (prefill, operator)):
+            raise CapabilityError('Native capability differs from the pinned token operators')
     for key in ('native_request_protocol', 'selected_token_protocol',
                 'grammar_selection_protocol', 'sampling_protocol'):
         if e.get(key) is not None and ready.get(key) != e[key]:

@@ -6,7 +6,7 @@
 #include "strata/core/verify.hpp"
 namespace strata::core {
 struct ExpertDispatch;
-using BranchTokenForward = std::function<bool(std::span<const int32_t>, int64_t,
+using BranchTokenForward = std::function<bool(std::span<const int32_t>, int64_t, bool prefill,
                                                std::span<float>, std::string&)>;
 // Private local pipe protocol used by the immutable-history adapter. No network
 // listener and no native branch-reference database. Handles name derived state.

@@ -6,6 +6,7 @@ history and model. The pipe itself never publishes an API snapshot.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from types import MappingProxyType
 import hashlib
 import importlib.util
@@ -518,7 +519,7 @@ class StrataBackend:
             if ready.get('status') != 'ready' or ready.get('vocab') != self.vocab_size or ready.get('capacity') != profile['execution']['capacity']:
                 raise IntegrityError('Native geometry differs from pinned profile')
             if self._qwen4_tokenizer and (ready.get('prefill_operator'), ready.get('generated_operator')) != (
-                    'serial-prefill', 'direct-decode'):
+                    profile['execution'].get('prefill_operator','serial-prefill'), 'direct-decode'):
                 raise IntegrityError('Native text operators differ from the pinned Qwen4 profile')
             _validate_selected_token_capability(profile, ready)
             _validate_grammar_selection_capability(profile, ready)
@@ -565,11 +566,23 @@ class StrataBackend:
         profile = self.profile
         execution = profile['execution']
         checkpoint = Path(profile['model_path'])
-        if (execution.get('generated_operator') != 'direct-decode' or execution.get('prefill_chunk') != 1
-                or execution.get('vision_protocol') is not None or len(command) not in (5, 7)
+        chunk = execution.get('prefill_chunk')
+        if (execution.get('generated_operator') != 'direct-decode'
+                or type(chunk) is not int or not 1 <= chunk <= execution['capacity']
+                or execution.get('vision_protocol') is not None or len(command) < 5
                 or command[1] != '--qwen4-native' or Path(command[2]) != checkpoint
                 or command[4] != str(execution['capacity'])):
             raise IntegrityError('Invalid Qwen4 SafeTensors worker binding')
+        prefill = execution.get('prefill_operator','serial-prefill')
+        if prefill != ('serial-prefill' if chunk == 1 else 'layer-prefill'):
+            raise IntegrityError('Qwen4 worker prefill operator differs from its chunk profile')
+        args = command[5:]
+        if chunk > 1 and args[:2] == ['--prefill-chunk',str(chunk)]:
+            args = args[2:]
+        elif chunk > 1:
+            raise IntegrityError('Qwen4 worker command omits the pinned prefill chunk')
+        if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
+            raise IntegrityError('Invalid Qwen4 worker option')
         pins = profile['model_files']
         if command[3] not in profile['native_build']['sha256']:
             raise IntegrityError('Qwen4 worker plan is missing its execution hash')
@@ -903,8 +916,9 @@ class StrataBackend:
             receipt = {key: response.get(key) for key in ('operator','position','count','chunks')}
             receipt['tokens_sha256'] = tokens_digest(ids)
             if contract == DIRECT_RESUME_CONTRACT:
-                validate = validate_direct_schedule
-                expected_operator = 'direct-decode' if command == 'decode' else 'serial-prefill'
+                prefill = self.profile['execution'].get('prefill_operator','serial-prefill')
+                validate = partial(validate_direct_schedule, prefill=prefill)
+                expected_operator = 'direct-decode' if command == 'decode' else prefill
             else:
                 expected_operator = 'normal-verifier-decode' if command == 'decode' else 'batched-prefill'
             if receipt['operator'] != expected_operator:
@@ -1944,9 +1958,15 @@ class StrataFreshOracle:
         prefix = self._directory / ('forward-' + str(self.requests))
         token_path = prefix.with_suffix('.tokens')
         logits_path = prefix.with_suffix('.f32')
-        token_path.write_text(','.join(map(str, ids)))
-        command = self.profile['execution']['oracle_command'] + ['--tokens-file', str(token_path)]
-        environment = dict(os.environ, STRATA_DUMP_FIRST_LOGITS=str(logits_path))
+        execution = self.profile['execution']
+        if execution.get('resume_contract') == DIRECT_RESUME_CONTRACT:
+            command = execution['oracle_command'] + [
+                str(logits_path), '--last', '--gpu', str(execution['GPU'][0]), *map(str, ids)]
+            environment = os.environ
+        else:
+            token_path.write_text(','.join(map(str, ids)))
+            command = execution['oracle_command'] + ['--tokens-file', str(token_path)]
+            environment = dict(os.environ, STRATA_DUMP_FIRST_LOGITS=str(logits_path))
         start = time.monotonic()
         result = subprocess.run(command, env=environment, capture_output=True, timeout=18000)
         trace = os.environ.get('CTT_ORACLE_TRACE')
@@ -1967,7 +1987,7 @@ class StrataFreshOracle:
                          logits_sha256=hashlib.sha256(raw).hexdigest())
         _trace('CTT_ORACLE_TRACE', dict(command=command, work=work, result=self.last,
                                       seconds=time.monotonic() - start, returncode=result.returncode))
-        token_path.unlink()
+        token_path.unlink(missing_ok=True)
         logits_path.unlink()
         return values
 

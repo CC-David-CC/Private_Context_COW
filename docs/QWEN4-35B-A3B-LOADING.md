@@ -103,9 +103,11 @@ after its prefill, capture and decode.
 ### Native branch worker and HTTP text
 
 The Qwen4 worker uses PCC's existing request protocol and controller. It
-receipts prompt tokens as `serial-prefill` and generated or forced tokens
-as `direct-decode`. One forward consumes one token. Serving uses the pinned
-Qwen4 segment renderer and stop IDs 248046 and 248044.
+receipts default prompt requests as `serial-prefill` and generated or forced
+tokens as `direct-decode`. An opt-in chunked schedule receipts prefill as
+`layer-prefill`. It runs all rows in a chunk through each layer before moving
+to the next layer, using the same per-token CUDA operators. Serving uses the
+pinned Qwen4 segment renderer and stop IDs 248046 and 248044.
 
 On the same RTX PRO 6000, a 58-token chat prompt asked for an explanation of
 virtual memory and copy-on-write. Each variant generated 512 tokens twice,
@@ -126,10 +128,19 @@ multiple feeds split across the 2,048-token sparse-attention boundary.
 The cutoff accepted exactly 4,096 tokens and refused one extra decode.
 For each checkpoint, a loopback PCC HTTP client created a text context
 and consumed a 32-token streamed answer through its terminal completion.
+The FP8 HTTP test also passed with layer-major prefill enabled.
 G0 passed 58 tests, the existing HTTP suite passed 15 tests, and the live
 Flash Q4 regression reproduced all 248,320 logits byte for byte.
-These measurements cover serial prefill. Batched model execution and an
-independent medium-context trace are pending.
+In a second 4,096-token fixture, the 32-token layer-major schedule also
+matched the entire serial frontier byte for byte for both source formats.
+Layer-major prefill took 27.56 seconds for FP8 and 29.98 seconds for BF16,
+compared with 36.71 and 35.81 seconds in separate serial worker processes.
+The requests were split around the sparse selection boundary. Both profiles
+also matched all 248,320 logits byte for byte at 16,384 consumed tokens.
+FP8 took 114.20 seconds layer-major and 149.29 seconds serial. BF16 took
+123.32 seconds layer-major and 145.16 seconds serial. The context limit
+refused the next token at both tested lengths. An independent Torch
+medium-context trace is pending.
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
@@ -259,4 +270,13 @@ python3 tools/qwen4_profile.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-
   "$WORK/profile.json" --revision "$(git rev-parse HEAD)" --capacity 4096
 PYTHONPATH="$PWD:$PWD/experimental/branching_context/src" python3 -m serve.cow_http \
   --profile "$WORK/profile.json" --store "$WORK/store" --text
+```
+
+Use `--prefill-chunk 32` on the profile builder to request the tested
+layer-major schedule. The direct worker comparison runs both schedules in
+fresh processes.
+
+```sh
+python3 tools/test_qwen4_prefill.py "$CHECKPOINT" "$WORK/qwen4.model" "$BUILD/strata-branch" \
+  --context 4096 --chunk 32
 ```

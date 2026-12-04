@@ -788,43 +788,36 @@ bool session_loop(const ModelGeometry& g, int64_t pos, int32_t pos_base, Session
     return true;
 }
 
+bool session_layer_token(const WeightTable& tables, const ModelGeometry& g, int64_t layer, int64_t pos,
+                         int32_t pos_base, SessionState& s, const float* parts, void* stream,
+                         std::string& err, const ResidentRoutedExperts* experts) {
+    gdn_point_at(g, layer, s);
+    const QsaState unused;
+    const auto& qsa = is_qsa_layer(g, layer) ? s.qsa_states[layer / g.qsa_interval] : unused;
+    err.clear();
+    bool ok = block_layer_pre(tables, g, layer, pos, pos_base, s.gdn, qsa, s.qsa_bufs, s.moe, s.k,
+                              s.block, stream, err, nullptr, &s.ple);
+    if (ok && experts) {
+        try {
+            strata::kernels::routed_expert_parts(experts->table + layer * g.n_expert, experts->fp8,
+                s.moe.ids, s.block.mixed, g.n_embd, g.n_ff, s.k, experts->scratch, experts->parts, stream);
+        } catch (const std::exception& e) {
+            err = e.what();
+            ok = false;
+        }
+    }
+    if (ok) ok = block_layer_post(tables, g, layer, s.k, s.moe, s.block,
+                                 experts ? experts->parts : parts, stream, err);
+    if (!ok) err = "layer " + std::to_string(layer) + ": " + err;
+    return ok;
+}
+
 bool session_token(const WeightTable& tables, const ModelGeometry& g, int64_t pos, int32_t pos_base,
                    SessionState& s, const float* parts, void* stream, bool sync_every_layer,
                    std::string& err, const ResidentRoutedExperts* experts) {
     cudaStream_t cs = (cudaStream_t) stream;
-    int64_t qsa_index = 0;
-    int64_t gdn_index = 0;
-
     for (int64_t l = 0; l < g.n_layers; ++l) {
-        // THE GDN LAYERS EACH GET THEIR OWN STATE, and `GdnBuffers` carries it - so the session points the
-        // shared scratch at the right slice before each call.  Sharing one state across 36 layers would make
-        // every layer start from the previous layer's recurrence, which produces a perfectly finite answer.
-        if (!is_qsa_layer(g, l)) {
-            s.gdn.state = s.gdn_state + (size_t) gdn_index * gdn_state_floats(g);
-            s.gdn.conv_state = s.gdn.state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
-            ++gdn_index;
-        }
-
-        err.clear();
-        const auto& qsa = s.qsa_states[is_qsa_layer(g, l) ? qsa_index : 0];
-        bool ok = block_layer_pre(tables, g, l, pos, pos_base, s.gdn, qsa, s.qsa_bufs, s.moe, s.k,
-                                  s.block, stream, err, nullptr, &s.ple);
-        if (ok && experts) {
-            try {
-                strata::kernels::routed_expert_parts(experts->table + l * g.n_expert, experts->fp8,
-                    s.moe.ids, s.block.mixed, g.n_embd, g.n_ff, s.k, experts->scratch, experts->parts, stream);
-            } catch (const std::exception& e) {
-                err = e.what();
-                ok = false;
-            }
-        }
-        if (ok) ok = block_layer_post(tables, g, l, s.k, s.moe, s.block,
-                                     experts ? experts->parts : parts, stream, err);
-        if (!ok) {
-            err = "layer " + std::to_string(l) + ": " + err;
-            return false;
-        }
-        if (is_qsa_layer(g, l)) ++qsa_index;
+        if (!session_layer_token(tables, g, l, pos, pos_base, s, parts, stream, err, experts)) return false;
 
         if (sync_every_layer) {
             // THE DEBUG MODE, and its cost is the point: it is a real synchronisation after every layer, which

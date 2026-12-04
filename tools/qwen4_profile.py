@@ -41,9 +41,12 @@ def main():
     for name in ('checkpoint', 'model_plan', 'strata_branch', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--capacity', type=int, default=4096)
+    parser.add_argument('--prefill-chunk', type=int, default=1)
     parser.add_argument('--gpu', type=int, default=0)
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
+    if not 1 <= args.prefill_chunk <= args.capacity:
+        parser.error('--prefill-chunk must be within the context capacity')
     root = Path(__file__).resolve().parents[1]
     checkpoint = args.checkpoint.resolve(strict=True)
     plan = args.model_plan.resolve(strict=True)
@@ -72,8 +75,13 @@ def main():
                    'strata_backend', 'real', 'capabilities', 'execution_receipt')))
     build['selected_runtime_source_closure'] = dict(source_commit=args.revision,
         files_sha256={name: file_sha(root/name) for name in runtime})
-    execution = dict(sut_command=[str(binary),'--qwen4-native',str(checkpoint),str(plan),str(args.capacity)],
-        capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=1, generated_operator='direct-decode',
+    command = [str(binary),'--qwen4-native',str(checkpoint),str(plan),str(args.capacity)]
+    if args.prefill_chunk > 1:
+        command += ['--prefill-chunk',str(args.prefill_chunk)]
+    execution = dict(sut_command=command,
+        oracle_command=[str(binary),'--qwen4-logits',str(checkpoint),str(plan)],
+        capacity=args.capacity, GPU=[args.gpu], kv_dtype='fp16', prefill_chunk=args.prefill_chunk,
+        prefill_operator='serial-prefill' if args.prefill_chunk == 1 else 'layer-prefill', generated_operator='direct-decode',
         resume_contract='identical-direct-operators-v1', native_request_protocol='consumed-greedy-ack-v1',
         selected_token_protocol='consumed-selected-receipt-v1', grammar_selection_protocol='finite-mask-argmax-v1',
         sampling_protocol='full-vocab-adaptive-p-u53-v7', eos_tokens=tokens,

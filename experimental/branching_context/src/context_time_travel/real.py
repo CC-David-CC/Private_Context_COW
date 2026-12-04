@@ -3,6 +3,7 @@ from contextlib import contextmanager, ExitStack, nullcontext
 from concurrent.futures import CancelledError
 import ctypes as C
 from dataclasses import asdict, dataclass
+from functools import partial
 import hashlib
 import fcntl
 import json
@@ -943,7 +944,8 @@ class BranchingModel:
         if contract == 'identical-native-operators-v1':
             return 3, validate_operator_schedule
         if contract == DIRECT_RESUME_CONTRACT:
-            return 3, validate_direct_schedule
+            return 3, partial(validate_direct_schedule,
+                              prefill=self.profile['execution'].get('prefill_operator','serial-prefill'))
         if contract == RESUME_CONTRACT:
             return 4, validate_input_schedule
         return None

@@ -24,10 +24,13 @@ def validate_operator_schedule(schedule, history, chunk_limit):
     return _validate_schedule(schedule, history, chunk_limit, {'batched-prefill','normal-verifier-decode'})
 
 
-def validate_direct_schedule(schedule, history, chunk_limit):
+def validate_direct_schedule(schedule, history, chunk_limit, *, prefill='serial-prefill'):
     if type(chunk_limit) is not int or chunk_limit < 1:
         raise ValueError('Invalid direct prefill chunk limit')
-    return _validate_schedule(schedule, history, 1, {'serial-prefill', 'direct-decode'})
+    if prefill not in ('serial-prefill', 'layer-prefill'):
+        raise ValueError('Invalid direct prefill operator')
+    return _validate_schedule(schedule, history, 1 if prefill == 'serial-prefill' else chunk_limit,
+                              {prefill, 'direct-decode'})
 
 
 def validate_input_schedule(schedule, history, chunk_limit):
@@ -85,7 +88,7 @@ def _validate_schedule(schedule, history, chunk_limit, operators):
             if (not isinstance(entry, (list, tuple)) or len(entry) != 2
                     or any(type(v) is not int for v in entry)
                     or entry[0] != cursor or not 0 < entry[1] <= chunk_limit
-                    or (event['operator'] == 'normal-verifier-decode' and entry[1] != 1)
+                    or (event['operator'] in ('normal-verifier-decode', 'direct-decode') and entry[1] != 1)
                     or cursor+entry[1] > position+count):
                 raise ValueError('Invalid completed native chunk boundary')
             cursor += entry[1]

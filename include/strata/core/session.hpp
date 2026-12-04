@@ -126,6 +126,10 @@ struct ResidentRoutedExperts {
     bool fp8;
 };
 
+bool session_layer_token(const WeightTable& tables, const ModelGeometry& g, int64_t layer, int64_t pos,
+                         int32_t pos_base, SessionState& s, const float* parts, void* stream,
+                         std::string& err, const ResidentRoutedExperts* experts = nullptr);
+
 bool session_token(const WeightTable& tables, const ModelGeometry& g, int64_t pos, int32_t pos_base,
                    SessionState& s, const float* parts, void* stream, bool sync_every_layer,
                    std::string& err, const ResidentRoutedExperts* experts = nullptr);

@@ -72,13 +72,13 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     ConversationCache ram_cache(size_t(1024) * 1024 * 1024, 8);
     uint64_t ram_hits = 0, ram_misses = 0;
     const auto vocabulary = direct ? weights.find("output.weight")->ne1 : forward.vocab();
-    const char* prefill_operator = direct ? "serial-prefill" : "batched-prefill";
+    const char* prefill_operator = direct ? (chunk > 1 ? "layer-prefill" : "serial-prefill") : "batched-prefill";
     const char* decode_operator = direct ? "direct-decode" : "normal-verifier-decode";
     std::vector<float> logits(static_cast<size_t>(vocabulary));
     uint64_t direct_tokens = 0;
     const auto decode = [&](int32_t token, int64_t position) {
         if (direct) {
-            if (!direct(std::span(&token, 1), position, logits, error)) return false;
+            if (!direct(std::span(&token, 1), position, false, logits, error)) return false;
             ++direct_tokens;
             return true;
         }
@@ -90,7 +90,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     std::cout << "{\"status\":\"ready\",\"vocab\":" << vocabulary
               << ",\"capacity\":" << state.max_cells
               << ",\"native_request_protocol\":\"consumed-greedy-ack-v1\",\"selected_token_protocol\":\"consumed-selected-receipt-v1\",\"grammar_selection_protocol\":\"finite-mask-argmax-v1\",\"sampling_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"adaptive_p_protocol\":\"full-vocab-adaptive-p-u53-v7\",\"mirostat2_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v6_protocol\":\"full-vocab-mirostat2-u53-v6\",\"sampling_v5_protocol\":\"full-vocab-xtc-min-p-u53-v5\",\"sampling_v4_protocol\":\"full-vocab-typical-dyna-min-p-u53-v4\",\"sampling_v3_protocol\":\"full-vocab-dry-min-p-u53-v3\",\"sampling_v2_protocol\":\"full-vocab-min-p-u53-v2\",\"sampling_v1_protocol\":\"full-vocab-min-p-u53-v1\",\"mirostat2_feedback_protocol\":\"mirostat2-state-v1\",\"adaptive_p_feedback_protocol\":\"adaptive-p-state-v1\",\"adaptive_p_feedback_version\":1,\"mirostat2_feedback_version\":1";
-    if (direct) std::cout << ",\"prefill_operator\":\"serial-prefill\",\"generated_operator\":\"direct-decode\"";
+    if (direct) std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\"";
     std::cout << '}' << std::endl;
 
     strata::prefill::Prefill batched;
@@ -205,7 +205,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             }
             bool prefilling;
             if (direct) {
-                prefilling = direct(tokens, position, logits, error);
+                prefilling = direct(tokens, position, true, logits, error);
             } else {
                 const std::vector<int64_t> wide(tokens.begin(), tokens.end());
                 prefilling = batched.run(wide.data(), (int64_t)wide.size(), position, error);
@@ -215,8 +215,11 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             }
             if (direct) {
                 prefill_tokens += tokens.size();
-                prefill_chunks += tokens.size();
-                for (size_t i = 0; i < tokens.size(); ++i) request_chunks.emplace_back(position + i, 1);
+                for (int64_t i = 0; i < static_cast<int64_t>(tokens.size()); i += chunk) {
+                    const auto count = std::min(chunk, static_cast<int64_t>(tokens.size()) - i);
+                    request_chunks.emplace_back(position + i, count);
+                }
+                prefill_chunks += request_chunks.size();
             } else {
                 prefill_tokens = batched.stats().tokens;
                 prefill_chunks = batched.stats().chunks;
@@ -1486,7 +1489,9 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "{\"status\":\"ok\",\"consumed\":" << session.ids().size() << "}" << std::endl;
         } else if (command == "logits") {
             std::string path, extra;
-            if (!(in >> path) || (in >> extra) || session.logits().empty()) { error_reply("missing path or frontier"); continue; }
+            if (!(in >> std::quoted(path)) || (in >> extra) || session.logits().empty()) {
+                error_reply("missing path or frontier"); continue;
+            }
             std::ofstream out(path, std::ios::binary | std::ios::trunc);
             out.write((const char*)session.logits().data(), (std::streamsize)session.logits().size()*sizeof(float));
             out.close();

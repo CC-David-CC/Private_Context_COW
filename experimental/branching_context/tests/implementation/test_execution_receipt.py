@@ -27,6 +27,14 @@ class ExecutionReceiptTests(unittest.TestCase):
             module.validate_direct_schedule([feed,dict(decode,operator='normal-verifier-decode')],history,2)
         with self.assertRaises(ValueError):
             module.validate_operator_schedule([feed,decode],history,2)
+        layer_feed = dict(feed, operator='layer-prefill', chunks=[[0,2]])
+        self.assertEqual(module.validate_direct_schedule([layer_feed,decode],history,2,prefill='layer-prefill'),
+                         schedule_digest([layer_feed,decode]))
+        with self.assertRaises(ValueError):
+            module.validate_direct_schedule([layer_feed,decode],history,2)
+        with self.assertRaises(ValueError):
+            module.validate_direct_schedule([dict(layer_feed,operator='direct-decode'),decode],history,2,
+                                            prefill='layer-prefill')
 
     def test_valid_and_different_partition_identity(self):
         history = (100, 101, 102)

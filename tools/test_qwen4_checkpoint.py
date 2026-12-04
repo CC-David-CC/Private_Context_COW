@@ -102,6 +102,8 @@ def verify_tokenizer(directory):
             actual = candidate.tokenize_segment(phrase, allow_special=allow)
             if actual != reference.tokenize_segment(phrase, allow_special=allow) or candidate.decode(actual) != phrase:
                 raise AssertionError(f"exact Qwen4 token round trip failed for {phrase!r}")
+            if b"".join(map(candidate.token_bytes, actual)) != phrase.encode("utf-8"):
+                raise AssertionError(f"streamed Qwen4 token bytes differ for {phrase!r}")
             results.append(actual)
     for messages, options in CONVERSATIONS:
         actual = candidate.chat.render_tokens(messages, add_generation_prompt=True, **options)

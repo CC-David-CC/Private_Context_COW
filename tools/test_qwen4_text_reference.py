@@ -18,6 +18,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("native_logits", type=Path)
     parser.add_argument("tokens", type=int, nargs="+")
+    parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
     args = parser.parse_args()
     checkpoint = args.checkpoint
     tokens = torch.tensor([args.tokens], device="cuda")
@@ -123,7 +124,10 @@ def main():
         with torch.device("meta"):
             mixer = Qwen4ExpTextGatedResidual(config, use_combine=False)
         place(mixer, language + "hyper_connection_mixer.")
-        logits = torch.nn.functional.linear(mixer(hidden)[0], cpu("lm_head.weight").to(device="cuda", dtype=dtype)).float().cpu()
+        if args.last:
+            hidden = hidden[:, -1:]
+        logits = torch.nn.functional.linear(mixer(hidden)[0],
+            cpu("lm_head.weight").to(device="cuda", dtype=dtype)).float().cpu()
         raw = torch.frombuffer(bytearray(args.native_logits.read_bytes()), dtype=torch.float32).reshape_as(logits)
         errors = (raw - logits).to(torch.float64)
         ref_top = logits.topk(5, dim=-1).indices

@@ -56,5 +56,15 @@ class BackendCapabilityTests(unittest.TestCase):
         self.assertEqual(report.to_json()['inputs'], ['text'])
         self.assertNotIn('model_path', report.to_json())
 
+    def test_layer_prefill_keeps_the_profile_operator(self):
+        value = profile('strata')
+        value['execution'].update(resume_contract='identical-direct-operators-v1',
+            prefill_operator='layer-prefill', generated_operator='direct-decode')
+        ready = {key:value['execution'][key] for key in (
+            'prefill_operator','generated_operator','selected_token_protocol','sampling_protocol')}
+        self.assertEqual(describe_strata(value, ready).resume_contract, 'identical-direct-operators-v1')
+        with self.assertRaises(CapabilityError):
+            describe_strata(value, dict(ready, prefill_operator='serial-prefill'))
+
 
 if __name__ == '__main__': unittest.main()
