@@ -1,0 +1,783 @@
+{
+  "host": "llm-60",
+  "scoped_profile": "Grouped reference QSA and explicit GDN sum. Seven shared positions on the FP8 3,584-token retrieval fixture.",
+  "original": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "original_worker": 1826967,
+  "trace_worker": 1834457,
+  "operands_worker": 1837551,
+  "original_profile": "082845a63bbcc50da43cbe4d6b506840745c48abf01030836170d0d4d9c39783",
+  "instrumented_profile": "f4027d8fb6441b77aa987eec375158aafa23e2edaf426b303bb1bf5337d4311d",
+  "changed_runtime_files": [
+    "entrypoints/pcc/worker.py"
+  ],
+  "verified_native_arithmetic_manifest": {
+    "version": "0.1.dev26393+gf247de72b",
+    "torch": "2.14.0+cu132",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "model_manifest": {
+      "config.json": "fd8c8182b75563f52bec557fabaa54b451dbb2a34ae80e2d641cf1c3ea51e70f",
+      "model.safetensors.index.json": "2b2c439ee21216b63d9fb49fe214c37f527077f4b40454a34c6e87ced12c0d28",
+      "tokenizer_config.json": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+      "tiktoken.model": "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd",
+      "tokenization_qwen4.py": "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18",
+      "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"
+    },
+    "dtype": "torch.bfloat16",
+    "kv_cache_dtype": "nvfp4",
+    "indexer_dtype": "fp8",
+    "indexer_topk": "torch",
+    "moe_backend": "triton",
+    "gdn_prefill_backend": "triton",
+    "qwen4_reference_arithmetic": "exact-shape-text-indexer-rope-v1",
+    "gdn_decode_reduction": "torch-key-axis-sum-v1",
+    "qsa_kernel": "torch-grouped-kv-balanced-v2",
+    "engram_cpu_offload": false,
+    "engram_disk_offload": false,
+    "groups": [
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.0.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.8.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.16.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.24.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.32.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.1.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.9.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.17.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.25.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.33.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.2.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.10.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.18.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.26.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.34.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.4.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.12.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.20.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.28.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.36.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.5.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.13.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.21.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.29.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.37.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.6.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.14.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.22.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.30.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)",
+          "language_model.model.layers.38.linear_attn": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((3, 8192), (32, 128, 128)), dtypes=(torch.bfloat16, torch.float32), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.GDN_ATTN: 'vllm.v1.attention.backends.gdn_attn.GDNAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=False)"
+        }
+      },
+      {
+        "manager": "MambaManager",
+        "block_size": 4096,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.1.ple": "MambaSpec(block_size=4096, dcp_sharded=False, block_stride_alignment=None, shapes=((9, 8192),), dtypes=(torch.bfloat16,), page_size_padded=2162688, mamba_type=<MambaAttentionBackendEnum.SHORT_CONV: 'vllm.v1.attention.backends.short_conv_attn.ShortConvAttentionBackend'>, num_heads=1, tokens_per_state=-1, tp_replicated=True)"
+        }
+      },
+      {
+        "manager": "CircularBufferManager",
+        "block_size": 4,
+        "prefix_cacheable": false,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.3.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.7.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.11.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.15.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.19.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.23.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.27.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.31.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.35.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)",
+          "language_model.model.layers.39.self_attn.indexer.raw_key_cache": "AttentionSpec(block_size=4, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=140, dtype=torch.bfloat16, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=1, cache_role=None, topk_buffer_width=None, is_index_group_leader=False)"
+        }
+      },
+      {
+        "manager": "FullAttentionManager",
+        "block_size": 2112,
+        "prefix_cacheable": true,
+        "role": "default",
+        "specs": {
+          "language_model.model.layers.3.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.3.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.7.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.7.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.11.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.11.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.15.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.15.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.19.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.19.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.23.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.23.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.27.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.27.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.31.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.31.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.35.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.35.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)",
+          "language_model.model.layers.39.self_attn.indexer.compressed_key_cache": "MLAAttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=1, head_size=128, dtype=torch.float8_e4m3fn, head_size_v=0, kv_quant_mode=<KVQuantMode.NONE: 0>, page_size_padded=None, num_head_slots=None, state_content_bytes=None, kv_head_major_slots=False, tokens_per_state=4, cache_role=<SparseCacheRole.INDEXER: 'indexer'>, topk_buffer_width=None, is_index_group_leader=False, cache_dtype_str=None, alignment=None, model_version=None)",
+          "language_model.model.layers.39.self_attn.attn": "AttentionSpec(block_size=2112, dcp_sharded=True, block_stride_alignment=None, max_tp_shards=None, num_kv_heads=2, head_size=256, dtype=torch.uint8, head_size_v=256, kv_quant_mode=<KVQuantMode.NVFP4: 5>, page_size_padded=None, num_head_slots=None, state_content_bytes=288, kv_head_major_slots=False, tokens_per_state=1, cache_role=<SparseCacheRole.SPARSE: 'sparse'>, topk_buffer_width=2051, is_index_group_leader=True)"
+        }
+      }
+    ],
+    "source_version": "0.1.dev26885+ge1ce19a14",
+    "cuda": "13.2",
+    "libraries": {
+      "transformers": "5.24.1",
+      "triton": "3.8.0",
+      "cuda-bindings": "13.4.4"
+    },
+    "fp8_e8m0": false
+  },
+  "work_directories": [
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-layer-trace.jpEsuo",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-cache-operands.dk1Xfj",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-sum.T8TVWo"
+  ],
+  "commands": [
+    "set -eu\ncd \"$(dirname \"$0\")\"\ntrap 'echo $? > retry.rc' EXIT\nwhile [[ ! -s \"$1/dense-fresh.rc\" ]]; do kill -0 \"$(cat \"$1/dense-fresh.pid\")\"; sleep 2; done\nexport TMPDIR=\"$PWD/scratch\" VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=64\nexport VLLM_RPC_BASE_PATH=$(mktemp -d /tmp/tracecheck.XXXXXXXX)\nbash env.sh native.py \"$3/pilot.ids\" \"$1\" \"$2\" > native-retry.log 2>&1\nbash env.sh compare.py \"$1\" \"$2\" \"$3/pilot.ids\" > compare-retry.log 2>&1\n",
+    "set -eu\ncd \"$(dirname \"$0\")\"\ntrap 'echo $? > dispatch.rc' EXIT\nwhile [[ ! -s \"$1/pilot.rc\" ]]; do kill -0 \"$(cat \"$1/pilot.pid\")\"; sleep 4; done\nexport TMPDIR=\"$PWD/scratch\" VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=64\nexport VLLM_RPC_BASE_PATH=$(mktemp -d /tmp/qsaoperands.XXXXXX)\nbash env.sh native.py \"$3/pilot.ids\" \"$1\" \"$2\" > native.log 2>&1\n"
+  ],
+  "source_sha256": {
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-layer-trace.jpEsuo/native.py": "115a13f1522588da68b35c9874daf8f60f582e188e352215e6337c48f4e22089",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-layer-trace.jpEsuo/compare.py": "f0439406b7f97262eaf9cc0b8ce3562716347e336445234ee00493550bae7de5",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-layer-trace.jpEsuo/tools/pcc/first_step_trace.py": "4b75ed56127d4e5313eb66e87ff4b507cdb9c8655c64cdfffcee003f4feae6e3",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-cache-operands.dk1Xfj/native.py": "7f7c5124b06d53c96749a2e15c6fbe15718d977312a74dc684a0923a09d62728",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-cache-operands.dk1Xfj/tools/pcc/first_step_trace.py": "cc526eb3dbe12d5bd5208fe41d78bd52db50993537a0f158e82508ab1eee8cb1",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-cache-operands.dk1Xfj/verify-trace.py": "bba561f2c017d77c0f6bae518d170a57d667cc559bf63ac778916cbb199d4f29"
+  },
+  "activation_table_sha256": "c5f1e12dde8690cedf956336d671b8b7fb7f9e8e318eea037530a184a56843b1",
+  "steps": [
+    {
+      "cached": 0,
+      "full_row": {
+        "generated": 0,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 248068,
+        "torch_top": 248068,
+        "sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "torch_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "old_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "old_max": 0.0,
+        "old_rms": 0.0,
+        "old_exact": true
+      },
+      "hooked": 81,
+      "first_differing_module": null,
+      "paired_operations": {}
+    },
+    {
+      "cached": 1,
+      "full_row": {
+        "generated": 1,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 760,
+        "torch_top": 760,
+        "sha256": "2ea0df2164fd16a9924c1cdaf854633426c15cc58536f5f919e09263c7480f03",
+        "torch_sha256": "2ea0df2164fd16a9924c1cdaf854633426c15cc58536f5f919e09263c7480f03",
+        "old_sha256": "7f1526050abf4b36ab278eb20470fc42205b038860c57be85b273cffea187bdd",
+        "old_max": 2.296875,
+        "old_rms": 0.39689488927361677,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": null,
+      "paired_operations": {}
+    },
+    {
+      "cached": 2,
+      "full_row": {
+        "generated": 2,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 1156,
+        "torch_top": 1156,
+        "sha256": "b4a1ddc341c9bc9a9a8ab0b4478af234a6b70197df73ecce4503339b011c90ab",
+        "torch_sha256": "b4a1ddc341c9bc9a9a8ab0b4478af234a6b70197df73ecce4503339b011c90ab",
+        "old_sha256": "dc08127860525776a3f24c72c1526a9542920d518a42a609ff5bfa737479036c",
+        "old_max": 1.3701171875,
+        "old_rms": 0.2726158290156612,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": {
+        "layer": 11,
+        "kind": "ReferenceQSA",
+        "step": 2,
+        "input": {
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "changed": 0
+        },
+        "output": {
+          "max_abs": 2.9802322387695312e-08,
+          "rms": 6.585445079827193e-10,
+          "changed": 1
+        }
+      },
+      "paired_operations": {
+        "11": {
+          "scores": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "probs": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "mix": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 9.5367431640625e-07,
+              "rms": 1.4901161193847656e-08
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 9.5367431640625e-07,
+              "rms": 1.4901161193847656e-08
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 9.5367431640625e-07,
+              "rms": 1.4901161193847656e-08
+            }
+          },
+          "projected": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 2.9802322387695312e-08,
+              "rms": 6.585445079827193e-10,
+              "sha256": "c84f0dbce392318b103f62110b8b4d0f21232f6b8ea062c6dad849b87b9b4fdc",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "30e5441acc01ec3d9aa79fac49e118bf0696a093fa1bcd9af1c5ad21a54b792b",
+              "vs_native": {
+                "changed": 1,
+                "max_abs": 2.9802322387695312e-08,
+                "rms": 6.585445079827193e-10
+              }
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 2.9802322387695312e-08,
+              "rms": 6.585445079827193e-10,
+              "sha256": "c84f0dbce392318b103f62110b8b4d0f21232f6b8ea062c6dad849b87b9b4fdc",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "30e5441acc01ec3d9aa79fac49e118bf0696a093fa1bcd9af1c5ad21a54b792b",
+              "vs_native": {
+                "changed": 1,
+                "max_abs": 2.9802322387695312e-08,
+                "rms": 6.585445079827193e-10
+              }
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 2.9802322387695312e-08,
+              "rms": 6.585445079827193e-10,
+              "sha256": "c84f0dbce392318b103f62110b8b4d0f21232f6b8ea062c6dad849b87b9b4fdc",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            }
+          }
+        },
+        "19": {
+          "scores": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "probs": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "mix": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 7.62939453125e-06,
+              "rms": 1.1920928955078125e-07
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 7.62939453125e-06,
+              "rms": 1.1920928955078125e-07
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 7.62939453125e-06,
+              "rms": 1.1920928955078125e-07
+            }
+          },
+          "projected": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 1.9073486328125e-06,
+              "rms": 4.2146848510894035e-08,
+              "sha256": "176d1780a72163caa6dd5a538b5d0ee4fb6f27312d6fee5f3efb3dc8f5ed57d4",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "5ebc06d22cd2820ee357b6baf090e85f41deae294dd7d7012d9b99f0568da478",
+              "vs_native": {
+                "changed": 1,
+                "max_abs": 1.9073486328125e-06,
+                "rms": 4.2146848510894035e-08
+              }
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 1.9073486328125e-06,
+              "rms": 4.2146848510894035e-08,
+              "sha256": "176d1780a72163caa6dd5a538b5d0ee4fb6f27312d6fee5f3efb3dc8f5ed57d4",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "5ebc06d22cd2820ee357b6baf090e85f41deae294dd7d7012d9b99f0568da478",
+              "vs_native": {
+                "changed": 1,
+                "max_abs": 1.9073486328125e-06,
+                "rms": 4.2146848510894035e-08
+              }
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 1.9073486328125e-06,
+              "rms": 4.2146848510894035e-08,
+              "sha256": "176d1780a72163caa6dd5a538b5d0ee4fb6f27312d6fee5f3efb3dc8f5ed57d4",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "cached": 3,
+      "full_row": {
+        "generated": 3,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 6587,
+        "torch_top": 6587,
+        "sha256": "a2b3f7d60661dae3669b134ac2a473df62a164a7dd7bb212e57ee42a7005fbb9",
+        "torch_sha256": "a2b3f7d60661dae3669b134ac2a473df62a164a7dd7bb212e57ee42a7005fbb9",
+        "old_sha256": "edc1cc48359c809d035dcbc0ed4059be93a6b96097b068333db210bef1ea301b",
+        "old_max": 1.25390625,
+        "old_rms": 0.22985094696890068,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": null,
+      "paired_operations": {}
+    },
+    {
+      "cached": 4,
+      "full_row": {
+        "generated": 4,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 279,
+        "torch_top": 279,
+        "sha256": "5cf39d553d3da1bd3a050301901de4128b7f3e0b79f2d5e7661f293bcecff93f",
+        "torch_sha256": "5cf39d553d3da1bd3a050301901de4128b7f3e0b79f2d5e7661f293bcecff93f",
+        "old_sha256": "abbc76ad9179c8110d2ee6807e3775d294ab6b116e1c45fd96a3112cb77f6176",
+        "old_max": 0.65625,
+        "old_rms": 0.0951276221564596,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": null,
+      "paired_operations": {}
+    },
+    {
+      "cached": 5,
+      "full_row": {
+        "generated": 5,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "exact": true,
+        "passes": true,
+        "top": 2250,
+        "torch_top": 2250,
+        "sha256": "7721f5159434cf0db4193febaf62d426dc08945d2cdb0ef98561ccefdefe4237",
+        "torch_sha256": "7721f5159434cf0db4193febaf62d426dc08945d2cdb0ef98561ccefdefe4237",
+        "old_sha256": "df2f2cbf8c6b522da051212f38afce9a84f36b611a389809ff044e3dc22acad8",
+        "old_max": 0.625,
+        "old_rms": 0.12286411179574355,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": {
+        "layer": 31,
+        "kind": "ReferenceQSA",
+        "step": 5,
+        "input": {
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "changed": 0
+        },
+        "output": {
+          "max_abs": 0.0001220703125,
+          "rms": 3.0951401317041446e-06,
+          "changed": 5
+        }
+      },
+      "paired_operations": {
+        "31": {
+          "scores": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "probs": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "mix": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 6.103515625e-05,
+              "rms": 9.5367431640625e-07
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 6.103515625e-05,
+              "rms": 9.5367431640625e-07
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 6.103515625e-05,
+              "rms": 9.5367431640625e-07
+            }
+          },
+          "projected": {
+            "grouped": {
+              "changed": 5,
+              "max_abs": 0.0001220703125,
+              "rms": 3.0951401317041446e-06,
+              "sha256": "c00a672f3b653008f9a16cc906a5f69d06ddfc04762d77581b2ed3e6c7c14904",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "acee4ba4834d803719c543b6e52bd3282258b85c38dc6ca00e38216a2645497b",
+              "vs_native": {
+                "changed": 5,
+                "max_abs": 0.0001220703125,
+                "rms": 3.0951401317041446e-06
+              }
+            },
+            "dense_scores_grouped_value": {
+              "changed": 5,
+              "max_abs": 0.0001220703125,
+              "rms": 3.0951401317041446e-06,
+              "sha256": "c00a672f3b653008f9a16cc906a5f69d06ddfc04762d77581b2ed3e6c7c14904",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "acee4ba4834d803719c543b6e52bd3282258b85c38dc6ca00e38216a2645497b",
+              "vs_native": {
+                "changed": 5,
+                "max_abs": 0.0001220703125,
+                "rms": 3.0951401317041446e-06
+              }
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 5,
+              "max_abs": 0.0001220703125,
+              "rms": 3.0951401317041446e-06,
+              "sha256": "c00a672f3b653008f9a16cc906a5f69d06ddfc04762d77581b2ed3e6c7c14904",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "cached": 6,
+      "full_row": {
+        "generated": 6,
+        "max_abs": 0.125,
+        "rms": 0.0247605352394781,
+        "exact": false,
+        "passes": false,
+        "top": 24865,
+        "torch_top": 24865,
+        "sha256": "a411844654b1d3e9a9a4453981f34026c71eadf7337782e9cb88300818c7c3ca",
+        "torch_sha256": "34326120c4398c832426f96d889f643660fff0cabf2364c265b52e52a4e4f937",
+        "old_sha256": "8f7b33154b11c6366664ff1abbdff063eefbb022d99cd894e4351f3992c6a272",
+        "old_max": 0.93359375,
+        "old_rms": 0.1730130952278212,
+        "old_exact": false
+      },
+      "hooked": 81,
+      "first_differing_module": {
+        "layer": 35,
+        "kind": "ReferenceQSA",
+        "step": 6,
+        "input": {
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "changed": 0
+        },
+        "output": {
+          "max_abs": 0.00048828125,
+          "rms": 1.0876255376101688e-05,
+          "changed": 5
+        }
+      },
+      "paired_operations": {
+        "35": {
+          "scores": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "probs": {
+            "changed": 0,
+            "max_abs": 0.0,
+            "rms": 0.0
+          },
+          "mix": {
+            "grouped": {
+              "changed": 1,
+              "max_abs": 3.0517578125e-05,
+              "rms": 4.76837158203125e-07
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "dense_scores_grouped_value": {
+              "changed": 1,
+              "max_abs": 3.0517578125e-05,
+              "rms": 4.76837158203125e-07
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 1,
+              "max_abs": 3.0517578125e-05,
+              "rms": 4.76837158203125e-07
+            }
+          },
+          "projected": {
+            "grouped": {
+              "changed": 5,
+              "max_abs": 0.00048828125,
+              "rms": 1.0876255376101688e-05,
+              "sha256": "3115c1604833bf0f4b8af8a1b14d717bc48beee17aabc8e583903126d6da3c95",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "dense": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "8b93bb431d090e0c6b3b8ddc74206ec16bb1d8738dd4108d24a4ce43746e3e4b",
+              "vs_native": {
+                "changed": 5,
+                "max_abs": 0.00048828125,
+                "rms": 1.0876255376101688e-05
+              }
+            },
+            "dense_scores_grouped_value": {
+              "changed": 5,
+              "max_abs": 0.00048828125,
+              "rms": 1.0876255376101688e-05,
+              "sha256": "3115c1604833bf0f4b8af8a1b14d717bc48beee17aabc8e583903126d6da3c95",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            },
+            "grouped_scores_dense_value": {
+              "changed": 0,
+              "max_abs": 0.0,
+              "rms": 0.0,
+              "sha256": "8b93bb431d090e0c6b3b8ddc74206ec16bb1d8738dd4108d24a4ce43746e3e4b",
+              "vs_native": {
+                "changed": 5,
+                "max_abs": 0.00048828125,
+                "rms": 1.0876255376101688e-05
+              }
+            },
+            "grouped_scores_materialized_values": {
+              "changed": 5,
+              "max_abs": 0.00048828125,
+              "rms": 1.0876255376101688e-05,
+              "sha256": "3115c1604833bf0f4b8af8a1b14d717bc48beee17aabc8e583903126d6da3c95",
+              "vs_native": {
+                "changed": 0,
+                "max_abs": 0.0,
+                "rms": 0.0
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

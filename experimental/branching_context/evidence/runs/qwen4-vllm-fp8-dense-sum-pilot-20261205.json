@@ -1,0 +1,117 @@
+{
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "probe": "tools/pcc/long_context_probe.py",
+  "probe_sha256": "f6987572764bd57108eaca32a4c5b3922c463e8cc4e7717443aa011adad87c9e",
+  "command": "set -eu\ncd \"$(dirname \"$0\")\"\ntrap 'echo $? > pilot-retry.rc' EXIT\nwhile [[ ! -s \"$2/dispatch.rc\" ]]; do kill -0 \"$(cat \"$2/dispatch.pid\")\"; sleep 3; done\nexport TMPDIR=\"$1/scratch\" VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=64\nexport VLLM_RPC_BASE_PATH=$(mktemp -d /tmp/sumpilot.XXXXXXXX)\nfor stage in capture reopen verify; do\n    bash \"$1/env.sh\" \"$PWD/long_context_probe.py\" \"$stage\" \"$PWD/pilot-checked\" --model /mnt/fast_cache/models/Qwen4-35B-A3B-FP8 --capacity 4096 --kv-cache-dtype nvfp4 --prefill-chunk 4096 --reference-gdn-sum --prefix-ids \"$3/pilot.ids\" > \"pilot-retry-$stage.log\" 2>&1\ndone\n",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-cached-sum.T8TVWo",
+  "scope": "512 freely selected non-EOG tokens from a 3,584-token fixture, then the same continuation after fresh-process restore. Independent full-row comparisons cover the prefill and first 40 consumed tokens.",
+  "parser_control": {
+    "modules": {
+      "tools/qwen4_tokenizer.py": "a166704dcf5298490818a602f5b27d05b11d1f381afa531986094da515b86133",
+      "tools/safetensors_source.py": "d6e3c2104e2bdfc0464db15e0583998661832a600a7597ee0ea5c7b2e4dc2b71"
+    },
+    "inputs": {
+      "tiktoken.model": "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd",
+      "tokenizer_config.json": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+      "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"
+    }
+  },
+  "prior_attempt": "The original pilot used a harness tokenizer without the official assistant response parser. Its results were excluded. Both measured workers used the checked parser.",
+  "profile": "01269713d841684e581f69784e2581cb9db4bd1ae1437ccf5cc89d30e4a559c4",
+  "contiguous_token_ids_le32_sha256": "a20a7caeea34bf80544ea92426d409cd9766e11362b113d91ad8523705d6380f",
+  "time_scope": "Continuation timing includes the ordinary bulk turn and final logit export; one run per worker.",
+  "verified": {
+    "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+    "prefix_tokens": 3584,
+    "question_token": 3558,
+    "codes": {
+      "Orchard": {
+        "code": "6839",
+        "start": 34,
+        "stop": 38,
+        "tokens_before_question": 3520
+      },
+      "Cape": {
+        "code": "7413",
+        "start": 1553,
+        "stop": 1557,
+        "tokens_before_question": 2001
+      },
+      "Basin": {
+        "code": "2951",
+        "start": 3551,
+        "stop": 3555,
+        "tokens_before_question": 3
+      }
+    },
+    "checkpoint": {
+      "history_root": "da51660162dfeb56d2539ad5e6ae7af21db4f510e01a1f28d237507f689f566b",
+      "payload_sha256": "a5f8c84c5a9ddc05059c2b4bd9f3628cd905f172fa68a6c2eaebac93ba5081c4",
+      "payload_bytes": 130443232,
+      "saved_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+      "schedule_sha256": "f19993296e52fab48ce51ff0d6bd7d6627d4c5a80505950c0a15dd351db96ef8"
+    },
+    "turn": {
+      "first_token": 248068,
+      "eligible_tokens": 248318,
+      "terminal_snapshot": "0699f70018b542f1cdc6837fc3a9ab50da56717d146d2d7aaff1d93a368df5d3",
+      "terminal_controller_sha256": "818ee2468b6af5f14de84171a8c51a73ef581f5bea58228fa547b69681ae2d74",
+      "accepted_tokens": 512
+    },
+    "tokenizer_sha256": {
+      "tiktoken.model": "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd",
+      "tokenizer_config.json": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+      "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"
+    },
+    "source_worker": 1838701,
+    "fresh_worker": 1839897,
+    "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+    "terminal_row": "6b25e54ee389db161da1a1fb11f5b073264cab2fb46db78b8b202706f252898b",
+    "answer_sha256": "4d859adfc78184ba9e51acc201005fdfd7019f78316afa0dd1b9885b57360282",
+    "visible_sha256": "a085898818ffd936c34f9097e38cc7d6a6bd9edde4ec2d176c5f0124dd212e6a",
+    "answer_error": null,
+    "retrieval": {
+      "Orchard": true,
+      "Cape": true,
+      "Basin": true
+    }
+  },
+  "measurements": {
+    "capture": {
+      "worker": 1838701,
+      "prefix_forwards": 3584,
+      "prefill_seconds": 12.179428945295513,
+      "save_seconds": 0.335538974031806,
+      "restore_seconds": null,
+      "generated": 512,
+      "seconds": 19.929966751951724,
+      "tokens_per_second": 25.68995755850221,
+      "capacity": 4096,
+      "chunk": 4096
+    },
+    "reopen": {
+      "worker": 1839897,
+      "prefix_forwards": 0,
+      "prefill_seconds": null,
+      "save_seconds": null,
+      "restore_seconds": 0.24653464509174228,
+      "generated": 512,
+      "seconds": 19.96652798494324,
+      "tokens_per_second": 25.642916003528466,
+      "capacity": 4096,
+      "chunk": 4096
+    }
+  },
+  "captured_pilot_sha256": {
+    "capture": "c45fe67931ce8d16f981d603587a462edfd37c3f299d20248a2eec4268160ad9",
+    "reopen": "d7e2a1ec714c793dc607a0dac2df8b5357230bf135bf0f01c003354519558897",
+    "verified-retrieval": "613eb9eb463be72b2edbc2253eca2cb0ac59c05e1a708c93c4a243be097b76c8"
+  }
+}
