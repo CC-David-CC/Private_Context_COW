@@ -859,6 +859,13 @@ The observed full vocabulary reproduced the original compiled SHA-256 and its
 3.0 maximum logit discrepancy. The first end-to-end divergence remains open.
 [GPU activation, routing and output comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-deepgemm-operands-20261205.json)
 
+Rounding the router weights through BF16 in all 40 compiled layers
+reduced the 2,055-token maximum error from 3.0 to 2.375 and RMS from
+0.50864 to 0.42145. On the 67-token prompt the same change increased
+maximum error from 2.67969 to 3.09570 and RMS from 0.50709 to 0.62834.
+Both complete rows still exceeded the independent limits.
+[Compiled router-weight comparison](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-router-rounding-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its

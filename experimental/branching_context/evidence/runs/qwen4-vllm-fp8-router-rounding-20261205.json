@@ -1,0 +1,40 @@
+{
+  "directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fp8-rounded-routing.CR6Qaf",
+  "command": "bash round.sh",
+  "baseline_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-fast-turn-stable.63ziXh",
+  "files": [
+    "b82bba1e5c4bb21232be22bdb3bee369cae7e1080bc1fa478291bf858a96b8ac  vllm/model_executor/layers/fused_moe/router/fused_moe_router.py",
+    "c326fb78c81d5ea024ddd95fb67583f4b31aa71458c9377ad6e9d7f7975635fe  compare.py",
+    "ae83b2c1523c0bc48fc62c5472968a3dd8a5183227bae5a717b5c12dcdfa06de  round.sh"
+  ],
+  "profile": "Compiled DeepGEMM, FP8 E8M0 experts, NVFP4 attention, E4M3 indexer, stable selection, MTP off",
+  "change": "Cast the routed weights through BF16 back to FP32 at all decoder layers",
+  "comparisons": {
+    "67": {
+      "length": 67,
+      "max_abs": 3.095703125,
+      "rms": 0.6283394242691188,
+      "top1": 123,
+      "torch_top1": 123,
+      "above_frozen_max": 231636,
+      "before_max": 2.6796875,
+      "before_rms": 0.5070933235658543,
+      "full_row": "41ce4426a46f810211407a452fefa3bfa8c77db980231fda2f148cbacb622780",
+      "torch_row": "4350843419a08e7fbf617e135423c2f95dc573b9543dbe1ff46bbb016266166a",
+      "passes": false
+    },
+    "2055": {
+      "length": 2055,
+      "max_abs": 2.375,
+      "rms": 0.4214525464682646,
+      "top1": 400,
+      "torch_top1": 400,
+      "above_frozen_max": 223637,
+      "before_max": 3.0,
+      "before_rms": 0.5086419655205838,
+      "full_row": "d862aa74b18dedf2a72ea8cb4d1cd2dd6291c887ad6da03f4f334ee554caa619",
+      "torch_row": "029e78a2f1b4069797912e7352bbe19eb137d0dcc9d1c0f7a27c092817a75fae",
+      "passes": false
+    }
+  }
+}
