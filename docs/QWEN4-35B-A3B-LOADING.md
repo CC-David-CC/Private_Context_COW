@@ -882,9 +882,26 @@ frontier matched independent Torch across all 248,320 FP32 logits.
 Every fresh worker reopened with zero prefix forwards and matched all
 nine public-generation rows and the continuation IDs. With both compressed
 caches, depth three also reproduced those rows, including a fresh restart
-after a rejected draft. Serving throughput for this corrected profile is
-pending. The earlier 139.95 tokens/s result belongs to the compiled profile.
+after a rejected draft. The 139.95 tokens/s result used the experimental
+compiled profile.
 [Corrected cache matrix, full-row hashes and work counters](../experimental/branching_context/evidence/runs/qwen4-vllm-blackwell-corrected-matrix-20261205.json)
+
+The corrected vLLM service with NVFP4 KV and the E4M3 indexer measured
+27.86 tok/s median single-client decode with MTP off and 15.82 with depth
+three. With four clients, the aggregate through durable publication was
+29.66 and 14.98 tok/s, respectively. The worker admitted one generation
+at a time. All 60 requests including warmups matched the token sequence
+and terminal full row for their prompt across depths and concurrency.
+Five measured trials followed each warmup. Depth three accepted 40.0% of
+draft tokens. The 100 tok/s accuracy-qualified target remains open.
+[Blackwell serving measurements and disk digests](../experimental/branching_context/evidence/runs/qwen4-vllm-blackwell-qualified-serving-20261205.json)
+
+The corrected and previous BF16-weight vLLM workers both matched their own
+cold continuations. Five single-token steps after the 2,055-token prefill,
+a separate scheduled Torch run gave maximum error 2.44921875 for both
+workers and RMS 0.473852 and 0.473741, respectively. All chose ID 88. This
+BF16 decode comparison exceeds the independent limits.
+[BF16 continuation comparisons and verified row hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-text-rope-regression-20261205.json)
 
 ### Dense BF16 projection on Blackwell
 
