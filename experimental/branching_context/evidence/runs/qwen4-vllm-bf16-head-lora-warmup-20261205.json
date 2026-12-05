@@ -1,0 +1,172 @@
+{
+  "scope": "Official BF16 Qwen4, with the output-head LoRA module enabled and no adapter selected. The two held-out base rows are compared against independent Torch. Candidate-bound serving remains pending.",
+  "host": "llm-60",
+  "original_work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-head-control.2bfRTh",
+  "fixed_work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-fixed-head-check.EQNuBl",
+  "original": {
+    "vllm_commit": "b25bffa513a50ea1f6a18c30a108b4eb2d7094f1",
+    "pcc_commit": "649475abd8cf098e3d39ca10f9fcd5f9c0828ada",
+    "verified": {
+      "vllm": 3860,
+      "pcc": 453
+    }
+  },
+  "corrected": {
+    "vllm_commit": "431bbf613c67961a6143bd5b30bbaaf434c979a1",
+    "pcc_commit": "649475abd8cf098e3d39ca10f9fcd5f9c0828ada",
+    "verified": {
+      "vllm": 3860,
+      "pcc": 453
+    }
+  },
+  "original_worker": 1843176,
+  "fixed": {
+    "base": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "engine": {
+      "model": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+      "trust_remote_code": true,
+      "language_model_only": true,
+      "enable_lora": true,
+      "max_loras": 1,
+      "max_lora_rank": 8,
+      "lora_dtype": "bfloat16",
+      "lora_split_k_reduction": "kernel",
+      "lora_target_modules": [
+        "lm_head"
+      ],
+      "max_model_len": 256,
+      "max_num_seqs": 1,
+      "max_num_batched_tokens": 256,
+      "enable_prefix_caching": false,
+      "enable_extensible_kv_cache": false,
+      "gpu_memory_utilization": 0.88,
+      "enforce_eager": true,
+      "enable_flashinfer_autotune": false,
+      "moe_backend": "triton",
+      "gdn_prefill_backend": "triton",
+      "sparse_indexer_topk_backend": "torch",
+      "kv_cache_dtype": "auto",
+      "attention_config": {
+        "indexer_kv_dtype": "auto"
+      },
+      "engram_config": {
+        "disk_offload": true,
+        "cpu_offload": false
+      },
+      "additional_config": {
+        "qwen4_reference_arithmetic": true,
+        "qwen4_reference_gdn_sum": true,
+        "gdn_prefill_backend": "triton"
+      },
+      "worker_extension_cls": "inspect_head.InspectHead",
+      "max_logprobs": -1,
+      "logprobs_mode": "raw_logits"
+    },
+    "worker": {
+      "worker": 1845606,
+      "target_modules": [
+        "lm_head"
+      ],
+      "rank": 8,
+      "dtype": "torch.bfloat16",
+      "split_k": "kernel",
+      "layers": [
+        {
+          "name": "language_model.logits_processor",
+          "A": [
+            1,
+            1,
+            8,
+            2048
+          ],
+          "B": [
+            1,
+            1,
+            248320,
+            8
+          ]
+        }
+      ]
+    },
+    "selected_adapters": [],
+    "results": [
+      {
+        "returned_entries": 248321,
+        "unique_ids": 248320,
+        "tokens": [
+          1860,
+          279,
+          24279,
+          9207,
+          11,
+          1092,
+          1829,
+          14973,
+          449,
+          40805,
+          11390,
+          30,
+          1049,
+          369
+        ],
+        "greedy": [
+          264
+        ],
+        "torch_top": 264,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "torch_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa"
+      },
+      {
+        "returned_entries": 248321,
+        "unique_ids": 248320,
+        "tokens": [
+          12188,
+          279,
+          13087,
+          16629,
+          13,
+          561,
+          13600,
+          314,
+          685,
+          369
+        ],
+        "greedy": [
+          1441
+        ],
+        "torch_top": 1441,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+        "torch_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59"
+      }
+    ]
+  },
+  "preexisting_failure": "Empty warmup adapter at LoRAModelManager._create_merged_loras_inplace",
+  "regression_tests": {
+    "original_head_factors": "empty",
+    "original_public_entry": "StopIteration during warmup",
+    "corrected_manager_suite": 47
+  },
+  "earlier_probe": "The first corrected probe required exactly 248,320 returned entries. The public API includes the sampled token twice. The successful probe checks full vocabulary coverage and exact equality for every duplicate.",
+  "tensor_file_sha256": "32c54393939b1276e9fb7da097773855c44c789347c65d5b80a4de2277adb7f7",
+  "features_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+  "commands": [
+    "set -eu\ncd \"$(dirname \"$0\")\"\ntrap 'echo $? > retry.rc' EXIT\nexport PYTHONPATH=\"$PWD:${PYTHONPATH:-}\"\nexport TMPDIR=\"$1/scratch\" VLLM_RPC_BASE_PATH=$(mktemp -d /tmp/bf16head.XXXXXXXX)\nbash \"$1/env.sh\" \"$PWD/head-retry.py\" \"$PWD\" \"$2\"\n",
+    "set -eu\ncd \"$(dirname \"$0\")\"\ntrap 'echo $? > qualify-final.rc' EXIT\nwhile [[ ! -s \"$2/run.rc\" ]]; do kill -0 \"$(cat \"$2/run.pid\")\"; sleep 4; done\nexport HF_HUB_CACHE=\"$PWD/test-hub\"\nbefore=$PWD/original-tests\nif bash \"$3/env.sh\" \"$before/run-pytest.py\" -q \"$before/tests/lora/test_lora_manager.py::test_lm_head_only_generation\" > entry-original-final.log 2>&1; then exit 1; fi\ngrep -q 'generator raised StopIteration' entry-original-final.log\nbash \"$1/env.sh\" \"$1/run-pytest.py\" -q tests/lora/test_lora_manager.py > complete-tests.log 2>&1\n"
+  ],
+  "reference_source_files": {
+    "head-retry.py": "721d906f7301ebce0bfd1aca4e594c40bce54afbc91d77106d1d47274dcf8c3d",
+    "inspect_head.py": "26734f2b0516154c88d7b7e49fb4f266f1ff0405c6d84dcf91503eef18940038",
+    "verify-control.py": "14e24f23d41cbb0dcc239a5d0513988800536c1a5f23024c07e64502ebfde660",
+    "unit-original.log": "ccc4bd383ada1a41ac7f844163bc9e963f7633254aef7aa499da7aa0a45de112",
+    "entry-original-final.log": "6f9a6b4f37137679358c1cf81f73fb28c9f2f31deb7269a54e356f80e6a047c4",
+    "complete-tests.log": "91708bc2eb270555a14cf1063f7a5dc16c54a7b45fb926db77a35f3665928405"
+  },
+  "projected_modules_blob_ids": [
+    "97e5b2e5bcc6cdfef291d86644de4e82c87bc3ce vllm/lora/model_manager.py",
+    "f207f523435326506779ab442151633f7c2bc744 vllm/models/qwen4_exp/nvidia/model.py"
+  ]
+}

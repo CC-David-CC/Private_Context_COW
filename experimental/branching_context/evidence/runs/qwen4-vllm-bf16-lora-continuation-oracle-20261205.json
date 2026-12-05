@@ -1,0 +1,218 @@
+{
+  "host": "llm-60",
+  "source": {
+    "model": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+    "base": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "version": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+    "weights": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+    "features": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+    "prompt": [
+      1860,
+      279,
+      24279,
+      9207,
+      11,
+      1092,
+      1829,
+      14973,
+      449,
+      40805,
+      11390,
+      30,
+      1049,
+      369
+    ],
+    "interrupted_tokens": [
+      123,
+      400,
+      400
+    ],
+    "continuation": [
+      400,
+      400,
+      400,
+      400,
+      400
+    ],
+    "source_sha256": "9fdbf9459677f1f4e260c5328a7a58b4212a0d2dbfab6e57a9d0ef8a29e72f74",
+    "rows": [
+      {
+        "consumed": 14,
+        "base_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "hidden_sha256": "64743a4ec6c469b2f77845adc9f9f78184312d4a8e0f7e6a8ce5ad43b65bcecf",
+        "adapted_sha256": "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+        "top": 264,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          -0.0546875,
+          -0.486328125
+        ],
+        "next_eligible": 123
+      },
+      {
+        "consumed": 15,
+        "base_sha256": "58e3c4688f63776d58297e62290e520bb3fd92703af3e321046f4522198ddb24",
+        "hidden_sha256": "5bb3ab1072ddb82c46fb3189bdd5e54fd76d748c5896ffcfde45630162109dac",
+        "adapted_sha256": "f7c1aa84707eb0b94258af403366cfded0f79c0859dc29725ef7c84552237133",
+        "top": 264,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          2.796875,
+          4.28125
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 16,
+        "base_sha256": "02a19712d070251cff245bbe327956f5020258cd7e6d943ebc0a8fd1a28eba59",
+        "hidden_sha256": "871cfe23cb6f01374d024364f549fb05b35369f1f1603360558e6c77d246db91",
+        "adapted_sha256": "f5f2ef697ce2cc8da54ba79c1140f08ad0342cd1ff4860c7b9c7ef6fbd04818f",
+        "top": 310,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          3.328125,
+          6.84375
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 17,
+        "base_sha256": "ccefa73efb45f745e27b8b758ef862c31d068ba5f18adb5f8677bde62592a554",
+        "hidden_sha256": "f43686a33d746c0d554bf2d89da22024eb8e6142524845f6a436755926c5a4a4",
+        "adapted_sha256": "faf0608a920d058a61c1d9dd150446aa222fdf1cdf0dc78e4461f91fccb70441",
+        "top": 310,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          3.3125,
+          11.5
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 18,
+        "base_sha256": "55f1088213612a012bfc962ccbf679bd01694ae4978167df0d751595e54c7a31",
+        "hidden_sha256": "1422c37600f8806393a444202c3b5bb05aaa3780a10e992233ccff0489751cd9",
+        "adapted_sha256": "866ebd4f326cc53e35b4c0961a97b803b48e2306bfe0aa3b91ef25eb40b9f72a",
+        "top": 400,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          3.015625,
+          14.25
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 19,
+        "base_sha256": "05ef50d097bb62b96f8bdbd2f9a6ca63215f3b66a2182db8b0a5eda12871aead",
+        "hidden_sha256": "a6e06416a277be537e1c87452ee3b10ba1dcf8d7825d5300833673b75ca37588",
+        "adapted_sha256": "be62fd2b95d19d62769f300ff7793b6a791c1364b70e51df621cf0c9db7ecf61",
+        "top": 400,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          3.96875,
+          14.75
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 20,
+        "base_sha256": "146d0225c1f408a49103abfdba2d2db83363f2db3b9ddd9c401bc372b35e95bb",
+        "hidden_sha256": "3168581c2fe8173b485e0258c1f8ed3611886f06b7e0eccdf42947b122c014a0",
+        "adapted_sha256": "d28b620a6e04f435d68aea0c10d03ed7284377c649fde46e31f42d24d13d088e",
+        "top": 400,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          4.5,
+          15.0
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 21,
+        "base_sha256": "476f3835f3c6c0cdfb619ef31e82ea7f193c0a164e7c4ff6ac90d6d20f056dba",
+        "hidden_sha256": "5e18344038f1d7024b858bbe2c7dc8ef185bf5377ae868c7867417452fef263f",
+        "adapted_sha256": "bd7ac4fe253ae9edd89a7158b58ee550b8446360c6a238bc526015e814ab7f2e",
+        "top": 400,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          4.875,
+          15.5625
+        ],
+        "next_eligible": 400
+      },
+      {
+        "consumed": 22,
+        "base_sha256": "833d7268b6e12e82823dc3be9c625e81624580ef234742164b9829824706448a",
+        "hidden_sha256": "573882fd92e4e98d267c1446b9edbc269cddf5a8b1c03997b626707ddfe25765",
+        "adapted_sha256": "e19fa32f32283caf2c8f1290162b3fdc636a96b43a79a28ab87adab0250d8544",
+        "top": 400,
+        "allowed": [
+          123,
+          400
+        ],
+        "values": [
+          4.40625,
+          15.8125
+        ],
+        "next_eligible": 400
+      }
+    ],
+    "file": "torch-continuation.safetensors",
+    "sha256": "c2ee9fadf8d03b12cd04273dcd2929dc5c146e0e51e5c395a45366a88e8e9ab5",
+    "command": [
+      "/mnt/fast_cache/work/pcc-qwen4-integration/torch-bf16-head-continuation.bysgiK/torch_schedule.py",
+      "/mnt/fast_cache/work/pcc-qwen4-integration/torch-bf16-head-continuation.bysgiK",
+      "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e.json",
+      "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features",
+      "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu/heldout.json",
+      "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76"
+    ]
+  },
+  "check_work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/torch-bf16-head-continuation.bysgiK",
+  "decoder_batches": [
+    14,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "check_pid": 1857439,
+  "separate_process_all_nine_rows_exact": true,
+  "source_hashes": {
+    "torch_schedule.py": "9fdbf9459677f1f4e260c5328a7a58b4212a0d2dbfab6e57a9d0ef8a29e72f74",
+    "check-schedule.py": "bdf2beb910d2446e5fcaa4d8481fed6c65271f4a3f7fa574b3b2503763449fa8",
+    "torch_head_boundaries.py": "7cdf0d11ba182e9f52bde82dfc092c06dffc3a87bdce77f1bb1721ba6b2335fb",
+    "run.sh": "0527a2e01fd2c559a06890ba0b331ea663d709846026b62de46ef231eec3ce7b",
+    "repeat.sh": "ec1bff2a6909097d75db92561734c4127d81dc5be8728e93dfea1220b83f0ac2"
+  },
+  "unmodified_reference_sha256": "9afa07fb0259324c2e4527ee7974ce7484a8f5977e9a8d4c374f8fda75077c1f",
+  "independent_scope": "The GPU ran the frozen BF16 Transformers decoder. The CPU applied both trained output-head factors. No candidate was loaded into vLLM."
+}
