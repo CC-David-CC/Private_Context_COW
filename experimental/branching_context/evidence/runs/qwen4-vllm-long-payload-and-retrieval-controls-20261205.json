@@ -1,0 +1,89 @@
+{
+  "host": "llm-60",
+  "vllm_pilot": {
+    "source": {
+      "vllm_commit": "77687ff203067123c63ce8016d74f0bd5b65a16c",
+      "pcc_commit": "63242a9040ea7c1024937c0225d0270b137dbe7e",
+      "verified": {
+        "vllm": 3856,
+        "pcc": 451
+      }
+    },
+    "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd",
+    "capture": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+    "passed": {
+      "payload_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+      "payload_bytes": 130443224,
+      "saved_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+      "schedule_sha256": "f19993296e52fab48ce51ff0d6bd7d6627d4c5a80505950c0a15dd351db96ef8"
+    },
+    "negative_controls": {
+      "changed_native_state": "refused",
+      "changed_trailing_row": "refused",
+      "rechecksummed_wrong_schedule": "refused",
+      "wrong_expected_vocabulary_row": "refused"
+    }
+  },
+  "native_pcc_archived_answer": {
+    "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/../qwen4-long.9E3Zfh/million-resumed.ApQnqg",
+    "checker": {
+      "vllm_commit": "77687ff203067123c63ce8016d74f0bd5b65a16c",
+      "pcc_commit": "63242a9040ea7c1024937c0225d0270b137dbe7e",
+      "verified": {
+        "vllm": 3856,
+        "pcc": 451
+      }
+    },
+    "input_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+    "positions": {
+      "question_token": 1048038,
+      "codes": {
+        "Orchard": {
+          "code": "6839",
+          "start": 34,
+          "stop": 38,
+          "tokens_before_question": 1048000
+        },
+        "Cape": {
+          "code": "7413",
+          "start": 524049,
+          "stop": 524053,
+          "tokens_before_question": 523985
+        },
+        "Basin": {
+          "code": "2951",
+          "start": 1048031,
+          "stop": 1048035,
+          "tokens_before_question": 3
+        }
+      }
+    },
+    "output_tokens": 512,
+    "output_ids_le32_sha256": "a56262efe81b220fec4bc2420ce415d2a024ac5625f4ce8901f646fad3d0e3ca",
+    "raw_sha256": "bf7744d3d4c3fc2f74b8af348ef3cf5ad336095d04fae2929cb10b816e539983",
+    "visible_sha256": "b60137654f429543d8439dbda81d1a60b275c52ea38b42c1065833253048d3b7",
+    "answer_error": null,
+    "visible_retrieved": {
+      "Orchard": true,
+      "Cape": true,
+      "Basin": true
+    },
+    "original_decode_seconds": 6.715639868052676,
+    "terminal_sha256": "a31ed16541e10de62917ee72d0596aaa29fed3eda12ae78a5122dfe3941d74b6",
+    "reopened_file_sha256": "a31ed16541e10de62917ee72d0596aaa29fed3eda12ae78a5122dfe3941d74b6",
+    "cold": {
+      "event": "complete",
+      "cap": 1048576,
+      "restore_seconds": 8.10418345592916,
+      "restored_prefix_work": 0,
+      "continuation_seconds": 6.762119330000132,
+      "exact_final_logits": true,
+      "exact_token_ids": true,
+      "excess_rejected": true
+    }
+  },
+  "commands": [
+    "bash check-pilot.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+    "CUDA_VISIBLE_DEVICES=-1 bash env.sh native-answer-control.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/../qwen4-long.9E3Zfh/million-resumed.ApQnqg"
+  ]
+}
