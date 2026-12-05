@@ -24,3 +24,7 @@ python3 tools/test_qwen4_loop_recovery.py "$PROFILE" "$WORK/recovery"
 ```
 
 The profile pins one bank and pass count for the entire history. A stock effort-off profile omits the adapter. The Loop profile admits serial text with MTP disabled. The closing marker applies to its own token and subsequent tokens. A hot or cold restore derives the marker from that branch's consumed history. Normal decode searches only newly appended IDs.
+
+## Short GPU results
+
+On the RTX PRO 6000 Blackwell, all eight combinations matched Torch's argmax and top-five set at all four positions. BF16's largest maximum absolute error was 0.000338 and largest RMS was 0.0000564. FP8's were 0.000240 and 0.0000333. Without the adapter, all four rows on each checkpoint matched the pre-port executable byte for byte. G0 passed 58 tests, and all six CUDA regression tests passed. [Full short-fixture measurements](../experimental/branching_context/evidence/runs/qwen4-native-dual-coda-short-20261205.json)

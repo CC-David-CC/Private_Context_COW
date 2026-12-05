@@ -31,10 +31,16 @@ def main():
         pid = backend.process.pid
         root = model.create(prefix)
         root_logits = frontier_digest(model, root)
-        pages = backend.audit(model.cache[root].blob)
+        root_image = model.cache[root].blob
+        pages = backend.audit(root_image)
+        model.checkpoint(root)
+        root_disk_restores = 0
         base_work = backend.work_counters()['forward_tokens']
         assert base_work == len(prefix)
         for name, ids in siblings.items():
+            if root not in model.cache:
+                assert model.restore_checkpoint(root)['forward_tokens'] == 0
+                root_disk_restores += 1
             fork = model.feed(root, ids)
             fork = model.start_generation(fork, {'temperature': 1., 'allowed': [5, 22, 88, 123],
                                                   'eos_tokens': []}, 'dual-coda-sampled-v1')
@@ -47,8 +53,11 @@ def main():
                                disk_bytes=files['payload_path'].stat().st_size)
         hot_work = backend.work_counters()['forward_tokens'] - base_work
         assert hot_work == sum(map(len, siblings.values())) + 3 * len(siblings)
+        if root not in model.cache:
+            assert model.restore_checkpoint(root)['forward_tokens'] == 0
+            root_disk_restores += 1
         assert frontier_digest(model, root) == root_logits
-        assert backend.audit(model.cache[root].blob)['sha256'] == pages['sha256']
+        assert backend.audit(root_image)['sha256'] == pages['sha256']
         backend.process.kill()
         assert backend.process.wait(timeout=15) == -signal.SIGKILL
 
@@ -85,7 +94,7 @@ def main():
 
     report = dict(checkpoint=Path(profile['model_path']).name, passes=loop['passes'], coda=loop['coda'],
                   prefix_tokens=len(prefix), hot_suffix_forwards=hot_work, restore_forwards=restore_work,
-                  fresh_workers=[pid, cold_pid], cases=cases)
+                  root_disk_restores=root_disk_restores, fresh_workers=[pid, cold_pid], cases=cases)
     (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
 
 
