@@ -866,6 +866,15 @@ maximum error from 2.67969 to 3.09570 and RMS from 0.50709 to 0.62834.
 Both complete rows still exceeded the independent limits.
 [Compiled router-weight comparison](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-router-rounding-20261205.json)
 
+An end-to-end Torch replay of the compiled FP8 profile localized a
+difference before the first expert multiplication. At 2,055 tokens the
+first layer's expert inputs differed by up to 0.03125. The engines selected
+different sets of eight experts at 155 positions there, 1,843 in layer 20
+and 1,908 in layer 39. The first differing expert set occurred at token
+position two. Both original vocabulary digests were reproduced, including
+the compiled profile's 3.0 maximum and 0.50864 RMS error against Torch.
+[Independent expert inputs and routing sets](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-independent-expert-inputs-20261205.json)
+
 On the vLLM reference path, the corrected text-indexer rotary calculation
 passed all eight combinations of prompt length (67 and 2,055), attention KV
 (BF16 and NVFP4) and indexer precision (BF16 and E4M3). Every captured
