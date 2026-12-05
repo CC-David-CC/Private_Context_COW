@@ -7,11 +7,12 @@ import json
 import math
 import os
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load, save_file
 from tools.pcc_native_training import publish_candidate_version, sha256
 from tools.pcc_training_workspace import private_root, write
 
@@ -37,9 +38,16 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
+def verified_bytes(path, expected, error):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(error)
+    return raw
+
+
 def load_features(directory):
-    manifest = directory / "features.json"
-    data = json.loads(manifest.read_bytes())
+    manifest = (directory / "features.json").read_bytes()
+    data = json.loads(manifest)
     examples = data["examples"]
     base = data["model_weights_sha256"]
     model = Path(data["model"])
@@ -47,26 +55,33 @@ def load_features(directory):
         data["schema"] != 1
         or data["execution"]["dtype"] != "torch.bfloat16"
         or hashlib.sha256(encoded(data["shard_sha256"])).hexdigest() != base
-        or sha256(model / "config.json") != data["model_config_sha256"]
         or sha256(model / "tiktoken.model") != data["tokenizer_sha256"]
         or not 2 <= len(examples) <= 8
     ):
         raise ValueError("Invalid frozen BF16 feature provenance")
-    config = json.loads((model / "config.json").read_bytes())
+    config = json.loads(
+        verified_bytes(
+            model / "config.json",
+            data["model_config_sha256"],
+            "Invalid frozen BF16 feature provenance",
+        )
+    )
     if (
         "quantization_config" in config
         or config["text_config"]["hidden_size"] != HIDDEN
     ):
         raise ValueError("A frozen BF16 Qwen4 base is required")
-    payload = directory / "features.safetensors"
+    limit = 9 * 1024**2
+    with (directory / "features.safetensors").open("rb") as file:
+        payload = file.read(limit + 1)
     if (
-        payload.stat().st_size > 9 * 1024**2
-        or sha256(payload) != data["payload_sha256"]
+        len(payload) > limit
+        or hashlib.sha256(payload).hexdigest() != data["payload_sha256"]
     ):
         raise ValueError(
             "Frozen training features exceed their bound or failed verification"
         )
-    tensors = load_file(str(payload))
+    tensors = load(payload)
     seen, train, holdout = set(), [], []
     for i, example in enumerate(examples):
         ids, target = tuple(example["tokens"]), example["target"]
@@ -94,7 +109,13 @@ def load_features(directory):
         split.append((hidden, logits, target))
     if tensors or not train or not holdout:
         raise ValueError("Expected only complete train and held-out head features")
-    return base, model.resolve(strict=True), sha256(manifest), train, holdout
+    return (
+        base,
+        model.resolve(strict=True),
+        hashlib.sha256(manifest).hexdigest(),
+        train,
+        holdout,
+    )
 
 
 def loss(factors, example):
@@ -105,30 +126,48 @@ def loss(factors, example):
     return F.cross_entropy(adapted[None], torch.tensor([target]))
 
 
-def read_candidate(version, expected, *, weights_only=False):
-    if sha256(version) != expected:
-        raise ValueError("Candidate manifest digest mismatch")
-    value = json.loads(version.read_bytes())
+@dataclass
+class LoadedCandidate:
+    version: dict
+    checkpoint: dict
+    directory: Path
+    weights: dict[str, torch.Tensor]
+    optimizer_bytes: bytes | None
+
+
+def load_candidate(version, expected, *, weights_only=False):
+    value = json.loads(
+        verified_bytes(version, expected, "Candidate manifest digest mismatch")
+    )
     root = Path(value["candidate_path"]).parent
-    state = json.loads((root / "checkpoint.json").read_bytes())
+    state = json.loads(
+        verified_bytes(
+            root / "checkpoint.json",
+            value["receipt"]["checkpoint_sha256"],
+            "Inconsistent candidate and training checkpoint",
+        )
+    )
     if (
         value["schema"] != 1
         or value["promoted"] is not False
         or value["mode"] != "lora"
         or value["receipt"]["engine"] != "pytorch"
-        or sha256(root / "checkpoint.json") != value["receipt"]["checkpoint_sha256"]
         or set(state["files"]) != set(FILES)
         or state["files"]["adapter_model.safetensors"] != value["candidate_sha256"]
         or state["files"]["optimizer.safetensors"] != value["optimizer_state_sha256"]
         or state["base"] != value["base_sha256"]
     ):
         raise ValueError("Inconsistent candidate and training checkpoint")
-    required = FILES[:2] if weights_only else FILES
-    if any(sha256(root / name) != state["files"][name] for name in required):
-        raise ValueError("Training checkpoint payload digest mismatch")
-    if json.loads((root / "adapter_config.json").read_bytes()) != PEFT:
+    files = state["files"]
+
+    def payload(name):
+        return verified_bytes(
+            root / name, files[name], "Training checkpoint payload digest mismatch"
+        )
+
+    if json.loads(payload("adapter_config.json")) != PEFT:
         raise ValueError("Unexpected adapter geometry or scale")
-    weights = load_file(str(root / "adapter_model.safetensors"))
+    weights = load(payload("adapter_model.safetensors"))
     if set(weights) != set(NAMES) or any(
         weights[name].dtype != torch.bfloat16
         or weights[name].shape != shape
@@ -138,13 +177,20 @@ def read_candidate(version, expected, *, weights_only=False):
         raise ValueError(
             "Adapter must contain exactly two finite BF16 output-head factors"
         )
-    return value, state, root
+    optimizer_bytes = None if weights_only else payload("optimizer.safetensors")
+    return LoadedCandidate(value, state, root, weights, optimizer_bytes)
+
+
+def read_candidate(version, expected, *, weights_only=False):
+    loaded = load_candidate(version, expected, weights_only=weights_only)
+    return loaded.version, loaded.checkpoint, loaded.directory
 
 
 def initial_state(optimizer, factors, parent, request):
     if parent is None:
         return 0
-    _, state, root = read_candidate(*parent)
+    loaded = load_candidate(*parent)
+    state = loaded.checkpoint
     if any(state[k] != request[k] for k in ("base", "features", "recipe")):
         raise ValueError(
             "Resume requires the same base, ordered data and training recipe"
@@ -152,8 +198,9 @@ def initial_state(optimizer, factors, parent, request):
     step = state["completed_steps"]
     if type(step) is not int or not 1 <= step <= 16 or step != state["example_cursor"]:
         raise ValueError("Invalid completed AdamW step or data cursor")
-    saved = load_file(str(root / "optimizer.safetensors"))
-    adapter = load_file(str(root / "adapter_model.safetensors"))
+    assert loaded.optimizer_bytes is not None
+    saved = load(loaded.optimizer_bytes)
+    adapter = loaded.weights
     for name, factor, shape in zip(NAMES, factors, SHAPES):
         master, avg, sq = (
             saved.pop(f"{name}.{k}") for k in ("master", "exp_avg", "exp_avg_sq")

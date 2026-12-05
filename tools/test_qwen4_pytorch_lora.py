@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.pcc_native_training import sha256
-from tools.qwen4_pytorch_lora import read_candidate, train
+from tools.qwen4_pytorch_lora import load_candidate, read_candidate, train
 
 
 def refuses(call, error, message):
@@ -179,7 +179,8 @@ def verify(features, jobs):
         assert not (root / "out").exists()
         # An explicitly selected serving adapter needs only the verified PEFT files.
         (copied / "optimizer.safetensors").unlink()
-        read_candidate(local_version, local_sha, weights_only=True)
+        selected = load_candidate(local_version, local_sha, weights_only=True)
+        original = {k: v.clone() for k, v in selected.weights.items()}
         with (copied / "adapter_model.safetensors").open("r+b") as stream:
             stream.seek(-1, 2)
             byte = stream.read(1)
@@ -190,6 +191,7 @@ def verify(features, jobs):
             ValueError,
             "payload digest",
         )
+        assert all(weight.equal(original[k]) for k, weight in selected.weights.items())
     print(
         json.dumps(
             dict(
@@ -202,6 +204,7 @@ def verify(features, jobs):
                 incorrect_version_hash_refused=True,
                 only_completed_state_published=True,
                 serving_without_optimizer_verified=True,
+                loaded_weights_retain_verified_bytes=True,
             )
         )
     )
