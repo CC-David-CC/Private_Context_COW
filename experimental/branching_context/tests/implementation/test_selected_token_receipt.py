@@ -31,6 +31,18 @@ class SelectedTokenReceiptTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertFalse(supports_consumed_selection(dict(backend='vllm', execution={**execution,key:wrong})))
 
+    def test_vllm_selected_mtp_requires_supported_text_verifier(self):
+        from context_time_travel.execution_receipt import DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE
+        from context_time_travel.real import supports_consumed_selection
+        execution = dict(resume_contract=DIRECT_RESUME_CONTRACT, generated_operator='direct-decode',
+                         speculative_operator=MTP_VERIFIED_DECODE, state_format='vllm-pcc-safetensors-v2',
+                         selected_token_protocol='consumed-selected-receipt-v1')
+        for depth in (1, 2, 3, 4, -1, True):
+            with self.subTest(depth=depth):
+                profile = dict(backend='vllm', execution={**execution, 'speculative_depth': depth})
+                supported = supports_consumed_selection(profile)
+                self.assertEqual(supported, type(depth) is int and 1 <= depth <= 3)
+
     def test_grammar_tokenizer_is_bound_to_model_not_just_vocab_length(self):
         from tools.strata_tokenizer import Tokenizer
         from context_time_travel.grammar_first import GrammarEngine
