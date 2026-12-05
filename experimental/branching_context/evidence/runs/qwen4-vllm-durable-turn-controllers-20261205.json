@@ -1,0 +1,79 @@
+{
+  "verifier_commit": "de81b5f3c6748d936d773dfc36e2aa1168f50db7",
+  "verifier_git_blob": "98c535219173592cf4ddf90c85d973946571bb9d",
+  "verified_runtime": {
+    "vllm_commit": "77687ff203067123c63ce8016d74f0bd5b65a16c",
+    "pcc_commit": "63242a9040ea7c1024937c0225d0270b137dbe7e",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "balanced_capture_source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "replay": {
+    "host": "llm-60",
+    "scope": "Offline controller replay of original token IDs and saved GPU rows, plus modified disposable pilot copies.",
+    "cases": {
+      "balanced": {
+        "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+        "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+        "turn": {
+          "first_token": 248068,
+          "eligible_tokens": 248318,
+          "terminal_snapshot": "fb63665dea98a30d30e59a248794de3d6e8e3f7b086e34a783b5f6d24d72b945",
+          "terminal_controller_sha256": "6cfe5d35b7e114f78b3ad05cd3f9e62fea124e6782bd448670c9caf3498a8f4b",
+          "accepted_tokens": 512
+        },
+        "terminal_row": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+        "source_worker": 1695103,
+        "fresh_worker": 1696361
+      },
+      "grouped": {
+        "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-million.VFjYlD/retrieval-nvfp4",
+        "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+        "turn": {
+          "first_token": 248068,
+          "eligible_tokens": 248318,
+          "terminal_snapshot": "fb63665dea98a30d30e59a248794de3d6e8e3f7b086e34a783b5f6d24d72b945",
+          "terminal_controller_sha256": "6cfe5d35b7e114f78b3ad05cd3f9e62fea124e6782bd448670c9caf3498a8f4b",
+          "accepted_tokens": 512
+        },
+        "terminal_row": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+        "source_worker": 1664193,
+        "fresh_worker": 1679965
+      },
+      "dense": {
+        "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-long-mask.5gxff2/retrieval",
+        "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+        "turn": {
+          "first_token": 248068,
+          "eligible_tokens": 248318,
+          "terminal_snapshot": "55834daabfce429c1225bad7300e476d05f3e297926341a816aeed68fb57cbf2",
+          "terminal_controller_sha256": "b89a8ab5267939c478af5dfdb4adcb646f9689f2852a543ff48f0a3e09421979",
+          "accepted_tokens": 512
+        },
+        "terminal_row": "fcced47b0cb63fccf55a88c6ad70041bfe32b0798f1b194a814f940522f8650f",
+        "source_worker": 1646636,
+        "fresh_worker": 1648915
+      }
+    },
+    "refused": {
+      "first ID differs from stored row": "First output differs from the saved greedy frontier",
+      "single-token retrieval mask": "Saved retrieval policy or history changed",
+      "missing terminal object": "Missing object: fb63665dea98a30d30e59a248794de3d6e8e3f7b086e34a783b5f6d24d72b945"
+    },
+    "command": "CUDA_VISIBLE_DEVICES=-1 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd/audit-turns.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p"
+  },
+  "raw_pilot_frontier_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+  "script_sha256": {
+    "audit-turns.py": "c6982ef1c5e6543261de7b33dff9e5bf20e2f9b969d11bc3c12c9f06dfbaf6c0",
+    "long_context_probe.py": "9b9c84a3207ffe7e88cd93554f259beb2acd2336a8644406370d6bdfd2879fe5"
+  }
+}
