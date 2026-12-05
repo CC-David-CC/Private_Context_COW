@@ -14,12 +14,13 @@ def file_digest(path):
         return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def fresh_frontiers(binary, checkpoint, plan, directory, prefix, suffixes, gpu, nvfp4=False):
+def fresh_frontiers(binary, checkpoint, plan, directory, prefix, suffixes, gpu, nvfp4=False, options=()):
     frontiers = {}
     for name,suffix in suffixes.items():
         path = directory/(name+'.oracle.f32')
         ids = prefix+suffix
         command = [binary, '--qwen4-logits', checkpoint, plan, str(path), '--last', '--gpu', str(gpu)]
+        command.extend(options)
         if nvfp4:
             command.append('--nvfp4-kv')
         result = subprocess.run([*command, *map(str, ids)],
@@ -130,7 +131,14 @@ def main():
     parser.add_argument('--gpu',type=int,default=0)
     parser.add_argument('--prefix',type=int)
     parser.add_argument('--nvfp4-kv',action='store_true')
+    parser.add_argument('--loop-adapter', type=Path)
+    parser.add_argument('--loop-passes', type=int, choices=(2, 3), default=2)
+    parser.add_argument('--loop-coda', choices=('universal', 'compact'), default='universal')
     args = parser.parse_args()
+    if args.loop_adapter and args.nvfp4_kv:
+        parser.error('Loop uses FP16 K/V')
+    loop = (['--loop-adapter', str(args.loop_adapter.resolve(strict=True)), str(args.loop_passes),
+             args.loop_coda] if args.loop_adapter else [])
     checkpoint, plan, binary = map(str,(args.checkpoint.resolve(),args.model_plan.resolve(),args.strata_branch.resolve()))
     directory = args.results.resolve()
     directory.mkdir()
@@ -141,12 +149,18 @@ def main():
     prefix = (pattern*((count+len(pattern)-1)//len(pattern)))[:count]
     a = [924,541,18,248044]
     suffixes = dict(a=a,b=[180,5,29484,350,55],nested=a+[1045,123],root=[70])
-    frontiers = fresh_frontiers(binary,checkpoint,plan,directory,prefix,suffixes,args.gpu,args.nvfp4_kv)
+    if loop:
+        suffixes['b'][0] = 248069
+    frontiers = fresh_frontiers(binary, checkpoint, plan, directory, prefix, suffixes,
+                                args.gpu, args.nvfp4_kv, loop)
     capacity = str(max(4096, count + max(map(len, suffixes.values()))))
-    command = [binary,'--qwen4-native',checkpoint,plan,capacity,'--prefill-chunk','32','--gpu',str(args.gpu)]
+    command = [binary,'--qwen4-native',checkpoint,plan,capacity,'--prefill-chunk', '1' if loop else '32',
+               '--gpu',str(args.gpu), *loop]
     if args.nvfp4_kv:
         command.append('--nvfp4-kv')
     report = run_forks(command,directory,prefix,suffixes,frontiers)
+    if loop:
+        report.update(passes=args.loop_passes, coda=args.loop_coda)
     encoded = json.dumps(report)
     (directory/'report.json').write_text(encoded+'\n')
     print(encoded)

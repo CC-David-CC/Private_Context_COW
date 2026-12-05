@@ -1,0 +1,35 @@
+{
+  "native_source": "45ab2015d436",
+  "hardware": "RTX PRO 6000 Blackwell on llm-60",
+  "comparison": "same native arithmetic from fresh full history",
+  "profiles": {
+    "bf16": {
+      "prefix_tokens": 2051,
+      "root_physical_pages": 70,
+      "shared_pages": 28,
+      "allocation_page_bytes": 2097152,
+      "copied_bytes_a": 88080384,
+      "copied_bytes_b": 88080384,
+      "compared_frontiers": 6,
+      "prefix_forward_work": 0,
+      "root_unchanged": true,
+      "live_bytes_after_release": 0,
+      "passes": 2,
+      "coda": "universal"
+    },
+    "fp8": {
+      "prefix_tokens": 2051,
+      "root_physical_pages": 70,
+      "shared_pages": 28,
+      "allocation_page_bytes": 2097152,
+      "copied_bytes_a": 88080384,
+      "copied_bytes_b": 88080384,
+      "compared_frontiers": 6,
+      "prefix_forward_work": 0,
+      "root_unchanged": true,
+      "live_bytes_after_release": 0,
+      "passes": 2,
+      "coda": "universal"
+    }
+  }
+}
