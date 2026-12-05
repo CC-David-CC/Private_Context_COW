@@ -1,0 +1,146 @@
+{
+  "work_directory": "vllm-fast-first-mixer.sUGOIm",
+  "model": "Qwen4-35B-A3B-FP8",
+  "device": "RTX PRO 6000 Blackwell",
+  "sources": {
+    "compare.py": "925e1ce140f54244729e3ed3d1a16bc3be94b29d7587d2129877225189d05a1f",
+    "tools/pcc/expert_trace.py": "b34bdb99965b0bb9e6d9233db91b34648c96f69c3bb70b085d6cde17f1fdf57f",
+    "tools/pcc/checkpoint_worker.py": "0d1372fc6900c03eb763200592c1bb443aa58a869cfda5e878c5587f87f4721f",
+    "env.sh": "f9029ecb5c3de6b7be2d2b26644b5f3b370217cf933e9bf5627965a0e1f4cefd",
+    "run.sh": "0c328d62ebbe9c4675ab8d9872e67bfd1e1cbc2b6274744931cd60c1229d20b7"
+  },
+  "cases": {
+    "67": {
+      "tokens": 67,
+      "frontier_sha256": "7fa8269072eb0407c082a2f40cf232aa4285181b630ac9d56c0ddaeda71a2e24",
+      "torch_sha256": "4350843419a08e7fbf617e135423c2f95dc573b9543dbe1ff46bbb016266166a",
+      "frontier_max": 2.6796875,
+      "frontier_rms": 0.5070933235658543,
+      "trace_sha256": "72ed4313a2c34471fb88d935078f51795295df285f53ff12d44e76a220f2bd34",
+      "native_vs_hf": {
+        "embedding": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "norm": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "down": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "silu": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "up": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "mixed": {
+          "changed": 25387,
+          "changed_rows": 67,
+          "max_abs": 0.0625,
+          "rms": 0.0016348872697535472,
+          "first_row": 0
+        },
+        "injection_logits": {
+          "changed": 30,
+          "changed_rows": 30,
+          "max_abs": 1.0,
+          "rms": 0.23676486777379008,
+          "first_row": 3
+        }
+      },
+      "gate_with_identical_inputs": {
+        "changed": 25387,
+        "changed_rows": 67,
+        "max_abs": 0.0625,
+        "rms": 0.0016348872697535472,
+        "first_row": 0
+      }
+    },
+    "2055": {
+      "tokens": 2055,
+      "frontier_sha256": "83725c20414c8a83a6a100a3b539b3ce1dcda27686cf6e069941fdc7db0ea7ef",
+      "torch_sha256": "029e78a2f1b4069797912e7352bbe19eb137d0dcc9d1c0f7a27c092817a75fae",
+      "frontier_max": 3.0,
+      "frontier_rms": 0.5086419655205838,
+      "trace_sha256": "fc45a34b1d9ae3517a549789b60b3d9d48b182b757e413a41878b408cabbabb2",
+      "native_vs_hf": {
+        "embedding": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "norm": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "down": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "silu": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "up": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        },
+        "mixed": {
+          "changed": 776564,
+          "changed_rows": 2055,
+          "max_abs": 0.0625,
+          "rms": 0.0016342458482280304,
+          "first_row": 0
+        },
+        "injection_logits": {
+          "changed": 0,
+          "changed_rows": 0,
+          "max_abs": 0.0,
+          "rms": 0.0,
+          "first_row": null
+        }
+      },
+      "gate_with_identical_inputs": {
+        "changed": 776564,
+        "changed_rows": 2055,
+        "max_abs": 0.0625,
+        "rms": 0.0016342458482280304,
+        "first_row": 0
+      }
+    }
+  }
+}

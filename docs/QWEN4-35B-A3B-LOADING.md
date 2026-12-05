@@ -875,6 +875,16 @@ position two. Both original vocabulary digests were reproduced, including
 the compiled profile's 3.0 maximum and 0.50864 RMS error against Torch.
 [Independent expert inputs and routing sets](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-independent-expert-inputs-20261205.json)
 
+In the first residual mixer of the 2,055-token compiled run, embeddings,
+normalization, both projections, SiLU and the injection projection were
+byte-identical to Torch. The fused residual gate kept its sigmoid and
+products in FP32 through accumulation. Torch rounded the sigmoid and
+products to BF16 before the mean. With the same input operands, the gate
+outputs differed in 776,564 values across all 2,055 positions, with
+maximum 0.0625. Each instrumented run reproduced its original full-row
+hash. The gate difference precedes the first routed expert.
+[Compiled residual-gate operands and full-row checks](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-first-residual-gate-20261205.json)
+
 On the vLLM reference path, the corrected text-indexer rotary calculation
 passed all eight combinations of prompt length (67 and 2,055), attention KV
 (BF16 and NVFP4) and indexer precision (BF16 and E4M3). Every captured
