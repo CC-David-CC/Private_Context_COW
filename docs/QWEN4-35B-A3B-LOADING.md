@@ -5,6 +5,8 @@ for both official checkpoints on CUDA Blackwell. The PCC text service runs the
 native branch worker. The Flash Q4 comparison covered one 18-token prefill,
 one snapshot capture, and one forced decode frontier.
 
+The packed Qwen4 UD-Q4_K_XL worker has a separate [RTX 4090 build and generation profile](QWEN4-Q4-ADA.md).
+
 ## Source and placement
 
 The upstream Strata Q4 work helped verify the 40-block trunk, the separate

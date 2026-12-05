@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Native Qwen4 Q4 generation on Ada
+
+The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams
+token IDs over the resident `READY / GEN / T / DONE` protocol. The Python
+launcher accepts a bundle, a worker executable, a context capacity, zero to two
+Loop repeats, and MTP depth zero to two. File restore and branch-handle
+qualification for this profile are deferred. [Build and profile](QWEN4-Q4-ADA.md)
+
 ## Policy for the model-platform refactor
 
 BW and SSS may be rewritten later. Keeping their current interfaces working is

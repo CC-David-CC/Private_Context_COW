@@ -1,0 +1,35 @@
+--- generate.cpp
++++ pcc_q4_serve.cpp
+@@ -1,3 +1,4 @@
++#include "decode.hpp"
+ #include "strata/core/logit_bias.hpp"
+ #include "strata/core/tap_plan.hpp"
+ // src/program/generate.cpp - P2.S6: `strata generate`.
+@@ -3820,7 +3821,7 @@
+     // `strata --version` / `-V` (also `strata generate --version`): the version and nothing else, before any GPU is touched
+     for (int i = 1; i < argc && i < 3; ++i) {
+         if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-V") == 0) {
+-            std::printf("strata %s\n", STRATA_VERSION);
++            std::printf("pcc-qwen4-q4 (Strata kernel base %s)\n", STRATA_VERSION);
+             return 0;
+         }
+         // `strata --families`: the GGUF architectures this build runs (setup asks before it installs one)
+@@ -22284,7 +22285,7 @@
+                     std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
+                     return 1;
+                 }
+-                if (win) merge_at = merge_from(at, to);   // (after the refill: the loans are back)
++                if (win && (draft_on || o.suffix_draft > 0 || o.lookup_chain > 0)) merge_at = merge_from(at, to);   // (after the refill: the loans are back)
+                 const int64_t read_to = merge_at >= 0 ? merge_at : to;   // (merge_at > at: the part's windows before it)
+                 const auto tsp = Clock::now();
+                 pp_exact = false;   // a batched or pipelined part is in flight: a cancel may leave the state past pp_reached
+@@ -23389,7 +23390,8 @@
+                 return 1;
+             }
+ #endif
+-            while (!pl_ran && !cancelled && produced_n < cap_now()) {
++#include "serve_serial.inc"
++            while (!pcc_serial && !pl_ran && !cancelled && produced_n < cap_now()) {
+                 int T = 1;
+                 policy.set_context(p);
+                 const bool merged = first_window && merge_T > 0;   // the prompt's last tokens and the first token
