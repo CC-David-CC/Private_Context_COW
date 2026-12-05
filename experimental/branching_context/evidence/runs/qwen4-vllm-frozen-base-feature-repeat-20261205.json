@@ -1,0 +1,20 @@
+{
+  "base_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+  "shards": 33,
+  "examples": 4,
+  "feature_manifest_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+  "feature_payload_sha256": "a705b2338490b17f69ecac8bc859bbed106c796be97dde29a69fccc21aebac50",
+  "sources": {
+    "vllm_commit": "bc0ba0eab7cebce6d398c1a9e1b8b66b0b4bce75",
+    "pcc_commit": "8a375e696a58473324be80f2ad64a56a52679077",
+    "verified": {
+      "vllm": 3859,
+      "pcc": 453
+    }
+  },
+  "host": "llm-60",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-integrated.zyUbhH",
+  "command": "bash features-repeat.sh",
+  "original_run": "vllm-bf16-torch-lora.QItzyK/features",
+  "comparison": "Byte comparison of features.safetensors and features.json from independent frozen-base forwards on four prompts."
+}
