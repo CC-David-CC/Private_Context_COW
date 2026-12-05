@@ -1,3 +1,5 @@
+Native Qwen4 dual-coda Loop passed independent short Torch comparisons and fresh-worker restore for both official BF16 and FP8 checkpoints, with two or three passes and either coda bank. Each of 16 sibling restores reproduced its full frontier, sampled continuation and controller with zero prefix forwards. [Short logits](runs/qwen4-native-dual-coda-short-20261205.json) · [Disk restore and continuation](runs/qwen4-native-dual-coda-recovery-20261205.json)
+
 Using reference rotary rounding for the vLLM text indexer brought both
 failing 2,055-token Blackwell prefills to zero error across all 248,320
 logits. At the first differing attention layer in each case, substituting

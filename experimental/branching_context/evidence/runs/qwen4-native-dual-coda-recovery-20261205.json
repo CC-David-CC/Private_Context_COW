@@ -1,0 +1,304 @@
+{
+  "native_source": "45ab2015d436e49942c47b7495b754f4b5ef6f9a",
+  "qualification_commit": "acdae0fb7f813efb454d947543e365079193631e",
+  "profile_revision_label": "native-dual-coda-candidate",
+  "adapter_sha256": "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2",
+  "cases": [
+    {
+      "checkpoint": "Qwen4-35B-A3B",
+      "passes": 2,
+      "coda": "compact",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1959826,
+        1960015
+      ],
+      "model_contract_id": "1e05d1c5afb357f18bfe3cd7aeb071f97c538a1908f619e92db9e3a34aad54de",
+      "execution_profile_id": "2eb833d2c40c7a573ba5bc61e811361d6160f1f0a247f7fc6b3c6f1aeba170af",
+      "root_disk_restores": 0,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "9b11d7f4c7d924dee5a6337b29cd2e918b24b25f41b4a8f95267862f76fbd895",
+          "final_sha256": "000e39a6af30e3ae80e5d04abd88f1b77d20f5889a1c46c962cae1a76fa96030",
+          "disk_bytes": 95721428
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "9f9dc474b57db30c873accbbda946cd244f32d5e21744597cdb15b5f6f4eeb89",
+          "final_sha256": "e5f86cd84871b210b48884a354a98e89a449f8cb07a315b443794f6b663dccf2",
+          "disk_bytes": 95721428
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B-FP8",
+      "passes": 2,
+      "coda": "compact",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1963998,
+        1964247
+      ],
+      "model_contract_id": "e7e521d21eaf19c09570c3d7549e38bc2b40e787297d7c93aeef3700692a75ed",
+      "execution_profile_id": "0da96801cfbd1e612d74565979e6974184c19a2888b0cf68ed431ca1f5b904b8",
+      "root_disk_restores": 0,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "812fcf0dd3ae7e7bf9bda6d379c19c8229eac8c3cee9369fe94f4dafa1c0a6a2",
+          "final_sha256": "cd4283ebf892b00444046661ecaa228de07807fb5cd84b160ae0e0a2ddbb9136",
+          "disk_bytes": 95721428
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "08c0e32153f9456dceb6994c5e48b505bf2aa1bc370eb7f9beac67049d67761b",
+          "final_sha256": "85cacaee478890577ac324a12684475af20e3a420feb9ea564275b0b8227a059",
+          "disk_bytes": 95721428
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B",
+      "passes": 2,
+      "coda": "universal",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1956494,
+        1957060
+      ],
+      "model_contract_id": "7d653a1f34f72c4d495e42ab89fbb3f11b7af607db6465edad34149a329f75a8",
+      "execution_profile_id": "c3a5a8ce96150032dc936c67a0e55ff0fce10ed8314d6c3c5383f2c8c124283f",
+      "root_disk_restores": 0,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "48764dc5dad1d6d6d34aed32603d9adb98b64c09600d7760cc2b8e2b40e6c62b",
+          "final_sha256": "dbe6e4f836af840a57b840f7548ee951caac8992f080350283b5d37675d2282b",
+          "disk_bytes": 95721428
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "970ce02430f4dd3769545cbc1d491c13bd45ae4689cecd1ef65d79937e002a11",
+          "final_sha256": "278ddbef27d510637ee0bc9657bb75922f2098bb0821503904a1019768bb9132",
+          "disk_bytes": 95721428
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B-FP8",
+      "passes": 2,
+      "coda": "universal",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1961392,
+        1961528
+      ],
+      "model_contract_id": "8b1e815316427e2165c60892037e6ed67f3fd437d4ee67e7d46d3a0691b5bd4e",
+      "execution_profile_id": "dcfa24abe309b240a0e9ee4ac17dd76088d97e3c65c222c4c64e9ed8fc98399e",
+      "root_disk_restores": 0,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "1c31520f32263b9a18f5f20380d2c08a4b03f1c5aebb8027bb64e3f25c4f15a3",
+          "final_sha256": "63bbe5aa8762910193b04b2dc23f3c19b97d3629e98eaca29962ead616bb665f",
+          "disk_bytes": 95721428
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "8f8e44c46badf1e8b9ae65e6da2fe88455eb9ddceb8f63048938a69152e1ee89",
+          "final_sha256": "08c8a074dd53a7bc9a7ac9b3a3a2ab8f275faacdbadebbb43a03b906f6f37ec4",
+          "disk_bytes": 95721428
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B-FP8",
+      "passes": 3,
+      "coda": "compact",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1962515,
+        1962756
+      ],
+      "model_contract_id": "4e3c962e48a04faf8bb491f05203df70c6d4f1136e9a36f1825c0214a1636183",
+      "execution_profile_id": "02c317df68cfe384b0095ece09c740607ed838a923939114bd74c3ec09db0371",
+      "root_disk_restores": 2,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "ff7ed3e7d38c4bc668949007a3bf2b36f80401c1bb2b13783b9ba6410bbf8f61",
+          "final_sha256": "55ed296afd59153451d225167c078b1472c81116e148e5747f54b7051c5f3d70",
+          "disk_bytes": 122702180
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "0091115922f51d52e5772534f530c22d52a7a30690cadfaca1a8b7563ebd52ec",
+          "final_sha256": "2dc84822fe3bd834c544afb074a7e3d7b3d5d3edca3020d5dd86bde056f762b2",
+          "disk_bytes": 122702180
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B",
+      "passes": 3,
+      "coda": "compact",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1958975,
+        1959163
+      ],
+      "model_contract_id": "da9957c2df09fe03a205afdc9d5462c8b19a3013d44d24714848232d827feee3",
+      "execution_profile_id": "76e67a4c7fbb7efeef048b881dd52d20f25bbc6254da8f963f713d8a6f1bceea",
+      "root_disk_restores": 2,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "f2a1ec35d8b324e9c157147837faf8acd78a0f42bc3036443ee8b8bc7b6513c3",
+          "final_sha256": "fa37ec12ab0d72a3193320e60fa4dea33bbc14dd332d9007781b19248372e5df",
+          "disk_bytes": 122702180
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "db0b37f87292dbe73eed69eb1c952c45520590f2b0411d14a6240dacc9a6d6ed",
+          "final_sha256": "27eaaebae8ff349f377e708d98247eb51747495d17ef692c9df3973a7c749080",
+          "disk_bytes": 122702180
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B",
+      "passes": 3,
+      "coda": "universal",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1960662,
+        1960861
+      ],
+      "model_contract_id": "02c4cb1da2283b4de4286c1446d3447e61859adb887c979ecacd1336978a3a60",
+      "execution_profile_id": "147dfd0a338554883328577f3054adba50e04a9249a43e0dcb7f862df1fa5d01",
+      "root_disk_restores": 2,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "cc279b6c017348e91449ceaaca69857ed0b4808a54a154825d36046aa89458d9",
+          "final_sha256": "9716715451dacb28944c91eed1dc4e611ecc8fae6e3c4f818b956547a5365137",
+          "disk_bytes": 122702180
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "482d483da7f6958a1b5e946c01cb3bfc555ea461b1670a582ae61cf5b48fb814",
+          "final_sha256": "df8a8cee030a88ec6c779392ab5804865fe46751040e9c699b18db8783254045",
+          "disk_bytes": 122702180
+        }
+      }
+    },
+    {
+      "checkpoint": "Qwen4-35B-A3B-FP8",
+      "passes": 3,
+      "coda": "universal",
+      "prefix_tokens": 67,
+      "hot_suffix_forwards": 10,
+      "restore_forwards": 0,
+      "fresh_workers": [
+        1965203,
+        1965327
+      ],
+      "model_contract_id": "95c7d9396a7e9de70d3efa984884e0d116737270101e34bb21abfd19a6a30cae",
+      "execution_profile_id": "fbc723faefa669e9a19619f545e1d4660e81760177a7e9937f69724f026db680",
+      "root_disk_restores": 2,
+      "branches": {
+        "closed": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "620bd7b044d0d883eada8b51b7ab8f369f2887b98ffc04fd7aded671281a534d",
+          "final_sha256": "2b376dd1405cade3d1325b5cf022383015987d2a01744c92e033fe0496dcf4e8",
+          "disk_bytes": 122702180
+        },
+        "open": {
+          "tokens": [
+            5,
+            88,
+            5
+          ],
+          "restored_frontier_sha256": "919257c259b3273367dc42862ea0917789683601a53c1e6ea3afab6273d4c47c",
+          "final_sha256": "3368a61618a5badb23d36ef651acce05fedb89b56d6dfc3c3d25a175cddbd96a",
+          "disk_bytes": 122702180
+        }
+      }
+    }
+  ]
+}

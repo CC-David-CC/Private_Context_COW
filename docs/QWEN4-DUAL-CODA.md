@@ -28,3 +28,9 @@ The profile pins one bank and pass count for the entire history. A stock effort-
 ## Short GPU results
 
 On the RTX PRO 6000 Blackwell, all eight combinations matched Torch's argmax and top-five set at all four positions. BF16's largest maximum absolute error was 0.000338 and largest RMS was 0.0000564. FP8's were 0.000240 and 0.0000333. Without the adapter, all four rows on each checkpoint matched the pre-port executable byte for byte. G0 passed 58 tests, and all six CUDA regression tests passed. [Full short-fixture measurements](../experimental/branching_context/evidence/runs/qwen4-native-dual-coda-short-20261205.json)
+
+## Fork and restart results
+
+For each of the eight profiles, PCC forked a 67-token parent. One child consumed the closing marker and the other kept its thinking span open. After killing the native worker, a fresh worker restored both 69-token children in reverse order. All 16 restores reproduced every frontier byte with zero prefix forwards. Each child's three sampled tokens, controller state and final full logits matched uninterrupted execution. Separate native processes computed the same 32 frontiers from full history.
+
+The two-pass payload was 95,721,428 bytes per child and the three-pass payload was 122,702,180 bytes. The first three-pass run lost its unsaved parent to the 1 GiB resident cache's eviction policy. Saving the parent before advancing either child allowed a disk restore with zero prefix work. The rerun retained the original cache budget. [Measured profiles, counters, continuation IDs and row digests](../experimental/branching_context/evidence/runs/qwen4-native-dual-coda-recovery-20261205.json)
