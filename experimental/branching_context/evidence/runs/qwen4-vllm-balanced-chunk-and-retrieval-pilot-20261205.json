@@ -1,0 +1,118 @@
+{
+  "matched_chunk": {
+    "prefix": 4099,
+    "schedule": [
+      4096,
+      3
+    ],
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "torch_sha256": "1bcc52835646855a69cae8ce8dc70f520d69720b927ccbca72597db649760703",
+    "vllm_sha256": "1bcc52835646855a69cae8ce8dc70f520d69720b927ccbca72597db649760703",
+    "checkpoint_sha256": "e5f0a5f6ac7ed7731ca87c5841031be4be5ae674c87cf3bfd5677038336fc826",
+    "worker": 1693124,
+    "fresh_worker": 1694173,
+    "cold_prefix_forwards": 0,
+    "committed": 8,
+    "terminal_sha256": "db0eec2d14ab0b08f08f935005fc7d92c04b812bc6a8bd517354972f8fe4618d"
+  },
+  "torch_batch_shape_comparison": {
+    "one_batch_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3",
+    "two_batch_sha256": "1bcc52835646855a69cae8ce8dc70f520d69720b927ccbca72597db649760703",
+    "logits": 248320,
+    "max_abs": 3.041015625,
+    "rms": 0.5819529637413535,
+    "changed": 246216,
+    "above_005": 230223,
+    "single_top": 46135,
+    "split_top": 46135
+  },
+  "pilot": {
+    "work_directory": "vllm-balanced-million.Dpd56p",
+    "case": "pilot",
+    "capacity": 4096,
+    "prefix": 3584,
+    "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+    "profile": "e6dd0fc773991b278001b4c63cf22cd9cfdb00d83b96878a5c4875bce3ab4fed",
+    "cache": "nvfp4",
+    "source_worker": 1695103,
+    "fresh_worker": 1696361,
+    "warm_prefix_forwards": 3584,
+    "cold_prefix_forwards": 0,
+    "prefill_chunks": 1,
+    "prefill_seconds": 12.284724060911685,
+    "checkpoint_seconds": 0.337351200170815,
+    "restore_seconds": 0.24551202589645982,
+    "checkpoint_bytes": 130443224,
+    "checkpoint_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+    "verified_tensors": 2,
+    "root": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+    "terminal_histories": [
+      "fb63665dea98a30d30e59a248794de3d6e8e3f7b086e34a783b5f6d24d72b945"
+    ],
+    "frontier_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+    "terminal_sha256": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+    "tokens": 512,
+    "generated_ids_le32_sha256": "1faf26b45a827186b2f7d8e0daf0f7a33687a0cd74251e4981363fe767ed3a13",
+    "retrieved_full": {
+      "Orchard": true,
+      "Cape": true,
+      "Basin": true
+    },
+    "retrieved_visible": {
+      "Orchard": true,
+      "Cape": true,
+      "Basin": true
+    },
+    "spare_position_refused": true,
+    "source": {
+      "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+      "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+      "verified": {
+        "vllm": 3856,
+        "pcc": 451
+      }
+    }
+  },
+  "continuation_by_profile": {
+    "profiles": {
+      "dense": {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-long-mask.5gxff2/retrieval",
+        "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+        "frontier": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "terminal": "fcced47b0cb63fccf55a88c6ad70041bfe32b0798f1b194a814f940522f8650f",
+        "token_ids_le32_sha256": "335738ecdcb66f72f8f47c36f992bf6fbf0b8aea6013c0370936965cf4119f9c"
+      },
+      "earlier_grouped": {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-million.VFjYlD/retrieval-nvfp4",
+        "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+        "frontier": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "terminal": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+        "token_ids_le32_sha256": "1faf26b45a827186b2f7d8e0daf0f7a33687a0cd74251e4981363fe767ed3a13"
+      },
+      "balanced_grouped": {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+        "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+        "frontier": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "terminal": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+        "token_ids_le32_sha256": "1faf26b45a827186b2f7d8e0daf0f7a33687a0cd74251e4981363fe767ed3a13"
+      }
+    },
+    "first_different_output_one_based": 41,
+    "dense_choice": 18985,
+    "grouped_choice": 8129,
+    "common_token_count": 40,
+    "common_le32_sha256": "a4b259cdc227eb24ccdf742fc874dca2140eab50da85ba9e9cdb43625201af99"
+  },
+  "host": "llm-60",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "reproduce": "See matched, pilot capture and pilot reopen commands in run.sh; verify-matched.py, verify-schedule-shapes.py and verify-long.py reread the rows and state."
+}
