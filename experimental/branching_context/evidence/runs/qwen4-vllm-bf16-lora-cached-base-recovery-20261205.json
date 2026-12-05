@@ -1,0 +1,304 @@
+{
+  "host": "llm-60",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "profile": {
+    "backend": "vllm",
+    "model_path": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+    "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+    "execution_profile_id": "ecb878c1fa2d7258f4a2d5367dd43acd36322032cbcd4a735fb6589cd4ef05f6",
+    "execution": {
+      "GPU": [
+        0
+      ],
+      "capacity": 256,
+      "prefill_chunk": 256,
+      "resume_contract": "identical-direct-operators-v1",
+      "prefill_operator": "layer-prefill",
+      "generated_operator": "direct-decode",
+      "native_request_protocol": "consumed-greedy-ack-v1",
+      "speculative_depth": 0,
+      "eos_tokens": [
+        248046,
+        248044
+      ],
+      "state_format": "vllm-pcc-safetensors-v2",
+      "selected_token_protocol": "consumed-selected-receipt-v1",
+      "grammar_selection_protocol": "finite-mask-argmax-v1",
+      "sampling_protocol": "finite-mask-argmax-v1"
+    }
+  },
+  "runtime_commit": "431bbf613c67961a6143bd5b30bbaaf434c979a1",
+  "pcc_commit": "649475abd8cf098e3d39ca10f9fcd5f9c0828ada",
+  "public_comparator_commit": "3443faa08",
+  "artifacts": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-cached-base-control.Btxn1P",
+  "api": "PCCBranchingModel",
+  "adapters": [],
+  "source_pid": 1859967,
+  "reopen_pid": 1860995,
+  "interrupted_ids": [
+    123,
+    400,
+    400
+  ],
+  "prompt_and_interruption": [
+    1860,
+    279,
+    24279,
+    9207,
+    11,
+    1092,
+    1829,
+    14973,
+    449,
+    40805,
+    11390,
+    30,
+    1049,
+    369,
+    123,
+    400,
+    400
+  ],
+  "position": 17,
+  "attention_block_sizes": [
+    1088
+  ],
+  "full_logits_per_row": 248320,
+  "restore_receipt": {
+    "snapshot": "a5c2b8106c84b5fda74a2c3c6d44b68315d5505fd1b3995cf589d5ae83b7af41",
+    "payload_sha256": "862eb4f3b2c520ac6c722d2662474b15397f0c2abc00e1e7d52a59498b2fd0be",
+    "schedule_sha256": "e1fe94fbd65fb3f9a000c544c516f7cbb29e853142c3b514d5fbe0957e4a8e67",
+    "consumed": 17,
+    "positions": "absolute-zero-based",
+    "controller_sha256": "fea5ab58bb50a462071cfd87d863606e744000d6ad0e379bca5a5984a1c94783",
+    "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+    "execution_profile_id": "ecb878c1fa2d7258f4a2d5367dd43acd36322032cbcd4a735fb6589cd4ef05f6",
+    "native_pid": 1861614,
+    "forward_tokens": 0,
+    "counters_before": {
+      "forward_tokens": 0,
+      "consumed_tokens": 0,
+      "mtp_proposed": 0,
+      "mtp_accepted": 0,
+      "images": 0,
+      "free_pages": 807,
+      "frontier_rows_exported": 0,
+      "reference_expert_graphs_at_open": 40
+    },
+    "counters_after": {
+      "forward_tokens": 0,
+      "consumed_tokens": 0,
+      "mtp_proposed": 0,
+      "mtp_accepted": 0,
+      "images": 1,
+      "free_pages": 801,
+      "frontier_rows_exported": 1,
+      "reference_expert_graphs_at_open": 40
+    },
+    "counter_deltas": {
+      "forward_tokens": 0,
+      "consumed_tokens": 0,
+      "mtp_proposed": 0,
+      "mtp_accepted": 0,
+      "images": 1,
+      "free_pages": -6,
+      "frontier_rows_exported": 1,
+      "reference_expert_graphs_at_open": 0
+    },
+    "seconds": 0.2027806187979877
+  },
+  "terminal_snapshot": "bd358b92f7deb3e30f5100a3c03054c57ff2dbfeea657d62e6aa63b8020ede4c",
+  "suffix_forwards": 5,
+  "independent": {
+    "base_control": true,
+    "version_sha256": null,
+    "source_worker": 1860674,
+    "fresh_worker": 1861614,
+    "prefix_forwards": 0,
+    "continuation": [
+      400,
+      400,
+      400,
+      400,
+      400
+    ],
+    "max_abs_limit": 0.05,
+    "rms_limit": 0.005,
+    "rows": [
+      {
+        "position": 17,
+        "sha256": "ccefa73efb45f745e27b8b758ef862c31d068ba5f18adb5f8677bde62592a554",
+        "reference_sha256": "ccefa73efb45f745e27b8b758ef862c31d068ba5f18adb5f8677bde62592a554",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 310,
+        "reference_top": 310,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      },
+      {
+        "position": 18,
+        "sha256": "55f1088213612a012bfc962ccbf679bd01694ae4978167df0d751595e54c7a31",
+        "reference_sha256": "55f1088213612a012bfc962ccbf679bd01694ae4978167df0d751595e54c7a31",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 400,
+        "reference_top": 400,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      },
+      {
+        "position": 19,
+        "sha256": "05ef50d097bb62b96f8bdbd2f9a6ca63215f3b66a2182db8b0a5eda12871aead",
+        "reference_sha256": "05ef50d097bb62b96f8bdbd2f9a6ca63215f3b66a2182db8b0a5eda12871aead",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 400,
+        "reference_top": 400,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      },
+      {
+        "position": 20,
+        "sha256": "146d0225c1f408a49103abfdba2d2db83363f2db3b9ddd9c401bc372b35e95bb",
+        "reference_sha256": "146d0225c1f408a49103abfdba2d2db83363f2db3b9ddd9c401bc372b35e95bb",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 400,
+        "reference_top": 400,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      },
+      {
+        "position": 21,
+        "sha256": "476f3835f3c6c0cdfb619ef31e82ea7f193c0a164e7c4ff6ac90d6d20f056dba",
+        "reference_sha256": "476f3835f3c6c0cdfb619ef31e82ea7f193c0a164e7c4ff6ac90d6d20f056dba",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 400,
+        "reference_top": 400,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      },
+      {
+        "position": 22,
+        "sha256": "833d7268b6e12e82823dc3be9c625e81624580ef234742164b9829824706448a",
+        "reference_sha256": "833d7268b6e12e82823dc3be9c625e81624580ef234742164b9829824706448a",
+        "exact": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 400,
+        "reference_top": 400,
+        "eligible_top": 400,
+        "reference_eligible_top": 400,
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "heldout_rows": [
+    {
+      "length": 14,
+      "prefix_ids": [
+        1860,
+        279,
+        24279,
+        9207,
+        11,
+        1092,
+        1829,
+        14973,
+        449,
+        40805,
+        11390,
+        30,
+        1049,
+        369
+      ],
+      "max_abs": 0.0,
+      "rms": 0.0,
+      "top": 264,
+      "reference_top": 264,
+      "changed_from_base": 0,
+      "sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+      "reference_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+      "base_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa"
+    },
+    {
+      "length": 10,
+      "prefix_ids": [
+        12188,
+        279,
+        13087,
+        16629,
+        13,
+        561,
+        13600,
+        314,
+        685,
+        369
+      ],
+      "max_abs": 0.0,
+      "rms": 0.0,
+      "top": 1441,
+      "reference_top": 1441,
+      "changed_from_base": 0,
+      "sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+      "reference_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+      "base_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59"
+    }
+  ],
+  "negative_controls": {
+    "base_report_used_as_adapter": "Captured adapter differs from the independent reference",
+    "adapted_tensor_used_as_base": "Independent reference row or position changed at checkpoint",
+    "one_changed_cold_logit": "Warm and reopened logits differ at step_3",
+    "identical_warm_cold_one_incorrect_logit": {
+      "position": 20,
+      "sha256": "a6b8ea895d540fe1ece3f163cfe11e4966af4b9e971a2c90ad086f0249bfbe99",
+      "reference_sha256": "146d0225c1f408a49103abfdba2d2db83363f2db3b9ddd9c401bc372b35e95bb",
+      "exact": false,
+      "max_abs": 0.125,
+      "rms": 0.0002508442574484123,
+      "top": 400,
+      "reference_top": 400,
+      "eligible_top": 400,
+      "reference_eligible_top": 400,
+      "passed": false
+    }
+  },
+  "archive_sha256": {
+    "base-control.py": "1d504a41e6afca3fc82beb14a45e71e0de799a3a8d15557b14716170b06e6077",
+    "base-reference.py": "3aeefd6fdd8c0efa290739635a8b899c2f83e7c349a55479bf42c2b5ec0fc391",
+    "controls.py": "9ed4019d57218756ca3877537e0b17139bb8e77eadec442f851477b8e1d4177b",
+    "lora_continuation_check.py": "f806b30c810a4fb35b1e0a178f9cd69462c88c855a4af78aef9a7316b7c8101b",
+    "lora_recovery_probe.py": "ce74327141188f2ff5f28dada513487e92305569b061be650cdb726a7d3498fe",
+    "continuation.safetensors": "0002516787c285de53360dd092092b2b4ec64eebf45b701411189548e421cc94",
+    "reopen-continuation.safetensors": "0002516787c285de53360dd092092b2b4ec64eebf45b701411189548e421cc94",
+    "base-reference.safetensors": "4a5af06cfa534544365cf6004f66036ac1cef2318edd84f71e8a42df97b8c8a3",
+    "independent.json": "0c8c89eeb51085322b2c8e39fc68e9c69a078693d3611b80903d2a4a5aaf0456",
+    "run.sh": "2300dedc5dd063d61e1c4e98194b9f974b4d4c560e0d6e66e28ae289144193b4"
+  },
+  "commands": [
+    "capture=/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-cached-base-control.Btxn1P",
+    "env=/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-head-warmup.y3VRpP/env.sh",
+    "oracle=/mnt/fast_cache/work/pcc-qwen4-integration/torch-bf16-head-continuation.bysgiK",
+    "features=/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features",
+    "out=$(mktemp -d)",
+    "cp \"$capture/independent.json\" \"$out/\"",
+    "for mode in capture reopen; do bash \"$env\" \"$capture/base-control.py\" \"$mode\" \"$out\" \"$features\" \"$out/independent.json\" || exit; done",
+    "bash \"$env\" \"$capture/base-reference.py\" \"$out\" \"$oracle\" \"$features\"",
+    "CUDA_VISIBLE_DEVICES=-1 bash \"$env\" \"$capture/lora_continuation_check.py\" \"$out\" \"$out/independent.json\" \"$out/base-reference.safetensors\" --base-control",
+    "CUDA_VISIBLE_DEVICES=-1 bash \"$env\" \"$capture/controls.py\" \"$out\" \"$oracle/torch-continuation.safetensors\""
+  ]
+}
