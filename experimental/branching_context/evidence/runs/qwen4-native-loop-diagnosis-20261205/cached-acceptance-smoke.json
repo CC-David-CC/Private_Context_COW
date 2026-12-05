@@ -1,0 +1,66 @@
+{
+  "prefix_tokens": 2,
+  "appended_tokens": [
+    248069,
+    88
+  ],
+  "standalone_prefill": {
+    "loop_gate_pass": true,
+    "logits": 248320,
+    "nonfinite": 0,
+    "max_abs": [
+      4.649162292480469e-05
+    ],
+    "rms": [
+      9.874507686157893e-06
+    ],
+    "reference_argmax": [
+      198
+    ],
+    "native_argmax": [
+      198
+    ]
+  },
+  "cached_frontiers": {
+    "loop_gate_pass": true,
+    "logits": 744960,
+    "nonfinite": 0,
+    "max_abs": [
+      4.649162292480469e-05,
+      8.726119995117188e-05,
+      0.00010466575622558594
+    ],
+    "rms": [
+      9.874507686157893e-06,
+      1.6497661019755044e-05,
+      2.0864136874756956e-05
+    ],
+    "reference_argmax": [
+      198,
+      5,
+      5
+    ],
+    "native_argmax": [
+      198,
+      5,
+      5
+    ]
+  },
+  "torch_prefill_bytes_equal": true,
+  "accuracy_pass": true,
+  "native_rows_sha256": "a047e295a40671f7bf3ab14515fc3f4927ec955a93c92072f4f1ad3640ce05a3",
+  "cold_restore": {
+    "prefix_forwards": 0,
+    "continuation_forwards": 2,
+    "disk_bytes": 92656328,
+    "exact_rows": 3
+  },
+  "checkpoint": "Qwen4-35B-A3B BF16",
+  "passes": 2,
+  "coda": "universal",
+  "prefix_ids": [
+    5,
+    123
+  ],
+  "worker": "Diagnostic layer-staged worker with unmodified serial native routed-expert arithmetic. Separately reproduced all five original 2,055-token production-worker frontier rows byte for byte."
+}

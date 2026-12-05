@@ -25,6 +25,19 @@ python3 tools/test_qwen4_loop_recovery.py "$PROFILE" "$WORK/recovery"
 
 The profile pins one bank and pass count for the entire history. A stock effort-off profile omits the adapter. The Loop profile admits serial text with MTP disabled. The closing marker applies to its own token and subsequent tokens. A hot or cold restore derives the marker from that branch's consumed history. Normal decode searches only newly appended IDs.
 
+## Accuracy gate for interactive coding
+
+Use an independent Torch full prefill for the prompt and cached Torch for each appended token. Torch keeps a separate cache for every logical Loop layer, feeds one appended token at a time, and computes the vocabulary row after each forward. The independently evaluated standalone prompt must also match the Torch cache's starting row byte for byte. Every native row must satisfy the maximum-error, RMS, finite-value and argmax checks above. Fresh full-history Torch reruns after an append are a separate measurement.
+
+The native PCC worker owns inference and disk checkpoints. After an accuracy pass, a new worker loads the saved prefix, verifies zero prefix forwards and reproduces every uninterrupted row byte for byte with exactly one forward per appended token. The native checkpoint format takes the exact prefix IDs and the saved frontier as companion inputs. The cold worker computes the subsequent frontiers from the restored state.
+
+```sh
+python3 tools/test_qwen4_loop_frontiers.py "$CHECKPOINT" "$PLAN" "$WORKER" "$ADAPTER" \
+    "$PREFIX_IDS" "$OUTPUT" --append 33 777 9 532 --passes 2 --coda universal
+```
+
+`PREFIX_IDS` contains whitespace-separated token IDs and `OUTPUT` names a new directory. The report records full-vocabulary errors and argmax IDs by frontier, the cold worker's prefix work, and continuation equality. A failed accuracy comparison returns a nonzero status and preserves its measurements.
+
 ## Short GPU results
 
 On the RTX PRO 6000 Blackwell, all eight combinations matched Torch's argmax and top-five set at all four positions. BF16's largest maximum absolute error was 0.000338 and largest RMS was 0.0000564. FP8's were 0.000240 and 0.0000333. Without the adapter, all four rows on each checkpoint matched the pre-port executable byte for byte. G0 passed 58 tests, and all six CUDA regression tests passed. [Full short-fixture measurements](../experimental/branching_context/evidence/runs/qwen4-native-dual-coda-short-20261205.json)
