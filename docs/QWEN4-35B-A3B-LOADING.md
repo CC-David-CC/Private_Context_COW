@@ -848,6 +848,17 @@ each worker's respective precision settings.
 [GPU measurements and full-row hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-prefill-routed-20261205.json)
 [vLLM prefill control](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/04-persistent-recovery.md#isolating-routed-experts-during-fp8-prefill)
 
+On the compiled vLLM worker, DeepGEMM and independent Torch also replayed
+the routed block on *identical* hidden activations from layers 0, 20 and 39.
+All eight selected expert IDs agreed as sets at every one of the 67 and
+2,055 prompt positions at each sampled layer. At 2,055 tokens, fixing the
+routing weights as well gave maximum routed-output differences of 0.0019531,
+0.0009766 and 0.0078125 across the three layers. Changing the routing weights
+within Torch alone gave maxima of 0.0039062, 0.0009766 and 0.03125.
+The observed full vocabulary reproduced the original compiled SHA-256 and its
+3.0 maximum logit discrepancy. The first end-to-end divergence remains open.
+[GPU activation, routing and output comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-deepgemm-operands-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its

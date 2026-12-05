@@ -1,0 +1,186 @@
+{
+  "host": "llm-60",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "source_directory": "vllm-fast-expert-operands.uZ5EaR",
+  "model": "Qwen4-35B-A3B-FP8",
+  "reference": "independent Torch with E8M0 expert scales and NVFP4 KV",
+  "mtp_depth": 0,
+  "capture_files": {
+    "tools/pcc/checkpoint_worker.py": "0d1372fc6900c03eb763200592c1bb443aa58a869cfda5e878c5587f87f4721f",
+    "tools/pcc/expert_trace.py": "9b0005c0816d62128d67b28858106bd81ebd17cd4a4b2bfb51bff1e1a17361c8",
+    "compare-experts.py": "59650e09cc9672c2d3575bc899965532117f31616540f54a12fd5904e6c6a767",
+    "tools/pcc/torch_reference.py": "b36e7e6bdb4c75fcdcbd4af98ccf8a85d0c0fc0017586fd0a9c7652b7337f79a",
+    "env.sh": "f9029ecb5c3de6b7be2d2b26644b5f3b370217cf933e9bf5627965a0e1f4cefd",
+    "diagnostic.sh": "b1d242a259ce499fdc907b1709c3d790d5091d813e07c12806b942b9b2c8a202"
+  },
+  "commands": [
+    "bash diagnostic.sh"
+  ],
+  "layers": [
+    0,
+    20,
+    39
+  ],
+  "profiles": {
+    "67": {
+      "compiled_full_row": "7fa8269072eb0407c082a2f40cf232aa4285181b630ac9d56c0ddaeda71a2e24",
+      "oracle_full_row": "4350843419a08e7fbf617e135423c2f95dc573b9543dbe1ff46bbb016266166a",
+      "full_logit_max": 2.6796875,
+      "full_logit_rms": 0.5070933235658543,
+      "same_input": {
+        "0": {
+          "trace_sha256": "f480385151b2f21086ce153074f6664b273ae8182d51c25b6582f1ec41d4b498",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.0017150640487670898,
+            "rms": 4.5237759345808936e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.00048828125,
+            "rms": 1.3994754814282544e-06,
+            "exact_fraction": 0.9998688199626865
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.00390625,
+            "rms": 0.0001466280481638638,
+            "exact_fraction": 0.6639167444029851
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.00390625,
+            "rms": 0.00014663378833669737,
+            "exact_fraction": 0.6639094566231343
+          }
+        },
+        "20": {
+          "trace_sha256": "926b938d5ad83fc5a247fbaa1393c867f469010accbdfdb5837f919158b205e3",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.0009226202964782715,
+            "rms": 3.673329825941675e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.0009765625,
+            "rms": 2.7137094726570274e-06,
+            "exact_fraction": 0.9998979710820896
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.0009765625,
+            "rms": 9.02002015365435e-05,
+            "exact_fraction": 0.6113718516791045
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.0009765625,
+            "rms": 9.020265183442688e-05,
+            "exact_fraction": 0.6113499883395522
+          }
+        },
+        "39": {
+          "trace_sha256": "3c23523d9f3f9b76d1d85bb09d65d3521cac70e0eee0a9b65ab214b8498eeff5",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.0009382963180541992,
+            "rms": 3.75070868139695e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.00390625,
+            "rms": 3.458968064252716e-05,
+            "exact_fraction": 0.999336812033582
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.03125,
+            "rms": 0.0010322417629841998,
+            "exact_fraction": 0.6520959654850746
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.03125,
+            "rms": 0.0010325133554868985,
+            "exact_fraction": 0.6520157999067164
+          }
+        }
+      }
+    },
+    "2055": {
+      "compiled_full_row": "83725c20414c8a83a6a100a3b539b3ce1dcda27686cf6e069941fdc7db0ea7ef",
+      "oracle_full_row": "029e78a2f1b4069797912e7352bbe19eb137d0dcc9d1c0f7a27c092817a75fae",
+      "full_logit_max": 3.0,
+      "full_logit_rms": 0.5086419655205838,
+      "same_input": {
+        "0": {
+          "trace_sha256": "f539a134bc4a124658550e3f581d92e2d202ff7f3be23479a097d092185f1c15",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.001791536808013916,
+            "rms": 4.314463462002576e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.001953125,
+            "rms": 1.1759566723537534e-05,
+            "exact_fraction": 0.9980946338959854
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.00390625,
+            "rms": 0.00013643514988280857,
+            "exact_fraction": 0.6608728710462287
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.00390625,
+            "rms": 0.00013689870579471056,
+            "exact_fraction": 0.6601334397810219
+          }
+        },
+        "20": {
+          "trace_sha256": "2c132173769ccbe1b614972d3cf828cfee22fc16929f5b0479621ec788d8abed",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.0009760856628417969,
+            "rms": 3.612350344288566e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.0009765625,
+            "rms": 6.8489920059797136e-06,
+            "exact_fraction": 0.9981205329987834
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.0009765625,
+            "rms": 7.262178140637326e-05,
+            "exact_fraction": 0.6100792655109489
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.0009765625,
+            "rms": 7.287760479953924e-05,
+            "exact_fraction": 0.6094731314628954
+          }
+        },
+        "39": {
+          "trace_sha256": "e8e752a48b9c9074abafa05b87bfd4177f13c49d0f0f147780412f037b5b339e",
+          "rows_with_changed_route": 0,
+          "routed_weights": {
+            "max_abs": 0.0009763538837432861,
+            "rms": 3.660388906623435e-05,
+            "exact_fraction": 0.96875
+          },
+          "native_vs_torch_same_experts_and_weights": {
+            "max_abs": 0.0078125,
+            "rms": 4.0241022748451245e-05,
+            "exact_fraction": 0.9987086089568127
+          },
+          "torch_ordinary_vs_reference_routing": {
+            "max_abs": 0.03125,
+            "rms": 0.0006684579834555049,
+            "exact_fraction": 0.631159234336983
+          },
+          "native_vs_torch_full_routed_block": {
+            "max_abs": 0.03125,
+            "rms": 0.0006691192057184781,
+            "exact_fraction": 0.6307907067366181
+          }
+        }
+      }
+    }
+  }
+}
