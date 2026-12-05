@@ -1,3 +1,12 @@
+Both vLLM reference profiles passed the bounded two-frame video workflow.
+The authenticated PCC upload supplied the video ID to BranchWrite for
+streaming, cancellation, fork and restart. Each 108-position root matched
+all 248,320 independent Torch logits. Each fresh server reached the same
+128-position terminal row with 20 new forwards and zero prefix replay.
+Strict restore refused missing and single-byte-corrupt numerical files
+before forwarding. Explicit rebuild reproduced both payloads per profile.
+[Authenticated video receipt](runs/qwen4-vllm-branchwrite-video-20261205.json)
+
 Both vLLM reference profiles passed authenticated BranchWrite still-image
 upload, constrained streaming, cancellation, fork and fresh-server resume.
 Each two-image continuation consumed 84 new positions and zero repeated

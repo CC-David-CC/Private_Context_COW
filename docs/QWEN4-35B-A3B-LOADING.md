@@ -431,6 +431,17 @@ An independent Torch replay of those 134 cells reproduced the native
 position digest, argmax and top-five token set. All 248,320 logits were
 finite. The maximum absolute logit error was 0.002069 and RMS was 0.000406.
 
+The vLLM integration also accepts this clip through PCC's authenticated
+upload route. The pinned BranchWrite client passes its video ID through
+the typed context API and performs the streaming, cancellation and branch
+operations. Both official reference workers matched all 248,320 independent
+Torch logits at their 108-position roots. Each fresh server consumed 20 new
+positions with zero prefix forwards and reproduced its warm 128-position
+frontier. After numerical eviction, explicit reconstruction recovered
+both original payloads. The corruption control flipped a single byte in
+each numerical file while preserving its length.
+[vLLM video receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-branchwrite-video-20261205.json)
+
 ### Native MTP draft and greedy verification
 
 The opt-in `--mtp-device` model plan uploads the trained one-layer draft

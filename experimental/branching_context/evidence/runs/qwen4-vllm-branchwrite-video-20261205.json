@@ -1,0 +1,221 @@
+{
+  "scope": "Authenticated two-frame CFR MP4 upload through PCC and typed BranchWrite context, constrained streaming, cancellation, fork, durable resume and explicit rebuild. One stream, 2 fps, 256 by 256 fixture, one temporal patch.",
+  "host": "llm-60",
+  "gpu_run": "vllm-video-branchwrite.y8WwMB",
+  "vllm_commit": "861e03bc90e210b8972e9818fa46965d8afb2019",
+  "pcc_code": "f9d81dce679cf6a5c022ae3521fd102632790594",
+  "branchwrite_commit": "1aaa28e968bdad83a364f055c46ea5f3e0d32874",
+  "commands": [
+    "bash qualify.sh",
+    "bash video-tests.sh tools/pcc/test_checkpoint_io.py tools/pcc/test_torch_reference.py",
+    "bash env.sh cpu-positions.py {fp8|bf16}"
+  ],
+  "cpu_controls": {
+    "baseline_failure": "The prior retained-image adapter refused the video grid API.",
+    "tests_passed": 7
+  },
+  "encoder": {
+    "protocol": "two-frame-cfr-mp4-qwen4-v1",
+    "cpu_reference": {
+      "compared": 131072,
+      "max_absolute": 0.004742085933685303,
+      "rms": 0.000455034646681795,
+      "still0_versus_temporal_maximum": 0.7015092372894287,
+      "still1_versus_temporal_maximum": 0.5702484846115112
+    },
+    "reference_sve_sha256": "6cbc638b0c67c295302a5230dc216009f4e800c0525b676604892b326fdef470",
+    "still_sve_sha256": [
+      "1aedf1d9b45487c86fb860d3ee093a6222d0f45e294af00fe6d16b731e31afa6",
+      "dc37b04c9f8264d3b308c36d895648dc070b10468dfada6d9e5838a02a146e41"
+    ]
+  },
+  "limitations": [
+    "MP4 upload uses the authenticated PCC binary endpoint. The pinned BranchWrite client supplies typed context, streaming and branch operations.",
+    "Independent language logits are measured at the video root using the retained projector rows. The terminal comparison uses the pre-restart warm run."
+  ],
+  "profiles": {
+    "bf16": {
+      "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+      "execution_profile_id": "ba67c2ed7dc5c846bd8d70a28bf97b58e942b356bcde13a266acd8dc7fbc3ad6",
+      "video_sha256": "277d4b9f585627a4bc6e9c654a3934732416d28147ca3cd0e210073daef6d18e",
+      "embedding_sha256": "6cbc638b0c67c295302a5230dc216009f4e800c0525b676604892b326fdef470",
+      "rows": 64,
+      "source_positions": 108,
+      "terminal_positions": 128,
+      "prefix_forwards": 0,
+      "new_forwards": 20,
+      "rebuilt_positions": [
+        108,
+        128
+      ],
+      "same_size_corruptions_refused": 2,
+      "cancellation_preserved_head": true,
+      "root_sha256": "b0d397f7cd624c2c83c284678620d0141f55a854a1defad2eb50f81c775dd076",
+      "terminal_sha256": "b76a43d1d3bad6e680b65664072953006d9fdf3c602211e37cc2da4eaf9e299b",
+      "root_checkpoint": {
+        "state_bytes": 138895024,
+        "payload_sha256": "fa2a45b5ac02ada72e2e59fa60c1435bb68e01590daa1d7c67ac75a74b6baa96",
+        "rotary_cursor": 52,
+        "schedule_sha256": "f55d9b3caeede75016741550c73f2e30dd57a9ed1de84c40e75d3ace2a9a2a9d"
+      },
+      "worker": {
+        "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        "torch": "2.14.0+cu132",
+        "dtype": "torch.bfloat16",
+        "indexer_dtype": "auto",
+        "kv_cache_dtype": "auto",
+        "moe_backend": "triton",
+        "qwen4_reference_arithmetic": "exact-shape-image-rope-v1",
+        "engram_disk_offload": true
+      },
+      "terminal_checkpoint": {
+        "state_bytes": 138895128,
+        "payload_sha256": "d62b8d9ac5ab61e0ff432aa2c3640e127af75fbd1850550de0b9ae5193a15dc6",
+        "rotary_cursor": 72,
+        "schedule_sha256": "89376504e60b58f2a329b5095590a6e582b5a07f9191fa750b561b12b7eea1c8"
+      },
+      "independent_root": {
+        "passed": true,
+        "prefix_length": 108,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          248044,
+          32746,
+          198,
+          50,
+          95627
+        ],
+        "torch_top5": [
+          248044,
+          32746,
+          198,
+          50,
+          95627
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "b0d397f7cd624c2c83c284678620d0141f55a854a1defad2eb50f81c775dd076",
+        "torch_sha256": "b0d397f7cd624c2c83c284678620d0141f55a854a1defad2eb50f81c775dd076"
+      },
+      "positions_vs_transformers": {
+        "root": {
+          "positions": 108,
+          "axis_elements": 324,
+          "next_rotary_cursor": 52,
+          "sha256": "a347daa5f3b815a8278e7f7c6506ac8f61d637bb18c0690decc776571d62f5f7",
+          "torch_exact": true
+        },
+        "terminal": {
+          "positions": 128,
+          "axis_elements": 384,
+          "next_rotary_cursor": 72,
+          "sha256": "6578b6b05ced5edd6778d4ea94624b70c46a45d752934ed21260d3ef75d479de",
+          "torch_exact": true
+        }
+      }
+    },
+    "fp8": {
+      "model_contract_id": "eb85a203cbaef68eb5e8af9c37506dcff4e2469d153dee0cb737c4412f42be96",
+      "execution_profile_id": "16862a47edc363e8ede0a62fc9a90e674ff7d263f9f36565ba35d4479150dc6f",
+      "video_sha256": "277d4b9f585627a4bc6e9c654a3934732416d28147ca3cd0e210073daef6d18e",
+      "embedding_sha256": "6cbc638b0c67c295302a5230dc216009f4e800c0525b676604892b326fdef470",
+      "rows": 64,
+      "source_positions": 108,
+      "terminal_positions": 128,
+      "prefix_forwards": 0,
+      "new_forwards": 20,
+      "rebuilt_positions": [
+        108,
+        128
+      ],
+      "same_size_corruptions_refused": 2,
+      "cancellation_preserved_head": true,
+      "root_sha256": "b1c1308acedc572d5588de7eff831c1365dcbb0ad226e9c0e1b95c3480328441",
+      "terminal_sha256": "a78a4c9cba3ae02256c90f1e03f0a55a05776a954d3cac8563979a68417f5e3c",
+      "root_checkpoint": {
+        "state_bytes": 136806120,
+        "payload_sha256": "f252d82723dd4da8b3cc549ef03b9cf707318d5847e91eeb905274ebb0730400",
+        "rotary_cursor": 52,
+        "schedule_sha256": "f55d9b3caeede75016741550c73f2e30dd57a9ed1de84c40e75d3ace2a9a2a9d"
+      },
+      "worker": {
+        "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        "torch": "2.14.0+cu132",
+        "dtype": "torch.bfloat16",
+        "indexer_dtype": "fp8",
+        "kv_cache_dtype": "auto",
+        "moe_backend": "triton",
+        "qwen4_reference_arithmetic": "exact-shape-image-rope-v1",
+        "engram_disk_offload": false
+      },
+      "terminal_checkpoint": {
+        "state_bytes": 136806224,
+        "payload_sha256": "8d5024a64d476a2343553270f1e68c3519b7db66c12d684cb8047ca6827bbed8",
+        "rotary_cursor": 72,
+        "schedule_sha256": "89376504e60b58f2a329b5095590a6e582b5a07f9191fa750b561b12b7eea1c8"
+      },
+      "independent_root": {
+        "passed": true,
+        "prefix_length": 108,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          248044,
+          248068,
+          50,
+          248046,
+          248069
+        ],
+        "torch_top5": [
+          248044,
+          248068,
+          50,
+          248046,
+          248069
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "b1c1308acedc572d5588de7eff831c1365dcbb0ad226e9c0e1b95c3480328441",
+        "torch_sha256": "b1c1308acedc572d5588de7eff831c1365dcbb0ad226e9c0e1b95c3480328441"
+      },
+      "positions_vs_transformers": {
+        "root": {
+          "positions": 108,
+          "axis_elements": 324,
+          "next_rotary_cursor": 52,
+          "sha256": "a347daa5f3b815a8278e7f7c6506ac8f61d637bb18c0690decc776571d62f5f7",
+          "torch_exact": true
+        },
+        "terminal": {
+          "positions": 128,
+          "axis_elements": 384,
+          "next_rotary_cursor": 72,
+          "sha256": "6578b6b05ced5edd6778d4ea94624b70c46a45d752934ed21260d3ef75d479de",
+          "torch_exact": true
+        }
+      }
+    }
+  },
+  "source_verification": {
+    "vllm_python_files_matched": 3847,
+    "pcc_python_files_matched": 451,
+    "mismatches": 0,
+    "omissions": 0
+  },
+  "native_extension_sha256": {
+    "vllm/_C_stable_libtorch.abi3.so": "3b9a20311a2c1d4dba357b410cb4b2ad93d7af02dcd7f30753ef2cecc2d51e12",
+    "vllm/_flashkda_C.abi3.so": "597280f449d24ba2cced339ec06bd5c38e893d4d0c1ecafe9a6b91faaf60bdd3",
+    "vllm/_moe_C_stable_libtorch.abi3.so": "ac439d5c44957521ea4afb6e7f5d77851989bd3b75147ceee6a5cef9cf122049",
+    "vllm/cumem_allocator.abi3.so": "574263a2f6748ae215ce3c42803d11bfc21826cfb8f018b6b612bf2142d709e7",
+    "vllm/fs_io_C.abi3.so": "1857e198d32c1ca6a250b5a98e78915a475fd7ed5f4ed6d4f2cb2cb5db19b381",
+    "vllm/spinloop.abi3.so": "13e579b720a6fcd8eef835c2560b8ebe1bc48d067573839a3b37b35d91fb85d3",
+    "vllm/third_party/deep_gemm/_C_extension.abi3.so": "723b9653ac8304633c05fd81d2ea62d99911c97383908d84063879fc3e72e096",
+    "vllm/vllm_flash_attn/_vllm_fa2_C.abi3.so": "3081d21e4588e528716bd7ffa2b69bf26480341779bb36afa94a82bd886e56f3",
+    "vllm/vllm_flash_attn/_vllm_fa3_C.abi3.so": "25951019f802f797d8996602ee7bce3f0675ef3bab0a16c9e93f1ea14e5a4c05"
+  }
+}
