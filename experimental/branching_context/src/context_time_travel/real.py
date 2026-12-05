@@ -22,7 +22,7 @@ from .store import Store, IntegrityError, InvalidOperation, _stage, _sync_dir, _
 from . import controller
 from .digest_attestation import _attest_factory_result, verified_checkpoint_digest
 from .input_spans import InputHistory
-from .vision_execution import RESUME_CONTRACT, POSITION_CONVENTION, input_binding, validate_boundary
+from .vision_execution import RESUME_CONTRACT, VISION_PROTOCOL, POSITION_CONVENTION, input_binding, validate_boundary
 from .execution_receipt import DIRECT_RESUME_CONTRACT, validate_direct_schedule
 
 
@@ -31,10 +31,12 @@ def supports_consumed_selection(profile):
     e=profile.get('execution',{})
     if e.get('selected_token_protocol')!='consumed-selected-receipt-v1':return False
     if profile.get('backend') == 'vllm':
-        return (e.get('resume_contract') == DIRECT_RESUME_CONTRACT
+        text = e.get('resume_contract') == DIRECT_RESUME_CONTRACT and e.get('state_format') == 'vllm-pcc-safetensors-v2'
+        image = (e.get('resume_contract') == RESUME_CONTRACT and e.get('vision_protocol') == VISION_PROTOCOL
+                 and e.get('state_format') == 'vllm-pcc-image-safetensors-v2')
+        return ((text or image)
                 and e.get('generated_operator') == 'direct-decode'
-                and e.get('speculative_depth') == 0
-                and e.get('state_format') == 'vllm-pcc-safetensors-v2')
+                and e.get('speculative_depth') == 0)
     if profile.get('backend')=='llama-dense-llama.cpp':
         return (e.get('generated_operator')=='llama-forward-consumed-v1'
             and e.get('resume_contract')=='identical-native-batches-v1'

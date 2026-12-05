@@ -19,6 +19,18 @@ class SelectedTokenReceiptTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertFalse(supports_consumed_selection(dict(backend='vllm', execution={**execution,key:wrong})))
 
+    def test_vllm_image_selection_requires_the_bound_disk_format(self):
+        from context_time_travel.real import supports_consumed_selection
+        from context_time_travel.vision_execution import RESUME_CONTRACT, VISION_PROTOCOL
+        execution = dict(resume_contract=RESUME_CONTRACT, generated_operator='direct-decode',
+                         state_format='vllm-pcc-image-safetensors-v2', speculative_depth=0,
+                         vision_protocol=VISION_PROTOCOL, selected_token_protocol='consumed-selected-receipt-v1')
+        self.assertTrue(supports_consumed_selection(dict(backend='vllm', execution=execution)))
+        for key, wrong in [('vision_protocol',None), ('state_format','vllm-pcc-safetensors-v2'),
+                           ('speculative_depth',3), ('resume_contract','identical-native-direct-operators-v1')]:
+            with self.subTest(key=key):
+                self.assertFalse(supports_consumed_selection(dict(backend='vllm', execution={**execution,key:wrong})))
+
     def test_grammar_tokenizer_is_bound_to_model_not_just_vocab_length(self):
         from tools.strata_tokenizer import Tokenizer
         from context_time_travel.grammar_first import GrammarEngine
