@@ -1096,5 +1096,75 @@
   "unsupported": [
     "Depth four refused before forward following an earlier FP8 CUDA error. Its cause is open.",
     "Reference MTP requires synchronous scheduling."
-  ]
+  ],
+  "interrupted_worker_comparison": {
+    "host": "llm-60",
+    "run": "vllm-mtp-interrupt.iYLQEH",
+    "vllm_commit": "60f8adb7676689c291c273ec18db5f003c022711",
+    "profile": "Single eager synchronous reference worker, depth three, 67-token fixture, greedy text, BF16 attention KV, GPU PLE and E4M3 indexer for FP8, disk PLE and BF16 indexer for BF16.",
+    "commands": [
+      "bash env.sh interrupt.py fp8",
+      "bash env.sh interrupt.py bf16"
+    ],
+    "scope": "Worker experiment with a simulated interruption inside the accepted part of a verified window. Each control deliberately capped verification at the same consumed position. No authenticated request or disk restore in this experiment.",
+    "source_sha256": {
+      "interrupt.py": "f48a75f65b303108c09beb319a3dbc8b4e7dba2a25454020f85ed405006387d1",
+      "tools/pcc/interrupt_worker.py": "7f683d482fea1930b591817b523ad1d6cf4c6880a763df5c8f89be48cbaaf856"
+    },
+    "cases": [
+      {
+        "precision": "fp8",
+        "prompt_length": 67,
+        "cut_consumed_position": 68,
+        "original_sampled_including_correction": 3,
+        "cut_frontier_sha256": "72808eb05c5d055715e5bb0e3c0055e520b70805bba5ce2f01b67af9296ce32f",
+        "first_post_cut_target_position": 68,
+        "first_post_cut_proposals": [],
+        "matching_verified_rows": 15,
+        "matching_committed_rows_after_cut": 7,
+        "terminal_sha256": "141ce8620fdfe2561586535f0abcec6d3059a67813f79c8a316bc487ab7c9a15",
+        "subsequent_windows_sha256": "05a558329e3d1660a9f26effdbeb0150a8ef63ce2aa369147571c3c74bd13854"
+      },
+      {
+        "precision": "fp8",
+        "prompt_length": 67,
+        "cut_consumed_position": 69,
+        "original_sampled_including_correction": 3,
+        "cut_frontier_sha256": "3e79332a0511cdfd52adbc8ca6152ba585686f42690b0ad1beaa140acaa3dc5a",
+        "first_post_cut_target_position": 69,
+        "first_post_cut_proposals": [],
+        "matching_verified_rows": 11,
+        "matching_committed_rows_after_cut": 6,
+        "terminal_sha256": "141ce8620fdfe2561586535f0abcec6d3059a67813f79c8a316bc487ab7c9a15",
+        "subsequent_windows_sha256": "a46a4e0c365571ad700576eaa38efababa4f758e1ed7237abbdb24568188f99a"
+      },
+      {
+        "precision": "bf16",
+        "prompt_length": 67,
+        "cut_consumed_position": 68,
+        "original_sampled_including_correction": 3,
+        "cut_frontier_sha256": "8e85a050a193fe50368446995a1a2fcc2472cd71275e57a1eedf95871ef05355",
+        "first_post_cut_target_position": 68,
+        "first_post_cut_proposals": [],
+        "matching_verified_rows": 18,
+        "matching_committed_rows_after_cut": 7,
+        "terminal_sha256": "3b87a7d3eff897200025df15d32fbbb0e1737525719eb5fc8d3f814e6d3965be",
+        "subsequent_windows_sha256": "2e2234c9b0112f6fee4e6cb07fb48ea326eb0727d3ad736f5dce258a57ca70a8"
+      },
+      {
+        "precision": "bf16",
+        "prompt_length": 67,
+        "cut_consumed_position": 69,
+        "original_sampled_including_correction": 3,
+        "cut_frontier_sha256": "64c413484a0b8c075248dc580a6b8e5fb848e71d908d2c8823e4c4d3c43f902e",
+        "first_post_cut_target_position": 69,
+        "first_post_cut_proposals": [],
+        "matching_verified_rows": 14,
+        "matching_committed_rows_after_cut": 6,
+        "terminal_sha256": "3b87a7d3eff897200025df15d32fbbb0e1737525719eb5fc8d3f814e6d3965be",
+        "subsequent_windows_sha256": "39020a9c32a489745bed09d404a4dbc35d608e5637ae150f075edc6a2e6869f4"
+      }
+    ],
+    "window_digest_encoding": "Sorted-key compact JSON of subsequent windows, UTF-8"
+  }
 }
