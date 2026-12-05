@@ -2,9 +2,17 @@ The vLLM reference engine matched all nine complete depth-zero rows in
 16 greedy text cases across BF16 and FP8, 67 and 2,055 input tokens,
 and MTP depths zero through three. Four depth-three checkpoints reopened
 after a draft rejection with zero prefix forwards. Each fresh worker
-matched every subsequent verified row and acceptance decision. The PCC
-service still exposes depth zero while cancellation and fork behavior are
-under qualification. [GPU receipt](runs/qwen4-vllm-reference-mtp-20261205.json)
+matched every subsequent verified row and acceptance decision.
+[GPU receipt](runs/qwen4-vllm-reference-mtp-20261205.json)
+
+Authenticated BranchWrite passed streaming, fork, cancellation and cold
+resume at depth three for both official vLLM profiles. BF16 verified eight
+target positions for eight committed tokens. FP8 verified nine. Warm and
+cold runs reproduced the depth-zero terminal row and the cold runs did zero
+prefix forwards. Four direct PCC turns also restored a two-token interrupt
+and reproduced the controller, remaining six tokens and verification
+schedule. Check-in 06 remains in progress at the other service depths.
+[Service and interruption receipt](runs/qwen4-vllm-mtp-service-20261205.json)
 
 Both vLLM reference profiles passed the bounded two-frame video workflow.
 The authenticated PCC upload supplied the video ID to BranchWrite for

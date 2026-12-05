@@ -1,0 +1,265 @@
+{
+  "host": "llm-60",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "directory": "vllm-mtp-service-qualification.56kmn4",
+  "source": {
+    "vllm_commit": "8296a264d45d9b4602e304c4515533f9fce0674a",
+    "pcc_commit": "4706829492b722eb997a96f8d47ba65670b87929",
+    "verified": {
+      "vllm": 3852,
+      "pcc": 451
+    }
+  },
+  "capacity": 2071,
+  "sampling": "greedy",
+  "attention_kv": "BF16",
+  "cpu_checks": {
+    "vllm": 31,
+    "pcc": 7
+  },
+  "cpu_test_sources": {
+    "vllm": "99a26578d",
+    "pcc": "a8c62d2"
+  },
+  "commands": [
+    "bash matrix.sh http-{bf16,fp8}-3 turn-{bf16,fp8}-3",
+    "bash cpu.sh test-overlay/test_reference_mtp.py tools/pcc/test_checkpoint_io.py tools/pcc/test_torch_reference.py",
+    "bash env.sh -m unittest discover -s test-overlay -p test_selected_token_receipt.py -v"
+  ],
+  "outputs": {
+    "http-bf16-3": {
+      "servers": [
+        1510579,
+        1511876
+      ],
+      "profile": "99c7e66bfbffcd46fcfa8c8b378d388cbcc06368017821cd90006ff521c9b144",
+      "model": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+      "independent_rows": {
+        "67": "715b61e2dfb96869668acea0fec96a6e716d4c622fcbe1302498ecf375ce9f8a",
+        "2055": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b"
+      },
+      "cold_prefix_forwards": 0,
+      "http_cancellation_rolled_back": true,
+      "streamed_first_count": 4,
+      "output_ids": [
+        310,
+        1698,
+        494,
+        799,
+        310,
+        799,
+        7493,
+        303
+      ],
+      "terminal_row": "9bb285b547665a198923306ea255a2f5c7faa9ed6cbf388ff666b0f4a90fed5a",
+      "continuation": {
+        "forward_tokens": 8,
+        "consumed_tokens": 8,
+        "mtp_proposed": 6,
+        "mtp_accepted": 6
+      },
+      "full_rows_exported": [
+        1,
+        2
+      ]
+    },
+    "http-fp8-3": {
+      "servers": [
+        1517777,
+        1519217
+      ],
+      "profile": "d981d105da6149f010e9d8b12f667951d06b034204a6e5f4eb5eba429bd95c84",
+      "model": "eb85a203cbaef68eb5e8af9c37506dcff4e2469d153dee0cb737c4412f42be96",
+      "independent_rows": {
+        "67": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82",
+        "2055": "afa827947fa4a98075d366a4e2b7d62233fa4c439422e66b9489cc0da6c05c05"
+      },
+      "cold_prefix_forwards": 0,
+      "http_cancellation_rolled_back": true,
+      "streamed_first_count": 4,
+      "output_ids": [
+        310,
+        1698,
+        494,
+        799,
+        310,
+        799,
+        7493,
+        303
+      ],
+      "terminal_row": "08d67eef35984ef58cfa3bbb9e29277721192fc5a7c84ffdf7f507f284eec45b",
+      "continuation": {
+        "forward_tokens": 9,
+        "consumed_tokens": 8,
+        "mtp_proposed": 6,
+        "mtp_accepted": 5
+      },
+      "full_rows_exported": [
+        1,
+        2
+      ]
+    }
+  },
+  "turns": {
+    "bf16-67-depth3": {
+      "workers": [
+        1516049,
+        1517404
+      ],
+      "individual_boundaries_checked": 9,
+      "values_per_row": 248320,
+      "cut_position": 69,
+      "snapshot": "ab7e728eefb6709adeddeef5d8f5c55b99988bd1abfdf43a7106679f985cc776",
+      "saved_payload": "2477a5419af4b992194a947c162d1ecb042b1e87baaac70064d4f0d32771388b",
+      "final_controller": "d845ccbf19b0e882d1cf6066d56eb5ae159e8937a6d71a35ca8f87ae5e231c46",
+      "cut": [
+        [
+          67,
+          2
+        ]
+      ],
+      "warm_and_cold_resume": [
+        [
+          69,
+          1
+        ],
+        [
+          70,
+          1
+        ],
+        [
+          71,
+          1
+        ],
+        [
+          72,
+          1
+        ],
+        [
+          73,
+          2
+        ]
+      ],
+      "verified_target_positions": 17,
+      "cold_prefix_forwards": 0,
+      "final_row": "3b87a7d3eff897200025df15d32fbbb0e1737525719eb5fc8d3f814e6d3965be"
+    },
+    "bf16-2055-depth3": {
+      "workers": [
+        1516049,
+        1517404
+      ],
+      "individual_boundaries_checked": 9,
+      "values_per_row": 248320,
+      "cut_position": 2057,
+      "snapshot": "13ed63e9a8ee57803b09819d902b4ea6f605cdce481679fd48d513e5bb685d80",
+      "saved_payload": "ce2083da4294c9e7ed48d9ebff4623c44cdf62d5389ede9c17c20a0c69c5338e",
+      "final_controller": "0848df9198bb69dfe85e06015e5d354ca00cfb40c5ed2a66825257200370e4cf",
+      "cut": [
+        [
+          2055,
+          2
+        ]
+      ],
+      "warm_and_cold_resume": [
+        [
+          2057,
+          1
+        ],
+        [
+          2058,
+          2
+        ],
+        [
+          2060,
+          2
+        ],
+        [
+          2062,
+          1
+        ]
+      ],
+      "verified_target_positions": 10,
+      "cold_prefix_forwards": 0,
+      "final_row": "f89152745951c8ed66505ab4289e88164a1b5aa4c2654049b378b69efb780a9b"
+    },
+    "fp8-67-depth3": {
+      "workers": [
+        1513620,
+        1514841
+      ],
+      "individual_boundaries_checked": 9,
+      "values_per_row": 248320,
+      "cut_position": 69,
+      "snapshot": "9ca78a9d9f6b762289cddbca6203392948b38c83ffbb16d98bddce273a4d610f",
+      "saved_payload": "a79e93644c230b340d79d39fdaba951201e497af5882729cec9cae98ac6ba088",
+      "final_controller": "88ffc377d68a4affcbb428119ab273b5d1caac9ab36d8d36649d1840685034fb",
+      "cut": [
+        [
+          67,
+          2
+        ]
+      ],
+      "warm_and_cold_resume": [
+        [
+          69,
+          1
+        ],
+        [
+          70,
+          1
+        ],
+        [
+          71,
+          2
+        ],
+        [
+          73,
+          2
+        ]
+      ],
+      "verified_target_positions": 13,
+      "cold_prefix_forwards": 0,
+      "final_row": "141ce8620fdfe2561586535f0abcec6d3059a67813f79c8a316bc487ab7c9a15"
+    },
+    "fp8-2055-depth3": {
+      "workers": [
+        1513620,
+        1514841
+      ],
+      "individual_boundaries_checked": 9,
+      "values_per_row": 248320,
+      "cut_position": 2057,
+      "snapshot": "efb6e1f8c721fde8ebdbd82dfcf1c1ec2d8400c8108a03277fcd64362ab131b6",
+      "saved_payload": "592f35cc5216869158bcb3bb3c5c63495452817df47d5a44ff102b2aa89e1119",
+      "final_controller": "0848df9198bb69dfe85e06015e5d354ca00cfb40c5ed2a66825257200370e4cf",
+      "cut": [
+        [
+          2055,
+          2
+        ]
+      ],
+      "warm_and_cold_resume": [
+        [
+          2057,
+          1
+        ],
+        [
+          2058,
+          2
+        ],
+        [
+          2060,
+          2
+        ],
+        [
+          2062,
+          1
+        ]
+      ],
+      "verified_target_positions": 10,
+      "cold_prefix_forwards": 0,
+      "final_row": "ab1f9a1f2b95108d4bc2a673d13f8ef00a919e9eab567584514083f9fe91febf"
+    }
+  }
+}

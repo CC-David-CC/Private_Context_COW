@@ -456,8 +456,16 @@ The depth-three worker can restore the target and draft after a rejected
 proposal in a new process. The saved state includes the accepted length
 and pending proposals. The fix to restore the original prompt length
 separately from sampled IDs was necessary for the long FP8 fixture.
-Positive-depth streaming, cancellation and durable forks through the PCC
-API are still under qualification.
+The authenticated PCC API at vLLM `8296a264d` and PCC `4706829` also
+passed streaming, cancellation and a durable fork at depth three. A
+fresh server reproduced all eight continued tokens and the depth-zero
+terminal row with zero prefix forwards. BF16 verified eight target
+positions and accepted six of six drafts. FP8 verified nine and
+accepted five of six. In separate direct PCC turns, both formats reopened
+the last delivered token after interruption at positions 69 and 2,057.
+The controller, verification schedule and full logits matched the warm
+six-token continuation in all four cases.
+[PCC service results](../experimental/branching_context/evidence/runs/qwen4-vllm-mtp-service-20261205.json)
 [GPU measurements and window hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-reference-mtp-20261205.json)
 [vLLM check-in 06](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/06-vllm-mtp.md)
 
