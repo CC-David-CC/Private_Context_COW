@@ -937,6 +937,12 @@ BF16 attention and indexer KV, and MTP off. The compiled FP8 profile
 has its own outstanding numerical discrepancies.
 [Full-row and recurrent-state evidence](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-cached-gdn-reduction-20261205.json)
 
+The opt-in vLLM text service flag `--reference-gdn-sum` passed fresh
+reopens at both test lengths and speculative depths one through three.
+Each interrupted snapshot restored with zero prefix forwards, and all six
+cold continuations matched the uninterrupted tokens and terminal full row.
+[BF16 disk and MTP readback](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-gdn-sum-recovery-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its
