@@ -818,6 +818,15 @@ with the independent accuracy and restore gates passing together. The
 integration measurements are in the vLLM fork's
 `pcc-qwen4-durable-restore` branch, `checkins/04-persistent-recovery.md`.
 
+On exactly the vLLM 2,055-token fixture, the Strata binary and profile
+from the 105.98 tok/s benchmark gave 0.216185 maximum and 0.038597 RMS
+error against independent Torch. The compiled vLLM profile gave 3.0 and
+0.508642. The reference vLLM profile gave zero for both. Each comparison
+used the Torch arithmetic and cache precision for that profile. All three
+chose token 400. The prior 0.019760 native FP8 maximum was measured on
+the original Strata fixture.
+[Same-prompt native and vLLM logits](../experimental/branching_context/evidence/runs/qwen4-vllm-strata-matched-2055-20261205.json)
+
 Capturing the single-token residual mixer in vLLM CUDA graphs improved
 the FP8 median to 28.78 tokens/s on the five-prompt test at `0c5eb2f4e`
 (28.53 including the turn boundary). All five output sequences and

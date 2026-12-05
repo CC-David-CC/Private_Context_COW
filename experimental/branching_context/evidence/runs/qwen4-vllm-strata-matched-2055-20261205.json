@@ -1,0 +1,111 @@
+{
+  "compiled_vllm": {
+    "max_abs": 3.0,
+    "rms": 0.5086419655205838,
+    "above_005": 228163,
+    "top": 400,
+    "reference_top": 400,
+    "engine_sha256": "83725c20414c8a83a6a100a3b539b3ce1dcda27686cf6e069941fdc7db0ea7ef",
+    "torch_sha256": "029e78a2f1b4069797912e7352bbe19eb137d0dcc9d1c0f7a27c092817a75fae"
+  },
+  "qualified_vllm": {
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "above_005": 0,
+    "top": 400,
+    "reference_top": 400,
+    "engine_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c",
+    "torch_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c"
+  },
+  "two_vllm_torch_references": {
+    "max_abs": 2.65625,
+    "rms": 0.5524051026516591,
+    "above_005": 229977,
+    "top": 400,
+    "reference_top": 400
+  },
+  "prefix_id_le32_sha256": "7a720504acfbdde98280dff4a5f5c545f6256c1fc37390ed7683cca9f7531428",
+  "native_benchmark_execution_profile": "c4cd655b98540fe3b777008b84d71861e04955357ebb838147a83a6ea3943489",
+  "native_benchmark_revision": "920cf95",
+  "native_strata": {
+    "max_abs": 0.2161848545074463,
+    "rms": 0.0385965763377925,
+    "above_005": 46237,
+    "top": 400,
+    "reference_top": 400,
+    "gate_passed": false,
+    "sha256": "95f1566e3ce2a522db6cdaafe971939d3f3b87bc50c3b6c4dcdaf2e2828ad2f4",
+    "torch_sha256": "6dfda246da5a708f00a8b98a184acb4fff4736658d6e2c9223fdbf1c02c48010",
+    "native_build": {
+      "/mnt/fast_cache/work/pcc-qwen4-integration/build-candidate/strata-branch": "611821f927721920f196cda70d2fb7e74904d062d325a68cb5be2d23592be2c4",
+      "/mnt/fast_cache/work/pcc-qwen4-integration/Qwen4-35B-A3B-FP8.ngram-runtime.plan": "cd488197f83e509355035a1db06e7c96a285383da45950b1248f7cd1a98ca36b"
+    },
+    "input_forwards": 2055,
+    "execution": {
+      "sut_command": [
+        "/mnt/fast_cache/work/pcc-qwen4-integration/build-candidate/strata-branch",
+        "--qwen4-native",
+        "/mnt/fast_cache/models/Qwen4-35B-A3B-FP8",
+        "/mnt/fast_cache/work/pcc-qwen4-integration/Qwen4-35B-A3B-FP8.ngram-runtime.plan",
+        "4096",
+        "--prefill-chunk",
+        "32"
+      ],
+      "oracle_command": [
+        "/mnt/fast_cache/work/pcc-qwen4-integration/build-candidate/strata-branch",
+        "--qwen4-logits",
+        "/mnt/fast_cache/models/Qwen4-35B-A3B-FP8",
+        "/mnt/fast_cache/work/pcc-qwen4-integration/Qwen4-35B-A3B-FP8.ngram-runtime.plan"
+      ],
+      "capacity": 4096,
+      "GPU": [
+        0
+      ],
+      "kv_dtype": "fp16",
+      "prefill_chunk": 32,
+      "prefill_operator": "layer-prefill",
+      "generated_operator": "direct-decode",
+      "state_format": "qwen4-gdn-qsa-ple-v1",
+      "rotary_table": "fp32-device",
+      "resume_contract": "identical-direct-operators-v1",
+      "native_request_protocol": "consumed-greedy-ack-v1",
+      "selected_token_protocol": "consumed-selected-receipt-v1",
+      "grammar_selection_protocol": "finite-mask-argmax-v1",
+      "sampling_protocol": "full-vocab-adaptive-p-u53-v7",
+      "eos_tokens": [
+        248046,
+        248044
+      ],
+      "text_template_kwargs": {
+        "enable_thinking": false,
+        "reasoning_effort": "off",
+        "preserve_thinking": true
+      },
+      "environment": {
+        "STRATA_QWEN4_FP8_NATIVE": "1"
+      }
+    },
+    "torch_source_sha256": "594352037bd04bed5e481e7d2e2f3f9a588d4c22a91034365d8448a8a30091b7",
+    "torch_save_row_source_sha256": "783f005d7802ad6f84c034657c53d580aee92561e6b94167696d3930a4055e49"
+  },
+  "compiled_vllm_vs_native_strata": {
+    "max_abs": 2.549717903137207,
+    "rms": 0.46405417669218213,
+    "above_005": 225863,
+    "top": 400,
+    "reference_top": 400
+  },
+  "qualified_vllm_vs_native_strata": {
+    "max_abs": 2.4176042079925537,
+    "rms": 0.4116738896391181,
+    "above_005": 223101,
+    "top": 400,
+    "reference_top": 400
+  },
+  "host": "llm-60",
+  "scope": "Same 2,055 prompt token IDs on the official FP8 checkpoint. Each engine is compared against its precision-matched independent Torch row. The rate of 105.98 tokens/s is from the earlier, separate native serving benchmark.",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/strata-vllm-matched-2055.GDfH0l",
+  "command": "CUDA_VISIBLE_DEVICES=0 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/strata-vllm-matched-2055.GDfH0l/compare.py native",
+  "comparison_code_sha256": "bed85ae3aadb23022d57ec54c54f8ad01037c5861b5863886d4c9d7d82844ff0",
+  "raw_receipt_sha256": "3d538c9730b87375bdf3dfa84bc1a04140fc507fa94f381496d7c52fb8a9c09b"
+}
