@@ -290,6 +290,19 @@ bool BranchSession::restore_auxiliary(std::span<const uint8_t> data, std::string
     }
     return true;
 }
+bool BranchSession::contains_token(int32_t token) {
+    if (token < 0) return false;
+    if (token != search_token_) {
+        search_token_ = token;
+        searched_ = 0;
+        search_found_ = false;
+    }
+    if (!search_found_)
+        search_found_ = std::find(ids_.begin() + searched_, ids_.end(), token) != ids_.end();
+    searched_ = ids_.size();
+    return search_found_;
+}
+
 bool BranchSession::reset(std::string& error) {
     if (state_ == State::unbound) return fail(error, "cannot reset an unbound session");
     if (!sync(error)) { state_ = State::failed; return false; }
@@ -319,7 +332,7 @@ bool BranchSession::reset(std::string& error) {
             if (!install_positions(identity, error)) return false;
         } catch (const std::exception& e) { return fail(error, e.what()); }
     }
-    ids_.clear(); logits_.clear(); input_images_.clear(); pending_images_.clear(); pending_input_ids_.clear();
+    search_token_ = -1; ids_.clear(); logits_.clear(); input_images_.clear(); pending_images_.clear(); pending_input_ids_.clear();
     pending_ = 0; state_ = State::ready;
     return true;
 }
@@ -438,7 +451,7 @@ bool BranchSession::restore(const BranchSessionImage& image, std::string& error)
         if (!conversation_checkpoint_restore_running(image->running, session_, geometry_, error) ||
             !restore_auxiliary(image->auxiliary, error)) return false;
         counters_.restored_running_bytes += running_bytes(image->running) + image->auxiliary.size();
-        ids_ = image->running.ids; logits_ = image->logits;
+        search_token_ = -1; ids_ = image->running.ids; logits_ = image->logits;
         input_images_.swap(next_images); pending_images_.clear(); pending_input_ids_.clear();
         pending_ = 0; state_ = State::ready; ++counters_.restores;
         return true;
@@ -508,7 +521,7 @@ bool BranchSession::restore_host(const SavedConversation& image, const std::vect
         if (!map_prefix((int64_t)expected_ids.size(), error)) return false;
         if (conversation_snapshot_restore(image, session_, geometry_, nullptr, error) != ConversationRestore::restored ||
             !sync(error)) return false;
-        ids_.swap(next_ids); logits_.swap(next_logits);
+        search_token_ = -1; ids_.swap(next_ids); logits_.swap(next_logits);
         pending_ = 0; state_ = State::ready;
         return true;
     } catch (const std::exception& e) { return fail(error, e.what()); }
@@ -587,7 +600,7 @@ bool BranchSession::load_inputs(const std::string& path, const std::vector<int32
             !restore_auxiliary(image.auxiliary, error) || !sync(error)) {
             state_ = State::failed; return false;
         }
-        ids_.swap(image.live.ids); logits_.swap(next_logits);
+        search_token_ = -1; ids_.swap(image.live.ids); logits_.swap(next_logits);
         input_images_.swap(next_images); pending_images_.clear(); pending_input_ids_.clear();
         pending_ = 0; state_ = State::ready;
         counters_.loaded_file_bytes += bytes;

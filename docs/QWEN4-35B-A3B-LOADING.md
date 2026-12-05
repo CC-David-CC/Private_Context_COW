@@ -1280,6 +1280,8 @@ unpersisted source in a child process or expect a logit read to rebuild
 state implicitly after eviction. Those cases fail on the explicit
 reconstruction contract. The cumulative runner stopped at G2.
 
+The native dual-coda Loop profile has separate evidence for the official FP8 and BF16 checkpoints. [Dual-coda profile and qualification](QWEN4-DUAL-CODA.md)
+
 ## Reproduce
 
 Set `CHECKPOINT` to either official local snapshot, `WORK` to an empty scratch

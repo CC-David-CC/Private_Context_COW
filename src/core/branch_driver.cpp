@@ -45,7 +45,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
                   int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract,
                   QsaState* qwen4_draft, const std::function<uint64_t()>& draft_forward_tokens,
-                  const BranchGreedyWindow& greedy_window, size_t speculative_depth, bool recurrent_graphs) {
+                  const BranchGreedyWindow& greedy_window, size_t speculative_depth, bool recurrent_graphs, std::string state_format_suffix) {
     std::string error;
     // Hot handles belong to this process. File imports also check the native
     // state contract after the API validates the model and execution profile.
@@ -80,7 +80,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
     uint64_t direct_tokens = 0;
     const auto decode = [&](int32_t token, int64_t position) {
         if (direct) {
-            if (!direct(std::span(&token, 1), position, false, {}, logits, error)) return false;
+            if (!direct(std::span(&token, 1), session, false, {}, logits, error)) return false;
             ++direct_tokens;
             return true;
         }
@@ -96,7 +96,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
         const auto& qsa = state.qsa_states[state.qsa_ord0];
         std::cout << ",\"prefill_operator\":\"" << prefill_operator << "\",\"generated_operator\":\"direct-decode\","
                      "\"state_format\":\"qwen4-gdn-qsa-ple"
-                  << (qwen4_draft ? "-mtp" : strata::kernels::mrope_table() ? "-mrope" : "")
+                  << state_format_suffix << (qwen4_draft ? "-mtp" : strata::kernels::mrope_table() ? "-mrope" : "")
                   << (qsa.kv_nvfp4 ? "-nvfp4" : "") << (qsa.idx_fp8 ? "-fp8-indexer" : "") << "-v1\"";
         if (qsa.kv_nvfp4) std::cout << ",\"kv_dtype\":\"nvfp4\"";
         if (qsa.idx_fp8) std::cout << ",\"indexer_dtype\":\"fp8\"";
@@ -197,7 +197,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             }
             bool prefilling;
             if (direct) {
-                prefilling = direct(prepared.tokens, position, true,
+                prefilling = direct(prepared.tokens, session, true,
                     std::span(prepared.rows).subspan(position), logits, error);
                 if (prefilling) count_direct_prefill(position, prepared.tokens.size());
             } else {
@@ -237,7 +237,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             }
             bool prefilling;
             if (direct) {
-                prefilling = direct(tokens, position, true, {}, logits, error);
+                prefilling = direct(tokens, session, true, {}, logits, error);
             } else {
                 const std::vector<int64_t> wide(tokens.begin(), tokens.end());
                 prefilling = batched.run(wide.data(), (int64_t)wide.size(), position, error);

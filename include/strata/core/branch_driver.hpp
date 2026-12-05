@@ -7,7 +7,7 @@
 namespace strata::core {
 struct ExpertDispatch;
 class BranchSession;
-using BranchTokenForward = std::function<bool(std::span<const int32_t>, int64_t, bool prefill,
+using BranchTokenForward = std::function<bool(std::span<const int32_t>, BranchSession& session, bool prefill,
                                                std::span<const float* const> image_rows,
                                                std::span<float>, std::string&)>;
 struct BranchWindowReport {
@@ -28,5 +28,5 @@ int branch_driver(const WeightTable&, const ModelGeometry&, SessionState&, const
                   int64_t decode_steps, const BranchTokenForward& direct = {},
                   std::string state_contract = "loaded-model-single-process-v1", QsaState* qwen4_draft = nullptr,
                   const std::function<uint64_t()>& draft_forward_tokens = {}, const BranchGreedyWindow& greedy_window = {},
-                  size_t speculative_depth = 0, bool recurrent_graphs = false);
+                  size_t speculative_depth = 0, bool recurrent_graphs = false, std::string state_format_suffix = {});
 }

@@ -63,6 +63,52 @@ def fp8_indexer_select(indexer, hidden_states, position_embeddings, attention_ma
     return (selected | tail).unsqueeze(1) & visible
 
 
+class DualCodaReference:
+    """Evaluate the released adapter with Torch linear operations on full sequences."""
+
+    def __init__(self, path, passes, coda, tokens):
+        from safetensors.torch import load_file
+        self.weights = {k: v.float() for k, v in load_file(path, device='cuda').items()}
+        self.passes = passes
+        self.coda = coda
+        self.closed = (tokens == 248069).cumsum(dim=1).bool().unsqueeze(-1)
+
+    def mix(self, index, hidden, previous):
+        import torch.nn.functional as F
+        prefix = f'mixers.{index}.'
+        weights = self.weights
+        delta = F.rms_norm(previous - hidden, (hidden.shape[-1],), weights[prefix + 'norm.weight'] + 1, 1e-6)
+        inner = F.silu(F.linear(delta, weights[prefix + 'mix_a.weight']))
+        return hidden + weights[prefix + 'gate.weight'].flatten().sigmoid() * F.linear(inner, weights[prefix + 'mix_b.weight'])
+
+    def attach(self, layer, index, step):
+        import torch.nn.functional as F
+        if step:
+            prefix = f'core_lora.pass_{step}.{index}.'
+            scale = 0.25
+        elif index >= 28:
+            prefix = f'coda_lora.{self.coda}.{index}.'
+            cd = self.weights['meta.cd_omega'].flatten()[index - 28].clamp(0, 1)
+            scale = 0.25 * torch.where(self.closed, cd, 1.)
+        else:
+            return
+
+        def projection(role):
+            a = self.weights[prefix + role + '_a.weight']
+            b = self.weights[prefix + role + '_b.weight']
+
+            def add(module, inputs, output):
+                delta = F.linear(F.linear(inputs[0], a) * scale, b)
+                if isinstance(output, tuple):
+                    return (output[0] + delta, *output[1:])
+                return output + delta
+            return add
+
+        attn = layer.linear_attn if layer.layer_type == 'linear_attention' else layer.self_attn
+        attn.register_forward_hook(projection('attn'))
+        layer.mlp.register_forward_hook(projection('mlp'))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
@@ -73,11 +119,16 @@ def main():
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
     parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
     parser.add_argument("--draft-tail", type=int, help="compare MTP with this many final recurrent draft steps")
+    parser.add_argument("--loop-adapter", type=str)
+    parser.add_argument("--loop-passes", type=int, choices=(2, 3), default=2)
+    parser.add_argument("--loop-coda", choices=("compact", "universal"), default="universal")
     args = parser.parse_args()
     if args.medium_gate and (not args.last or len(args.tokens) != 2055):
         parser.error("--medium-gate requires --last and a 2,055-token input")
     if args.draft_tail is not None and (args.last or not 1 <= args.draft_tail < len(args.tokens)):
         parser.error("--draft-tail needs a positive depth, a trunk prefix, and full draft frontiers")
+    if args.loop_adapter and args.draft_tail:
+        parser.error("Loop reference uses the text target")
     checkpoint = args.checkpoint
     tokens = torch.tensor([args.tokens], device="cuda")
     meta = json.loads((checkpoint / "config.json").read_text())
@@ -185,11 +236,28 @@ def main():
         mask.masked_fill_(torch.ones_like(mask, dtype=torch.bool).triu(1), torch.finfo(dtype).min)
         hidden = hidden.repeat(1, 1, config.hc_count)
         pos = rotary(hidden, positions[..., :prefix])
-        for i in range(config.num_hidden_layers):
-            layer = decoder(i, f"{language}layers.{i}.")
-            hidden = layer(hidden, position_embeddings=pos, attention_mask=mask[..., :prefix, :prefix],
-                           ple_input_ids=trunk_tokens)
-            del layer
+        loop = DualCodaReference(args.loop_adapter, args.loop_passes, args.loop_coda, tokens) if args.loop_adapter else None
+
+        def run_layers(hidden, indices, step=0, previous=None):
+            for i in indices:
+                if previous is not None:
+                    hidden = loop.mix(i, hidden, previous)
+                layer = decoder(i, f"{language}layers.{i}.")
+                if loop:
+                    loop.attach(layer, i, step)
+                hidden = layer(hidden, position_embeddings=pos, attention_mask=mask[..., :prefix, :prefix],
+                               ple_input_ids=trunk_tokens)
+                del layer
+            return hidden
+
+        if loop:
+            anchor = run_layers(hidden, range(12))
+            hidden = run_layers(anchor, range(12, 28))
+            for step in range(1, loop.passes):
+                hidden = run_layers(anchor, range(12, 28), step, hidden)
+            hidden = run_layers(hidden, range(28, config.num_hidden_layers))
+        else:
+            hidden = run_layers(hidden, range(config.num_hidden_layers))
         mixer_prefix = language
         if args.draft_tail is not None:
             from torch.nn.functional import linear
@@ -242,12 +310,17 @@ def main():
             "nonfinite": (torch.count_nonzero(~torch.isfinite(raw)) +
                           torch.count_nonzero(~torch.isfinite(logits))).item(),
         }
+        if args.loop_adapter:
+            report['loop_gate_pass'] = (report['logits'] == 248320 * (1 if args.last else len(args.tokens))
+                and report['nonfinite'] == 0 and report['reference_argmax'] == report['native_argmax']
+                and max(report['max_abs']) <= 0.05 and max(report['rms']) <= 0.005)
+            report.update(loop_passes=loop.passes, coda=loop.coda)
         if args.medium_gate:
             report['medium_gate_pass'] = (report['logits'] == 248320 and report['nonfinite'] == 0
                 and report['reference_argmax'] == report['native_argmax']
                 and max(report['max_abs']) <= 0.05 and max(report['rms']) <= 0.005)
         print(json.dumps(report), flush=True)
-        if args.medium_gate and not report['medium_gate_pass']:
+        if report.get('loop_gate_pass') is False or report.get('medium_gate_pass') is False:
             raise SystemExit(1)
 
 

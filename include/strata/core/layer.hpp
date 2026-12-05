@@ -472,6 +472,13 @@ void doorbell_reset(const Doorbell& db);
 ///
 /// `R` is (hc, n_embd) and is BOTH the input and the output: `hc` residual streams, each n_embd wide, which is
 /// what `gr_read`/`gr_write` exist for.  It is not one vector with a gate.
+class BlockOutputAdapter {
+public:
+    virtual void apply(bool ffn, int64_t layer, const float* input, float* output, void* stream) = 0;
+protected:
+    ~BlockOutputAdapter() = default;
+};
+
 struct BlockBuffers {
     float* R = nullptr;                       ///< (hc, n_embd)
     float* mixed = nullptr;                   ///< n_embd: what the mixer consumes
@@ -493,6 +500,7 @@ struct BlockBuffers {
     /// are recorded as nodes of the per-layer captured graph and replay with the layer they belong to.  Null
     /// means no dumping, which is the default and costs nothing.
     float* dump = nullptr;
+    BlockOutputAdapter* output_adapter = nullptr;
 };
 
 uint64_t block_buffers_bytes(const ModelGeometry& g);

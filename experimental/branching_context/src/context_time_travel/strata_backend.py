@@ -644,7 +644,7 @@ class StrataBackend:
         adapter = execution.get('head_lora')
         adapters = profile['model_contract'].get('adapters', [])
         if adapter is not None:
-            if (type(adapter) is not dict or set(adapter) != {'path','sha256','rank','target'}
+            if (execution.get('loop_adapter') is not None or type(adapter) is not dict or set(adapter) != {'path','sha256','rank','target'}
                     or adapter['rank'] != 8 or adapter['target'] != 'output.weight'
                     or type(adapter['path']) is not str or not Path(adapter['path']).is_absolute()
                     or type(adapter['sha256']) is not str or not re.fullmatch('[0-9a-f]{64}',adapter['sha256'])
@@ -653,6 +653,23 @@ class StrataBackend:
                     or args[:3] != ['--head-lora',adapter['path'],profile['model_weights_sha256']]):
                 raise IntegrityError('Qwen4 head adapter differs from the pinned model and execution profile')
             args = args[3:]
+        elif (loop := execution.get('loop_adapter')) is not None:
+            from tools.qwen4_checkpoint import DUAL_CODA_SHA256
+            if (type(loop) is not dict or set(loop) != {'path', 'sha256', 'passes', 'coda'}
+                    or type(loop['path']) is not str or not Path(loop['path']).is_absolute()
+                    or type(loop['passes']) is not int or loop['passes'] not in (2, 3)
+                    or loop['coda'] not in ('compact', 'universal') or loop['sha256'] != DUAL_CODA_SHA256
+                    or profile['native_build']['sha256'].get(loop['path']) != DUAL_CODA_SHA256
+                    or adapters != [DUAL_CODA_SHA256] or chunk != 1 or mixed or depth or graphs
+                    or kv_dtype != 'fp16' or indexer_dtype != 'fp32'
+                    or execution['text_template_kwargs'].get('enable_thinking') is not True):
+                raise IntegrityError('Qwen4 Loop adapter differs from the pinned profile')
+            options = ['--loop-adapter', loop['path'], str(loop['passes']), loop['coda']]
+            state = f"qwen4-gdn-qsa-ple-dual-coda-{loop['passes']}-{loop['coda']}-v1"
+            if (args[:4] != options or execution['oracle_command'][4:] != options
+                    or profile['model_contract']['state_kind'] != state or execution['state_format'] != state):
+                raise IntegrityError('Qwen4 Loop adapter commands or cache identity differ')
+            args = args[4:]
         elif adapters:
             raise IntegrityError('Qwen4 model contract declares an unavailable adapter')
         if args and (len(args) != 2 or args[0] != '--gpu' or not args[1].isdecimal()):
@@ -685,7 +702,7 @@ class StrataBackend:
     def contract_fields(self):
         fields = dict(attention=self.profile['model_contract']['attention'],
                       state_kind=self.profile['model_contract']['state_kind'])
-        if self.profile['execution'].get('head_lora') is not None:
+        if self.profile['model_contract'].get('adapters'):
             fields['adapters'] = tuple(self.profile['model_contract']['adapters'])
         if self._vision_enabled():
             fields.update(positions=POSITION_CONVENTION,input_kind='canonical-mixed-spans-v1')

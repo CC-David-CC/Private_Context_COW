@@ -362,6 +362,8 @@ class Qwen4Checkpoint:
         return self.write_load_plan(out, ngram_placement, mtp_device=mtp_device)
 
 
+DUAL_CODA_SHA256 = "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
+
 IDENTITY_FILES = (
     "config.json", "model.safetensors.index.json", "tiktoken.model", "tokenizer_config.json",
     "encoding_qwen4.py", "tokenization_qwen4.py", "generation_config.json", "processing_qwen4.py",

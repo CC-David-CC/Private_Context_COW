@@ -1,0 +1,26 @@
+# Qwen4 dual-coda Loop qualification
+
+The reference gate is fixed at a maximum absolute error of 0.05 and RMS error of 0.005 on every tested frontier, with equal argmax, all 248,320 logits present, and zero nonfinite values. The short fixture is 5, 123, 248069, 400. Its third token closes the thinking span. Compare both checkpoints at two and three passes with both coda banks. An independent Torch implementation applies the released BF16 adapter tensors with full-sequence causal attention and the base FP16 K/V contract. The native worker uses serial decode. A separate durability gate requires byte equality of every restored FP32 logit, identical continuations and zero prefix work.
+
+## Execution profile
+
+Both target checkpoints are official Qwen4-35B-A3B SafeTensors releases. The FP8 checkpoint retains its block-scaled E4M3 routed experts. The BF16 checkpoint retains its BF16 routed experts. Loop adds the same BF16 adapter artifact to either base and applies its projections in FP32. Attention K/V uses FP16, and the indexer uses FP32.
+
+Strata source revision `f60fcb314f0e6e58f0609fbcd1b1e83eb263e800` contains the 35B model's implementation in `engine/src/q4lite`. The published adapter has 289 BF16 tensors, 147,355,424 bytes and SHA-256 `072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2`. [Upstream implementation](https://github.com/Niko1221/Strata/blob/f60fcb314f0e6e58f0609fbcd1b1e83eb263e800/engine/src/q4lite/q4_loop.cu) · [Adapter at the tested revision](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/blob/e41f3637798568c4e0f7844bf14c217bbbe0f69e/Qwen4-35B-A3B-Loop.safetensors)
+
+The base profile uses one pass. Select the adapter in a separate profile with thinking enabled. The 40 physical layers supply 56 logical layers at two passes and 72 at three. Each repeated GDN or indexed-attention layer has a dedicated logical state slot. The coda starts at physical layer 28. Both the adapter digest and the pass count and bank identify a checkpoint.
+
+On llm-60 set `CHECKPOINT` to either official checkpoint, `PLAN` to its native model plan, `BINARY` to the CUDA `strata-branch` executable, and `ADAPTER` to the downloaded SafeTensors file. Use a new profile and output directory for each test. The normal PCC profile loader, history store and checkpoint codec serve the selected profile.
+
+```sh
+python3 tools/qwen4_profile.py "$CHECKPOINT" "$PLAN" "$BINARY" "$PROFILE" \
+  --revision "$(git rev-parse HEAD)" --capacity 4096 --reasoning-effort high \
+  --loop-adapter "$ADAPTER" --loop-passes 2 --loop-coda universal
+"$BINARY" --qwen4-logits "$CHECKPOINT" "$PLAN" "$WORK/logits.f32" \
+  --loop-adapter "$ADAPTER" 2 universal 5 123 248069 400
+python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK/logits.f32" 5 123 248069 400 \
+  --loop-adapter "$ADAPTER" --loop-passes 2 --loop-coda universal
+python3 tools/test_qwen4_loop_recovery.py "$PROFILE" "$WORK/recovery"
+```
+
+The profile pins one bank and pass count for the entire history. A stock effort-off profile omits the adapter. The Loop profile admits serial text with MTP disabled. The closing marker applies to its own token and subsequent tokens. A hot or cold restore derives the marker from that branch's consumed history. Normal decode searches only newly appended IDs.

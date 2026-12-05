@@ -95,6 +95,8 @@ public:
     bool capture_host(SavedConversation& image, std::string& error);
     bool restore_host(const SavedConversation& image, const std::vector<int32_t>& expected_ids,
                       const std::vector<float>& frontier, std::string& error);
+    // Incrementally search the active, consumed history. Replacing it invalidates the cursor.
+    bool contains_token(int32_t token);
     const std::vector<int32_t>& ids() const { return ids_; }
     const std::vector<float>& logits() const { return logits_; }
     const std::vector<VisionPlacement>& input_images() const { return input_images_; }
@@ -119,6 +121,9 @@ private:
     std::vector<std::unique_ptr<Binding>> bindings_;
     BranchDigestWorkspace integrity_; // all-pool scratch reserved before decoding
     std::vector<int32_t> ids_;
+    size_t searched_ = 0;
+    int32_t search_token_ = -1;
+    bool search_found_ = false;
     std::vector<float> logits_;
     std::vector<VisionPlacement> input_images_, pending_images_;
     std::vector<int32_t> pending_input_ids_;

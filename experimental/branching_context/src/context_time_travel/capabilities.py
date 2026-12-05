@@ -77,6 +77,8 @@ def describe_dense(profile):
 
 def qwen4_state_format(execution):
     name = 'qwen4-gdn-qsa-ple'
+    if loop := execution.get('loop_adapter'):
+        name += f"-dual-coda-{loop['passes']}-{loop['coda']}"
     if execution.get('speculative_depth'):
         name += '-mtp'
     elif execution.get('resume_contract') == 'identical-mixed-native-operators-v1':

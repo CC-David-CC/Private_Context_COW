@@ -793,10 +793,11 @@ bool session_loop(const ModelGeometry& g, int64_t pos, int32_t pos_base, Session
 
 bool session_layer_token(const WeightTable& tables, const ModelGeometry& g, int64_t layer, int64_t pos,
                          int32_t pos_base, SessionState& s, const float* parts, void* stream,
-                         std::string& err, const ResidentRoutedExperts* experts) {
-    gdn_point_at(g, layer, s);
+                         std::string& err, const ResidentRoutedExperts* experts, int64_t state_layer) {
+    if (state_layer < 0) state_layer = layer;
+    gdn_point_at(g, state_layer, s);
     const QsaState unused;
-    const auto& qsa = is_qsa_layer(g, layer) ? s.qsa_states[layer / g.qsa_interval] : unused;
+    const auto& qsa = is_qsa_layer(g, layer) ? s.qsa_states[state_layer / g.qsa_interval] : unused;
     err.clear();
     bool ok = block_layer_pre(tables, g, layer, pos, pos_base, s.gdn, qsa, s.qsa_bufs, s.moe, s.k,
                               s.block, stream, err, nullptr, &s.ple);

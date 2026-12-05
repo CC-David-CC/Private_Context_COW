@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from qwen4_checkpoint import IDENTITY_FILES, Qwen4Checkpoint
+from qwen4_checkpoint import DUAL_CODA_SHA256, IDENTITY_FILES, Qwen4Checkpoint
 
 
 def file_sha(path):
@@ -53,9 +53,18 @@ def main():
     parser.add_argument('--images', action='store_true', help='Pin the explicit image input and restore protocol')
     parser.add_argument('--videos', action='store_true', help='Enable two-frame MP4 input on the image profile')
     parser.add_argument('--head-lora', type=Path, help='Attach an approved BF16 Qwen4 output-head adapter')
+    parser.add_argument('--loop-adapter', type=Path, help='Use the released Strata dual-coda adapter')
+    parser.add_argument('--loop-passes', type=int, choices=(2, 3))
+    parser.add_argument('--loop-coda', choices=('universal', 'compact'))
     parser.add_argument('--mtp-depth', type=int, choices=range(1, 5), help='Pin greedy MTP verification depth')
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
+    if not args.loop_adapter and (args.loop_coda or args.loop_passes):
+        parser.error('--loop-coda and --loop-passes require --loop-adapter')
+    if args.loop_adapter and (args.reasoning_effort == 'off' or args.prefill_chunk != 1
+            or args.images or args.head_lora or args.mtp_depth or args.recurrent_graphs
+            or args.nvfp4_kv or args.fp8_indexer):
+        parser.error('Loop requires thinking enabled, serial text and the base cache formats')
     if not 1 <= args.prefill_chunk <= args.capacity:
         parser.error('--prefill-chunk must be within the context capacity')
     if args.videos and not args.images:
@@ -165,6 +174,19 @@ def main():
         execution['recurrent_graphs'] = True
     if args.durable_token_stream:
         execution['durable_token_stream'] = True
+    if args.loop_adapter:
+        adapter = args.loop_adapter.resolve(strict=True)
+        if file_sha(adapter) != DUAL_CODA_SHA256:
+            parser.error('Loop adapter differs from the pinned dual-coda artifact')
+        passes, coda = args.loop_passes or 2, args.loop_coda or 'universal'
+        build['sha256'][str(adapter)] = DUAL_CODA_SHA256
+        options = ['--loop-adapter', str(adapter), str(passes), coda]
+        command.extend(options)
+        execution['oracle_command'].extend(options)
+        execution['loop_adapter'] = dict(path=str(adapter), sha256=DUAL_CODA_SHA256,
+                                         passes=passes, coda=coda)
+        execution['state_format'] = f'qwen4-gdn-qsa-ple-dual-coda-{passes}-{coda}-v1'
+        contract.update(adapters=[DUAL_CODA_SHA256], state_kind=execution['state_format'])
     if args.head_lora:
         from gguf_reader import GGUFFile
         adapter = args.head_lora.resolve(strict=True)

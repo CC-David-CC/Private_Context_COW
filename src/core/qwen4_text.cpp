@@ -1,4 +1,5 @@
 #include "strata/core/qwen4_text.hpp"
+#include "strata/core/qwen4_loop.hpp"
 
 #include "strata/artifact/gguf_reader.hpp"
 #include "strata/core/branch_driver.hpp"
@@ -74,8 +75,8 @@ struct SessionResources {
 struct SessionSizes {
     uint64_t state, embedding, logits, experts, parts, ple, batch, positions, window;
 
-    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, QsaStateOptions cache)
-        : state(session_bytes(m.geometry(), cells, m.experts_used(), 0, -1, cache)),
+    SessionSizes(const Qwen4Model& m, int64_t cells, int64_t chunk, bool vision, int64_t verify, QsaStateOptions cache, const ModelGeometry& geometry)
+        : state(session_bytes(geometry, cells, m.experts_used(), 0, -1, cache)),
           embedding(m.geometry().n_embd * sizeof(float)),
           logits(m.vocabulary() * sizeof(float)),
           experts(m.experts_used() * m.geometry().n_ff * sizeof(float)),
@@ -157,18 +158,48 @@ private:
     uint64_t tag_ = 0;
 };
 
-class DirectTextSession {
+struct LoopOptions {
+    std::string artifact, coda;
+    int passes = 0;
+
+    std::unique_ptr<LoopAdapter> load(const Qwen4Model& model, int device) const {
+        if (artifact.empty()) return {};
+        auto loop = std::make_unique<LoopAdapter>();
+        const auto& g = model.geometry();
+        std::string error;
+        if (!loop->load(artifact, coda, passes, g.n_embd, g.hc, g.n_layers, 1, device, error))
+            throw std::invalid_argument(error);
+        if ((loop->core_end() - loop->core_start()) % g.qsa_interval)
+            throw std::invalid_argument("Loop core must contain complete QSA/GDN groups");
+        return loop;
+    }
+};
+
+ModelGeometry execution_geometry(ModelGeometry g, const LoopAdapter* loop) {
+    if (loop) g.n_layers += (loop->passes() - 1) * (loop->core_end() - loop->core_start());
+    return g;
+}
+
+class DirectTextSession : private BlockOutputAdapter {
 public:
     DirectTextSession(const Qwen4Model& model, int64_t capacity, int device = 0, int64_t prefill_chunk = 1,
                       bool vision = false, int64_t verify = 0, QsaStateOptions cache = {},
-                      const Qwen4HeadLora* adapter = nullptr, bool recurrent_graphs = false)
-        : model_(model), chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, cache),
-          buffers_(sizes_.total(), device), adapter_(adapter), adapter_input_(adapter ? model.geometry().n_embd : 0) {
+                      const Qwen4HeadLora* adapter = nullptr, bool recurrent_graphs = false, LoopAdapter* loop = nullptr)
+        : model_(model), loop_(loop), geometry_(execution_geometry(model.geometry(), loop)),
+          chunk_(prefill_chunk), sizes_(model, capacity, chunk_, vision, verify, cache, geometry_),
+          buffers_(sizes_.total() + (loop ? 2 * geometry_.hc_dim() * sizeof(float) : 0), device), adapter_(adapter), adapter_input_(adapter ? model.geometry().n_embd : 0) {
         auto& s = resources_.state;
         const auto& g = model_.geometry();
         const auto k = model_.experts_used();
-        if (!session_init(g, capacity, k, buffers_.alloc(sizes_.state), s, 0, -1, cache))
+        if (!session_init(geometry_, capacity, k, buffers_.alloc(sizes_.state), s, 0, -1, cache))
             throw std::runtime_error("Qwen4 session initialization failed");
+        if (loop_) {
+            if (vision || verify || recurrent_graphs || adapter || prefill_chunk != 1 || cache.nvfp4 || cache.fp8_indexer)
+                throw std::invalid_argument("Loop requires serial text and materialized residuals without speculation");
+            anchor_ = allocate(g.hc_dim() * sizeof(float));
+            previous_ = allocate(g.hc_dim() * sizeof(float));
+            s.block.output_adapter = this;
+        }
         input_ = allocate(sizes_.embedding);
         logits_ = allocate(sizes_.logits);
         experts_ = {model.device_experts(), allocate(sizes_.experts), allocate(sizes_.parts),
@@ -242,6 +273,10 @@ public:
                     if (teach && position && !teach(token, position - 1, s.R, error)) return false;
                     if (!embed(token, s.R, image_rows.empty() ? nullptr : image_rows[i], error)) return false;
                     qwen4_ngram_embedding(model_, token, s.ple_prev, s.ple.emb_dev, stream());
+                    if (loop_) {
+                        after_think_ = after_think_ || token == 248069;
+                        loop_->set_after_think(after_think_);
+                    }
                     if (!run_token(position++, error)) return false;
                     // Each QSA layer reuses its pinned inputs on the next token.
                     check(cudaStreamSynchronize(stream()));
@@ -265,6 +300,12 @@ public:
             error = e.what();
             return false;
         }
+    }
+
+    const ModelGeometry& geometry() const { return geometry_; }
+
+    void set_loop_prefix(BranchSession& branch) {
+        if (loop_) after_think_ = branch.contains_token(248069);
     }
 
     SessionState& state() { return resources_.state; }
@@ -347,7 +388,43 @@ private:
         }
     }
 
+    void apply(bool ffn, int64_t layer, const float* input, float* output, void* stream) override {
+        loop_->lora_add(ffn, pass_, layer, input, output, 1, static_cast<cudaStream_t>(stream));
+    }
+
+    bool run_loop(int64_t position, std::string& error) {
+        const auto& g = model_.geometry();
+        auto* residual = state().R;
+        const auto bytes = g.hc_dim() * sizeof(float);
+        int64_t state_layer = 0;
+        const auto layer = [&](int64_t weight_layer) {
+            return session_layer_token(model_.weights(), geometry_, weight_layer, position, 0,
+                                       state(), nullptr, stream(), error, &experts_, state_layer++);
+        };
+        const auto copy = [&](float* dst, const float* src) {
+            check(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToDevice, stream()));
+        };
+        pass_ = 0;
+        for (int64_t i = 0; i < loop_->core_end(); ++i) {
+            if (i == loop_->core_start()) copy(anchor_, residual);
+            if (!layer(i)) return false;
+        }
+        for (pass_ = 1; pass_ < loop_->passes(); ++pass_) {
+            copy(previous_, residual);
+            copy(residual, anchor_);
+            for (int64_t i = loop_->core_start(); i < loop_->core_end(); ++i) {
+                loop_->mixer(i, residual, previous_, 1, stream());
+                if (!layer(i)) return false;
+            }
+        }
+        pass_ = 0;
+        for (int64_t i = loop_->core_end(); i < g.n_layers; ++i)
+            if (!layer(i)) return false;
+        return true;
+    }
+
     bool run_token(int64_t position, std::string& error) {
+        if (loop_) return run_loop(position, error);
         const auto& weights = model_.weights();
         const auto& geometry = model_.geometry();
         const auto& segments = resources_.recurrent_segments;
@@ -414,6 +491,12 @@ private:
     }
 
     const Qwen4Model& model_;
+    LoopAdapter* loop_;
+    ModelGeometry geometry_;
+    int pass_ = 0;
+    bool after_think_ = false;
+    float* anchor_ = nullptr;
+    float* previous_ = nullptr;
     int64_t chunk_;
     SessionSizes sizes_;
     DeviceArena buffers_;
@@ -682,7 +765,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
     if (argc < 6) {
         std::cerr << "usage: strata-branch " << (mtp ? "--qwen4-mtp-logits" : "--qwen4-logits")
                   << " CHECKPOINT MODEL_PLAN OUTPUT " << (mtp ? "[--draft-tail DEPTH]" : "[--last]")
-                  << " [--head-input OUTPUT] [--head-lora ADAPTER BASE_SHA256]"
+                  << " [--loop-adapter FILE PASSES CODA] [--head-input OUTPUT] [--head-lora ADAPTER BASE_SHA256]"
                   << " [--nvfp4-kv] [--fp8-indexer] [--recurrent-graphs] [--gpu ORDINAL] TOKEN...\n";
         return 2;
     }
@@ -692,6 +775,7 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
         int32_t draft_tail = 1;
         bool last_only = false, recurrent_graphs = false;
         std::string head_input_path, adapter_path, adapter_base;
+        LoopOptions loop_options;
         QsaStateOptions cache;
         while (next < argc && std::string_view(argv[next]).starts_with("--")) {
             const std::string_view option(argv[next++]);
@@ -700,7 +784,11 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
             if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
             if (option == "--recurrent-graphs" && !mtp) { recurrent_graphs = true; continue; }
             if (next == argc) throw std::invalid_argument("missing Qwen4 logit probe option value");
-            if (option == "--gpu") device = parse_id(argv[next++]);
+            if (option == "--loop-adapter" && !mtp && loop_options.artifact.empty() && next + 2 < argc) {
+                loop_options.artifact = argv[next++];
+                loop_options.passes = parse_id(argv[next++]);
+                loop_options.coda = argv[next++];
+            } else if (option == "--gpu") device = parse_id(argv[next++]);
             else if (option == "--draft-tail" && mtp) draft_tail = parse_id(argv[next++]);
             else if (option == "--head-input" && !mtp && head_input_path.empty()) head_input_path = argv[next++];
             else if (option == "--head-lora" && !mtp && adapter_path.empty() && next + 1 < argc) {
@@ -729,7 +817,8 @@ int qwen4_logits_probe(int argc, char** argv, bool mtp) {
             throw std::invalid_argument("Qwen4 head input export requires the BF16 checkpoint");
         std::unique_ptr<Qwen4HeadLora> adapter;
         if (!adapter_path.empty()) adapter = std::make_unique<Qwen4HeadLora>(adapter_path, adapter_base, model);
-        DirectTextSession run(model, tokens.size(), device, 1, false, 0, cache, adapter.get(), recurrent_graphs);
+        auto loop = loop_options.load(model, device);
+        DirectTextSession run(model, tokens.size(), device, 1, false, 0, cache, adapter.get(), recurrent_graphs, loop.get());
         std::vector<float> host(model.vocabulary());
         std::ofstream output(argv[4], std::ios::binary);
         if (!output) throw std::runtime_error("cannot open Qwen4 logit output");
@@ -930,10 +1019,10 @@ int qwen4_greedy_probe(int argc, char** argv) {
 }
 
 int qwen4_branch(int argc, char** argv) {
-    if (argc < 5 || argc > 15) {
+    if (argc < 5) {
         std::cerr << "usage: strata-branch --qwen4-native CHECKPOINT MODEL_PLAN MAX_CELLS"
                      " [--prefill-chunk SIZE] [--gpu ORDINAL] [--nvfp4-kv] [--fp8-indexer] [--defer-branch-pools] [--recurrent-graphs]"
-                     " [--vision | --mtp-state | --mtp-depth DEPTH | --head-lora ADAPTER BASE_SHA256]\n";
+                     " [--vision | --mtp-state | --mtp-depth DEPTH | --loop-adapter FILE PASSES CODA | --head-lora ADAPTER BASE_SHA256]\n";
         return 2;
     }
     try {
@@ -945,6 +1034,7 @@ int qwen4_branch(int argc, char** argv) {
         bool mtp_state = false;
         int32_t depth = 0;
         std::string adapter_path, adapter_base;
+        LoopOptions loop_options;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vision") { vision = true; continue; }
@@ -952,6 +1042,12 @@ int qwen4_branch(int argc, char** argv) {
             if (option == "--fp8-indexer") { cache.fp8_indexer = true; continue; }
             if (option == "--defer-branch-pools") { cache.branch_owned_pools = true; continue; }
             if (option == "--recurrent-graphs") { recurrent_graphs = true; continue; }
+            if (option == "--loop-adapter" && loop_options.artifact.empty() && i + 3 < argc) {
+                loop_options.artifact = argv[++i];
+                loop_options.passes = parse_id(argv[++i]);
+                loop_options.coda = argv[++i];
+                continue;
+            }
             if (option == "--mtp-state") { mtp_state = true; continue; }
             if (option == "--head-lora" && adapter_path.empty() && i + 2 < argc) {
                 adapter_path = argv[++i];
@@ -993,9 +1089,12 @@ int qwen4_branch(int argc, char** argv) {
             checkpoint.generic_string() + "/" + std::to_string(plan_tag) + "/" + std::to_string(chunk) +
             (vision ? "/mrope" : mtp_state ? "/indexed-mtp" : "") + (cache.nvfp4 ? "/nvfp4" : "") +
             (cache.fp8_indexer ? "/fp8-indexer" : "") +
+            (loop_options.artifact.empty() ? "" : std::string("/dual-coda-loop/") + LoopAdapter::artifact_sha256 + "/" + loop_options.coda + "/" + std::to_string(loop_options.passes)) +
             (adapter ? "/head-lora/" + adapter_base + "/" + std::to_string(adapter->tag()) : "");
+        auto loop = loop_options.load(model, device);
+        if (loop && mtp_state) throw std::invalid_argument("Loop and MTP cannot share a target profile");
         DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0,
-                              cache, adapter.get(), recurrent_graphs);
+                              cache, adapter.get(), recurrent_graphs, loop.get());
         std::unique_ptr<DirectDraftSession> draft;
         std::unique_ptr<DirectMtpWindow> window;
         TeachDraft teach;
@@ -1013,12 +1112,14 @@ int qwen4_branch(int argc, char** argv) {
             };
         }
         ExpertDispatch dispatch{};
-        return branch_driver(model.weights(), model.geometry(), run.state(), {}, nullptr, nullptr, nullptr,
+        return branch_driver(model.weights(), run.geometry(), run.state(), {}, nullptr, nullptr, nullptr,
                              dispatch, 0, nullptr, nullptr, nullptr, chunk, run.stream(), {}, {}, {}, 0,
-                             [&](auto tokens, auto position, bool prefill, auto image_rows, auto frontier, auto& error) {
-                                 return run.forward(tokens, position, frontier, error, prefill, image_rows, teach);
+                             [&](auto tokens, BranchSession& branch, bool prefill, auto image_rows, auto frontier, auto& error) {
+                                 run.set_loop_prefix(branch);
+                                 return run.forward(tokens, branch.ids().size(), frontier, error, prefill, image_rows, teach);
                              }, state_contract, draft ? &draft->qsa() : nullptr,
-                             [&]() { return draft ? draft->forward_tokens() : 0; }, speculate, depth, recurrent_graphs);
+                             [&]() { return draft ? draft->forward_tokens() : 0; }, speculate, depth, recurrent_graphs,
+                             loop ? "-dual-coda-" + std::to_string(loop->passes()) + "-" + loop_options.coda : "");
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 branch initialization failed: " << error.what() << '\n';
         return 1;
