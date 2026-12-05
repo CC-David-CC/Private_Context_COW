@@ -1,3 +1,13 @@
+In the first vLLM Blackwell cache matrix, all four FP8 cache profiles
+matched independent Torch at 67 tokens. BF16 attention with an E4M3
+indexer and NVFP4 attention with a BF16 indexer also matched at 2,055
+tokens. All six cases restored their full row and eight subsequent rows
+with zero prefix work. At 2,055 tokens, BF16/BF16 measured 0.28125
+maximum and 0.0582203 RMS error, and NVFP4/E4M3 measured 2.0703125 and
+0.2665894. Both exceed the frozen limits. Check-in 07 remains open and
+the throughput benchmark requires a passing correctness matrix.
+[Cache formats and verified row hashes](runs/qwen4-vllm-blackwell-cache-matrix-20261205.json)
+
 The vLLM reference engine matched all nine complete depth-zero rows in
 16 greedy text cases across BF16 and FP8, 67 and 2,055 input tokens,
 and MTP depths zero through three. Four depth-three checkpoints reopened
