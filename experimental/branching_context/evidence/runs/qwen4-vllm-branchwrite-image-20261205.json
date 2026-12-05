@@ -1,0 +1,281 @@
+{
+  "scope": "Two authenticated BranchWrite still-image branches, constrained streaming and cancellation, fresh-process disk restore, and explicit materialization reconstruction with MTP off.",
+  "vllm_commit": "a6a073f168d2d2f6bfee9ce70298bd17228b60da",
+  "pcc_commit": "f9d81dce679cf6a5c022ae3521fd102632790594",
+  "branchwrite_commit": "1aaa28e968bdad83a364f055c46ea5f3e0d32874",
+  "entrypoint": "tools/pcc/branchwrite_image_probe.py",
+  "host": "llm-60",
+  "gpu_run": "vllm-image-branchwrite-release.wvOTVW",
+  "commands": [
+    "bash qualify.sh",
+    "bash release.sh"
+  ],
+  "precision_runs": {
+    "bf16": {
+      "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+      "execution_profile_id": "fa855d39125d44c7849a7b34d33d49e4e37e6f8007056a1348072636444c032b",
+      "root_sha256": "af524ed46473769ad3ff65d4850039b528ff5ed95ef86ca0c1a7136d49fdcc64",
+      "distinct_servers": true,
+      "source_positions": 105,
+      "terminal_positions": 189,
+      "new_forwards": 84,
+      "prefix_forwards": 0,
+      "images": 2,
+      "rebuilt_positions": [
+        103,
+        189
+      ],
+      "cancellation_preserved_head": true,
+      "alternate_image_sha256": "bfdf274ec7016800babc18d27246fe8c116b6c93c1006d06c41a3cded640d7c2",
+      "terminal_sha256": "2468abade846c94ec1f00ab3dc98a8d43f97b98fa01c1c74499a2cd4ecca5244",
+      "root_snapshot": "d9f07087f6942a615cee2bf4d6acc96983e37e60fd4988a5d1b368f7daaab958",
+      "cold_snapshot": "e6cd95fbecc5c7da9174eb978b86e92c85f833d6d8eeb0149e65f2669ecac390",
+      "root_checkpoint": {
+        "state_bytes": 138894992,
+        "logits_count": 248320,
+        "payload_sha256": "31556076fc6288ae27e9816499bb82e53c06ae16eb78f6cc577f4df333fa7494",
+        "position_sha256": "0bcb8588ad76c585c1336ad52cddae253463a2a76a4f580b0575d9d6a06a2679",
+        "rotary_cursor": 47,
+        "schedule_sha256": "ea54f439b2235e90ec365e2115b8c37a47b31f4c96af9a3f38dbb319ad0d1ce7"
+      },
+      "worker": {
+        "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        "cuda": "13.2",
+        "torch": "2.14.0+cu132",
+        "libraries": {
+          "cuda-bindings": "13.4.4",
+          "transformers": "5.24.1",
+          "triton": "3.8.0"
+        },
+        "dtype": "torch.bfloat16",
+        "indexer_dtype": "auto",
+        "kv_cache_dtype": "auto",
+        "moe_backend": "triton",
+        "qwen4_reference_arithmetic": "exact-shape-image-rope-v1",
+        "engram_disk_offload": true
+      },
+      "terminal_checkpoint": {
+        "state_bytes": 138895688,
+        "logits_count": 248320,
+        "payload_sha256": "37b2b0c2082e4dde0d17f2f54e95ba1b464803b48ee9515798fffc1f3c249362",
+        "position_sha256": "24aa39d565478040417d75ade1757d76cad6807ebd0eaa3d73696e4167b080a0",
+        "rotary_cursor": 77,
+        "schedule_sha256": "4f650ecf6b5bd16d1f71ef888e4cb5d60767c326e01da203494d38a14a90c15d"
+      },
+      "operator_intervals": [
+        [
+          "layer-prefill",
+          0,
+          103
+        ],
+        [
+          "direct-decode",
+          103,
+          1
+        ],
+        [
+          "direct-decode",
+          104,
+          1
+        ],
+        [
+          "layer-prefill",
+          105,
+          70
+        ],
+        [
+          "direct-decode",
+          175,
+          12
+        ],
+        [
+          "direct-decode",
+          187,
+          1
+        ],
+        [
+          "direct-decode",
+          188,
+          1
+        ]
+      ]
+    },
+    "fp8": {
+      "model_contract_id": "eb85a203cbaef68eb5e8af9c37506dcff4e2469d153dee0cb737c4412f42be96",
+      "execution_profile_id": "7cdea7b40d7f2f146f8bb090ff528b1880b6d8dce94bb9f73e80aca825efda75",
+      "root_sha256": "f3197a427484c2766c431a325a5f59b7d1c193730716a7ec087dab0b727a562f",
+      "distinct_servers": true,
+      "source_positions": 105,
+      "terminal_positions": 189,
+      "new_forwards": 84,
+      "prefix_forwards": 0,
+      "images": 2,
+      "rebuilt_positions": [
+        103,
+        189
+      ],
+      "cancellation_preserved_head": true,
+      "alternate_image_sha256": "01e0489831b6e37a2be2ac3d5f29f902bbc5bcea15845c17c586d814a7a453d8",
+      "terminal_sha256": "1acbea8514669ac3b97eeca79723fa0e6e5452185bf81892fe4cd3d9b09f0164",
+      "root_snapshot": "7c07e97082d2760775296ee4ae737368aa836e02fbff1348450d791ee2ea282a",
+      "cold_snapshot": "9afa0de6921ab31318916b5b8d1874c01c0b88608ed34746d63745601cadaa57",
+      "root_checkpoint": {
+        "state_bytes": 136806088,
+        "logits_count": 248320,
+        "payload_sha256": "2837d56de4f278901ef23ea0f2275808cae2f29eb9dfeb71cdbbe8c22355b18b",
+        "position_sha256": "0bcb8588ad76c585c1336ad52cddae253463a2a76a4f580b0575d9d6a06a2679",
+        "rotary_cursor": 47,
+        "schedule_sha256": "ea54f439b2235e90ec365e2115b8c37a47b31f4c96af9a3f38dbb319ad0d1ce7"
+      },
+      "worker": {
+        "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        "cuda": "13.2",
+        "torch": "2.14.0+cu132",
+        "libraries": {
+          "cuda-bindings": "13.4.4",
+          "transformers": "5.24.1",
+          "triton": "3.8.0"
+        },
+        "dtype": "torch.bfloat16",
+        "indexer_dtype": "fp8",
+        "kv_cache_dtype": "auto",
+        "moe_backend": "triton",
+        "qwen4_reference_arithmetic": "exact-shape-image-rope-v1",
+        "engram_disk_offload": false
+      },
+      "terminal_checkpoint": {
+        "state_bytes": 136806776,
+        "logits_count": 248320,
+        "payload_sha256": "a02c372a719972c5432edf4711217febc9ad33d42998d90180e2b6d1883f66a6",
+        "position_sha256": "24aa39d565478040417d75ade1757d76cad6807ebd0eaa3d73696e4167b080a0",
+        "rotary_cursor": 77,
+        "schedule_sha256": "4f650ecf6b5bd16d1f71ef888e4cb5d60767c326e01da203494d38a14a90c15d"
+      },
+      "operator_intervals": [
+        [
+          "layer-prefill",
+          0,
+          103
+        ],
+        [
+          "direct-decode",
+          103,
+          1
+        ],
+        [
+          "direct-decode",
+          104,
+          1
+        ],
+        [
+          "layer-prefill",
+          105,
+          70
+        ],
+        [
+          "direct-decode",
+          175,
+          12
+        ],
+        [
+          "direct-decode",
+          187,
+          1
+        ],
+        [
+          "direct-decode",
+          188,
+          1
+        ]
+      ]
+    }
+  },
+  "controls": [
+    "Each independent 103-position root matches 248320 FP32 logits.",
+    "Changing the second PNG at the same output token IDs changes the terminal row.",
+    "A provisional text callback cancels a live stream before its branch can publish.",
+    "The fresh server restores the source without prefix forwards. Root and sibling frontiers retain their original digests.",
+    "Strict restore without a manifest refuses before forward work. An explicit replay from canonical inputs recovers the original numerical payload and controller."
+  ],
+  "source_verification": {
+    "method": "Git blob SHA-1 versus pinned source revisions for all Python files under the vLLM runtime and tools/pcc, PCC serve, tools and branching_context/src.",
+    "vllm_files_matched": 3845,
+    "pcc_files_matched": 451,
+    "mismatches": 0,
+    "omissions": 0
+  },
+  "cpu_controls": {
+    "command": "bash cpu.sh",
+    "tests_passed": 44,
+    "subtests_passed": 42,
+    "G0_command": "python3 scripts/verify.py --gate G0 --no-write --quiet",
+    "G0_tests_passed": 58
+  },
+  "limitations": [
+    "Independent Torch measures the 103-position root. The 189-position frontier is compared with uninterrupted execution and explicit reconstruction within the same numerical profile.",
+    "Video uses a separate execution profile and qualification."
+  ],
+  "native_extension_sha256": {
+    "vllm/_C_stable_libtorch.abi3.so": "3b9a20311a2c1d4dba357b410cb4b2ad93d7af02dcd7f30753ef2cecc2d51e12",
+    "vllm/_flashkda_C.abi3.so": "597280f449d24ba2cced339ec06bd5c38e893d4d0c1ecafe9a6b91faaf60bdd3",
+    "vllm/_moe_C_stable_libtorch.abi3.so": "ac439d5c44957521ea4afb6e7f5d77851989bd3b75147ceee6a5cef9cf122049",
+    "vllm/cumem_allocator.abi3.so": "574263a2f6748ae215ce3c42803d11bfc21826cfb8f018b6b612bf2142d709e7",
+    "vllm/fs_io_C.abi3.so": "1857e198d32c1ca6a250b5a98e78915a475fd7ed5f4ed6d4f2cb2cb5db19b381",
+    "vllm/spinloop.abi3.so": "13e579b720a6fcd8eef835c2560b8ebe1bc48d067573839a3b37b35d91fb85d3",
+    "vllm/third_party/deep_gemm/_C_extension.abi3.so": "723b9653ac8304633c05fd81d2ea62d99911c97383908d84063879fc3e72e096",
+    "vllm/vllm_flash_attn/_vllm_fa2_C.abi3.so": "3081d21e4588e528716bd7ffa2b69bf26480341779bb36afa94a82bd886e56f3",
+    "vllm/vllm_flash_attn/_vllm_fa3_C.abi3.so": "25951019f802f797d8996602ee7bce3f0675ef3bab0a16c9e93f1ea14e5a4c05"
+  },
+  "text_regressions": {
+    "bf16": {
+      "execution_profile_id": "3964aca60995091d1ed6f2f193241d226c6ba8c518f2b04122cf68222149c4ac",
+      "full_row_sha256": "9bb285b547665a198923306ea255a2f5c7faa9ed6cbf388ff666b0f4a90fed5a",
+      "torch_rows": {
+        "67": "715b61e2dfb96869668acea0fec96a6e716d4c622fcbe1302498ecf375ce9f8a",
+        "2055": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b"
+      },
+      "prefix_forwards": 0,
+      "cold_counters": {
+        "forward_tokens": 8,
+        "consumed_tokens": 8,
+        "images": 2,
+        "free_pages": -12,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "warm_counters": {
+        "forward_tokens": 8,
+        "consumed_tokens": 8,
+        "images": 1,
+        "free_pages": -6,
+        "frontier_rows_exported": 1,
+        "reference_expert_graphs_at_open": 0
+      }
+    },
+    "fp8": {
+      "execution_profile_id": "97161582dbf9fc8ef3d54ce0b8f06243dc0ba2cf6bc885b94daa1e9e94339831",
+      "full_row_sha256": "08d67eef35984ef58cfa3bbb9e29277721192fc5a7c84ffdf7f507f284eec45b",
+      "torch_rows": {
+        "67": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82",
+        "2055": "afa827947fa4a98075d366a4e2b7d62233fa4c439422e66b9489cc0da6c05c05"
+      },
+      "prefix_forwards": 0,
+      "cold_counters": {
+        "forward_tokens": 8,
+        "consumed_tokens": 8,
+        "images": 2,
+        "free_pages": -12,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "warm_counters": {
+        "forward_tokens": 8,
+        "consumed_tokens": 8,
+        "images": 1,
+        "free_pages": -6,
+        "frontier_rows_exported": 1,
+        "reference_expert_graphs_at_open": 0
+      }
+    }
+  }
+}

@@ -1,9 +1,16 @@
+Both vLLM reference profiles passed authenticated BranchWrite still-image
+upload, constrained streaming, cancellation, fork and fresh-server resume.
+Each two-image continuation consumed 84 new positions and zero repeated
+prefix positions. With numerical files evicted, explicit rebuild reproduced
+the full original payloads in 103 and 189 forwards.
+[Authenticated image receipt](runs/qwen4-vllm-branchwrite-image-20261205.json)
+
 At the vLLM worker, an image prompt restored in fresh processes on both
 official checkpoints at 103 and 2,055 positions. All four restores used
 zero prefix forwards and matched all eight continuation rows. Matching
 the sparse indexer's BF16 rotary rounding corrected a long FP8 prefill
 discrepancy. Both precisions now match every independent Torch frontier
-on this fixture. Authenticated media on vLLM remains open.
+on this fixture.
 [Retained-image receipt](runs/qwen4-vllm-image-restore-20261204.json)
 
 The FP8 vLLM worker completed the BranchWrite two-candidate coding workflow

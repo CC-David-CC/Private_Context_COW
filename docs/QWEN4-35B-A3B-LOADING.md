@@ -387,9 +387,18 @@ four image frontiers then matched independent Torch exactly. On all four
 runs, a fresh vLLM worker read the disk checkpoint without requesting
 the embedding and reproduced eight more tokens and their full logits
 with zero prefix forwards. At 2,055 positions each precision refused an
-older image arithmetic profile before running a forward. Authenticated
-vLLM image upload and branching remain open.
+older image arithmetic profile before running a forward.
 [vLLM retained-image receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-image-restore-20261204.json)
+
+On both vLLM reference profiles an authenticated BranchWrite client
+uploaded two distinct still images. A new server opened the 105-position
+branch from disk and appended the second image and its answer in 84 new
+forwards. The warm and restarted branches matched across all 248,320
+terminal logits. A control with a different second image changed the
+terminal row at the same generated token IDs. After removing numerical
+checkpoints, explicit reconstruction recovered the exact original
+payloads at 103 and 189 positions.
+[Authenticated image receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-branchwrite-image-20261205.json)
 
 The tested source revisions were [`849378c8db0d4537b7c6731738147378729d8920`](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920)
 and [`4d35041fcd017a5608bd83bb65388757919d029c`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/tree/4d35041fcd017a5608bd83bb65388757919d029c).
