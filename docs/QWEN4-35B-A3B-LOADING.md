@@ -1516,3 +1516,14 @@ python3 tools/test_qwen4_head_lora.py "$WORK/head-features/features.json" "$WORK
   "$WORK/head-two" "$WORK/head-resumed" --serving "$WORK/head-holdout/features.json" \
   "$WORK/head-profile.json" "$WORK/head-evaluation"
 ```
+
+### Prefill on the shared million-position fixture
+
+On `llm-60`, native PCC and the vLLM PCC backend consumed the same
+canonical token IDs. From positions 131,072 to 262,144 native PCC
+processed 149.87 input tokens/s, and vLLM processed 230.56 input tokens/s.
+Both used official FP8 weights and an E4M3 indexer. Native PCC used FP16
+attention KV with internal batches of 32, and vLLM used NVFP4 attention KV
+with batches of 4,096. These figures cover prompt ingestion in this
+interval. Decode and checkpoint timing are measured separately.
+[Chunk timings and prompt digest](../experimental/branching_context/evidence/runs/qwen4-vllm-strata-prefill-262144-20261205.json)

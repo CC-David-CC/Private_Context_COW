@@ -1,0 +1,177 @@
+{
+  "host": "llm-60",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+  "verify_command": "python3 row-41/verify-prefix-pages.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-million.VFjYlD",
+  "prefix_tokens": 3584,
+  "tensor_comparison": "complete byte comparison in 4 MiB slices",
+  "tensors": {
+    "frontier": {
+      "shape": [
+        1,
+        248320
+      ],
+      "dtype": "F32",
+      "bytes": 993280,
+      "sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2"
+    },
+    "page_0": {
+      "shape": [
+        10,
+        12840960
+      ],
+      "dtype": "I8",
+      "bytes": 128409600,
+      "sha256": "0aef63b25c005e3b96184cce973ee4c2cabd6298622b047ef412d3e6baf91ec8"
+    }
+  },
+  "profiles": {
+    "dense": {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-long-mask.5gxff2/retrieval",
+      "source": {
+        "vllm_commit": "8ced906c0b6b7ed73624ceecf4654d962608840d",
+        "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+        "verified": {
+          "vllm": 3856,
+          "pcc": 451
+        }
+      },
+      "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+      "execution_profile": "7e518c3ffd221cb18b34952c471e2317b7a7367245540b681d0faa790444e225",
+      "payload_sha256": "85f360d6fe3c3989f9b8cbe85b30490e2d9ec982030b4643d86708c7fc2d484a",
+      "full_prefix_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+      "logical_tables": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ],
+      "native_groups_sha256": "6969adef38828250c26402dd6906b0a38ae417779df26e121dddfaacbd8c44fa",
+      "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081"
+    },
+    "grouped": {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-grouped-million.VFjYlD/retrieval-nvfp4",
+      "source": {
+        "vllm_commit": "cc91a59ddf4e6696401ecaf9842362f2ec18816f",
+        "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+        "verified": {
+          "vllm": 3856,
+          "pcc": 451
+        }
+      },
+      "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+      "execution_profile": "402328850faf146c8fd62e19e5f7bd4ac83b4d40aacf94c3d7851edf02d59749",
+      "payload_sha256": "005d1c4b2061e6410bad54ac9a4aaeaebe1c3432724c1a81a35b1c1e2b15eb7e",
+      "full_prefix_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+      "logical_tables": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ],
+      "native_groups_sha256": "6969adef38828250c26402dd6906b0a38ae417779df26e121dddfaacbd8c44fa",
+      "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081"
+    },
+    "balanced": {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+      "source": {
+        "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+        "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+        "verified": {
+          "vllm": 3856,
+          "pcc": 451
+        }
+      },
+      "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+      "execution_profile": "e6dd0fc773991b278001b4c63cf22cd9cfdb00d83b96878a5c4875bce3ab4fed",
+      "payload_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+      "full_prefix_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+      "logical_tables": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ],
+      "native_groups_sha256": "6969adef38828250c26402dd6906b0a38ae417779df26e121dddfaacbd8c44fa",
+      "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081"
+    }
+  },
+  "native_manifest_profile_differences": {
+    "qsa_kernel": {
+      "dense": null,
+      "grouped": "torch-grouped-kv-v1",
+      "balanced": "torch-grouped-kv-balanced-v2"
+    }
+  }
+}

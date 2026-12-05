@@ -28,7 +28,7 @@ PATTERN = (
 
 
 @lru_cache(maxsize=1)
-def _chat_encoder(code):
+def _chat_protocol(code):
     # The checkpoint supplies this stdlib-only renderer. Execute exactly the
     # reviewed source bytes, with no remote-code loader or Python bytecode cache.
     if hashlib.sha256(code).hexdigest() != ENCODER_SHA256:
@@ -39,7 +39,7 @@ def _chat_encoder(code):
         exec(compile(code, "encoding_qwen4.py", "exec"), vars(module))
     finally:
         del sys.modules[module.__name__]
-    return module.Qwen4ChatEncoder
+    return module
 
 
 def _ranks(data):
@@ -86,7 +86,8 @@ class Qwen4Tokenizer:
         self.special_ids = {'eos_token_id': self.special_tokens['<|im_end|>']}
         self.encoding = Encoding(name="strata-qwen4", pat_str=PATTERN, mergeable_ranks=_ranks(ranks),
                                  special_tokens=self.special_tokens, explicit_n_vocab=VOCAB_SIZE)
-        self.chat = _chat_encoder(encoder)(self)
+        self._protocol = _chat_protocol(encoder)
+        self.chat = self._protocol.Qwen4ChatEncoder(self)
         self.input_sha256 = {name: hashlib.sha256(data).hexdigest() for name, data in (
             ("tiktoken.model", ranks), ("tokenizer_config.json", config), ("encoding_qwen4.py", encoder),
         )}
@@ -112,6 +113,9 @@ class Qwen4Tokenizer:
 
     def token_bytes(self, token):
         return self.encoding.decode_single_token_bytes(token)
+
+    def parse_assistant_response_ids(self, ids):
+        return self._protocol.parse_assistant_response_ids(ids, self)
 
     def decode(self, ids, errors="replace"):
         return self.encoding.decode(ids, errors=errors)

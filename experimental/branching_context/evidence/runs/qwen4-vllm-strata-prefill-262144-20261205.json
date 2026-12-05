@@ -1,0 +1,54 @@
+{
+  "host": "llm-60",
+  "vllm_source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "vllm_worker": 1697425,
+  "canonical_prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+  "measurement": "Prompt ingestion only; vLLM worker completion timestamp intervals and summed native forward chunk times. Both exclude durable checkpoint writes and token generation.",
+  "vllm_cache": "NVFP4 attention and E4M3 indexer",
+  "native_cache": "FP16 attention and E4M3 indexer",
+  "vllm_prefill_chunk": 4096,
+  "native_feed": 4096,
+  "native_internal_prefill": 32,
+  "native_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million.W9eNj8",
+  "native_progress_sha256": "c8054336f01241427db4d9dab03c7cf60a50c338bb8b190210f907d7202cca3b",
+  "vllm_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+  "vllm_selected_log_lines_sha256": "144be9d224b3d4fe4ad80527b48a46ba3ed18fa7092da514980119242fb86bdc",
+  "vllm_start": "2026-12-05 05:42:33.057000",
+  "vllm_stop": "2026-12-05 05:58:31.486000",
+  "intervals": [
+    {
+      "start": 16384,
+      "stop": 65536,
+      "new_input_tokens": 49152,
+      "native_forward_seconds": 297.9967455549631,
+      "native_input_tokens_per_second": 164.9413986332757,
+      "vllm_elapsed_seconds": 156.544,
+      "vllm_input_tokens_per_second": 313.9820114472608
+    },
+    {
+      "start": 65536,
+      "stop": 131072,
+      "new_input_tokens": 65536,
+      "native_forward_seconds": 414.7114087245427,
+      "native_input_tokens_per_second": 158.02796504093754,
+      "vllm_elapsed_seconds": 233.38,
+      "vllm_input_tokens_per_second": 280.81240894678206
+    },
+    {
+      "start": 131072,
+      "stop": 262144,
+      "new_input_tokens": 131072,
+      "native_forward_seconds": 874.5539839353878,
+      "native_input_tokens_per_second": 149.87296657227694,
+      "vllm_elapsed_seconds": 568.505,
+      "vllm_input_tokens_per_second": 230.5555799861039
+    }
+  ]
+}

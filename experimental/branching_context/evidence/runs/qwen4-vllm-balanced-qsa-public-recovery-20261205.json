@@ -1,0 +1,252 @@
+{
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "cases": {
+    "grouped-nvfp4-67": {
+      "prefix_tokens": 67,
+      "cache": "nvfp4",
+      "kernel": "torch-grouped-kv-balanced-v2",
+      "independent": {
+        "passed": true,
+        "prefix_length": 67,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          123,
+          10107,
+          198,
+          59,
+          29197
+        ],
+        "torch_top5": [
+          123,
+          10107,
+          198,
+          59,
+          29197
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "6f9b32b7550053fbf18a208f46ba70a8729485003bd3f28e8464cfa31260cb74",
+        "torch_sha256": "6f9b32b7550053fbf18a208f46ba70a8729485003bd3f28e8464cfa31260cb74"
+      },
+      "capture_worker": 1682861,
+      "fresh_worker": 1683551,
+      "prefix_forwards": 0,
+      "checkpoint_bytes": 116592008,
+      "checkpoint_sha256": "d1f3e4eb1e19834fda949cbcb52ea71996f925fff8c69f65791ccf2b6d36f8b3",
+      "continuation_and_public_sha256": [
+        "6f9b32b7550053fbf18a208f46ba70a8729485003bd3f28e8464cfa31260cb74",
+        "c875aa6efa55027a6f2f522885f19d2167c3568b776f916935ed0bd2aaf9234b",
+        "8f086dd9b4176ec94537ccdbd572ffc626296dcde161ed9b349d84be2444f8c7",
+        "cb64b7229ec98c86934d1f3ec4db871d91f4859fc3e70de053aebf836ee66ada",
+        "3c9e2b161a9d9a43bbd42eff3deb4e46ba7e31f8f34b5f9fd1cb7d81feeff0f2",
+        "d926a8b991185e1a29e534be7db53ca0ef191ddd7020dc57dd289b5eb3cc5c7e",
+        "a2652bb657fd4f203503306ac0727b74a3612ca1caf3480b0841e0b39b25d16a",
+        "876afa5e7394a27a2d89fa9e4512739674e40cb27a2b6ce3b073ec8388bbbe45",
+        "48e9ae41d6896bf0420b94e4ec88ff8fa60cd7d375bd03b76b9b78761d757780"
+      ],
+      "public_ids": [
+        123,
+        123,
+        123,
+        88,
+        1045,
+        81,
+        7372,
+        400,
+        493
+      ]
+    },
+    "grouped-nvfp4-2055": {
+      "prefix_tokens": 2055,
+      "cache": "nvfp4",
+      "kernel": "torch-grouped-kv-balanced-v2",
+      "independent": {
+        "passed": true,
+        "prefix_length": 2055,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          400,
+          809,
+          429,
+          68,
+          268
+        ],
+        "torch_top5": [
+          400,
+          809,
+          429,
+          68,
+          268
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c",
+        "torch_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c"
+      },
+      "capture_worker": 1684521,
+      "fresh_worker": 1685260,
+      "prefix_forwards": 0,
+      "checkpoint_bytes": 116601448,
+      "checkpoint_sha256": "5890d88fc558a17bf2500730912788f50fe704ac55a4369394df8293f74fae72",
+      "continuation_and_public_sha256": [
+        "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c",
+        "776620ffac83b786dd3fe49b746d16507cfe3d87aec379ab8427f03985f7a711",
+        "e9a3f4815b23fecbf989f3ab8538ea14cd0cf4009d6ec63d206170fc9b295e45",
+        "eeeb3012989dbc54a3c159a8d95afabf55e80960baefbdfa01b706d05ea69146",
+        "0d7356ed337d1ce8931588c8fb4f1806e412014ced3aae039d17df8bf5148ec9",
+        "c49eda5d6bfc6da30b02c5ac799fa290877df70602e5cd8b9b70ae4b541567d5",
+        "d25fdf44d0a87efbe27ff1e94fbbc64d43e08c179aa138612be265fe70e6f818",
+        "1394ab8a4c406d6cd73cc19cb11d3057edc1d4a8ce678b65fb736d034182c64a",
+        "d9419f7834ffc19be0b66c19d349f7464b40c33fd5cacb7e74a3739d2e1821f9"
+      ],
+      "public_ids": [
+        400,
+        493,
+        5,
+        123,
+        123,
+        88,
+        198,
+        88,
+        198
+      ]
+    },
+    "grouped-nvfp4-4099": {
+      "prefix_tokens": 4099,
+      "cache": "nvfp4",
+      "kernel": "torch-grouped-kv-balanced-v2",
+      "independent": {
+        "passed": true,
+        "prefix_length": 4099,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          46135,
+          45221,
+          7908,
+          1922,
+          198
+        ],
+        "torch_top5": [
+          46135,
+          45221,
+          7908,
+          1922,
+          198
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3",
+        "torch_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3"
+      },
+      "capture_worker": 1686391,
+      "fresh_worker": 1687354,
+      "prefix_forwards": 0,
+      "checkpoint_bytes": 129452072,
+      "checkpoint_sha256": "6fb55a39c13878bc0edcd69116eb7ef3f901a2723e3d1f5dc3b282cd2106e845",
+      "continuation_and_public_sha256": [
+        "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3",
+        "3d5e8f7c65373a2661ac35a7b9defb783dc34c9fbcd41af6a6811d1e6aabe5cf",
+        "20ba58c92779de08b96a6da9f0b5a2ad6601f0a49b46523f70f4cdb449d3dc8d",
+        "f65fa5ca8ffa324976fb1104eaff9e42393d1f7878b87127cc2a18027a7b1416",
+        "0e93150c3d8117450068f7e27cd206da840d36b8260b10311c440cd92502036b",
+        "00c06ba4b4fefc1fdce8d48eeff9f88ff5b583ee308b0791765a0172848a659c",
+        "d762a478460934d1cec264a84045cd5344f7144ef66ccaaa395cbca717612179",
+        "d27646abd5ee84701cfaccb77cf77ba03e5f8fb5dd5691f1c4f9de3e439bee94",
+        "db8164fc538ce6c6a86af0feb97fb79694c0c898187e1fb17aae4f2b65f4c718"
+      ],
+      "public_ids": [
+        46135,
+        10,
+        88,
+        60,
+        283,
+        220,
+        15,
+        26,
+        198
+      ]
+    },
+    "grouped-auto-4099": {
+      "prefix_tokens": 4099,
+      "cache": "auto",
+      "kernel": "torch-grouped-kv-balanced-v2",
+      "independent": {
+        "passed": true,
+        "prefix_length": 4099,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          198,
+          46135,
+          45221,
+          36062,
+          46753
+        ],
+        "torch_top5": [
+          198,
+          46135,
+          45221,
+          36062,
+          46753
+        ],
+        "max_abs": 0.0,
+        "max_abs_limit": 0.05,
+        "rms": 0.0,
+        "rms_limit": 0.005,
+        "vllm_sha256": "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad",
+        "torch_sha256": "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad"
+      },
+      "capture_worker": 1690287,
+      "fresh_worker": 1691269,
+      "prefix_forwards": 0,
+      "checkpoint_bytes": 204715760,
+      "checkpoint_sha256": "7723bffc8782d908fcda27f1b92d8b3294715a9410039ec536f32431d33015e4",
+      "continuation_and_public_sha256": [
+        "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad",
+        "fdabee8c6c0699ecd8bf583afdc62d61c5780821d7b25409238b300710061fb7",
+        "d3352d22ac7174e66a6818677c956fbfe747cc7633b9cc0bee585154318698a4",
+        "c491103d738fba7b4d0e8caeffe75e41f0b63760c0b94832588b57dc70b862bf",
+        "9d461170b01add01c8164a307ba2164eecb9d85e42a6132ddc9a7ec901d786f9",
+        "47c8b77e7c2635a00198e10a7d66666b7783a083a6ac92311cbcf0a1b84082fe",
+        "def241d8bd2d08ade69de6540f35ebb5a528b08eb83cccf4e45704afb1097172",
+        "b9e895f32d5b76db790a06fd18ce9ca17959d9ee83d929ee5d5b048b9b73ae80",
+        "ba97d4367d857320f88d081467672452849b6f128b11511dcc64e164b9eb5730"
+      ],
+      "public_ids": [
+        198,
+        510,
+        2513,
+        29,
+        198,
+        510,
+        1497,
+        29,
+        198
+      ]
+    }
+  },
+  "host": "llm-60",
+  "command": "bash run.sh",
+  "verify_command": "python3 verify-matrix.py grouped-nvfp4-67 grouped-nvfp4-2055 grouped-nvfp4-4099 grouped-auto-4099",
+  "model": "/mnt/fast_cache/models/Qwen4-35B-A3B-FP8",
+  "expert_scales": "FP32",
+  "indexer": "E4M3",
+  "mtp_depth": 0
+}
