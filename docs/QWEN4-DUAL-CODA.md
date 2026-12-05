@@ -29,7 +29,7 @@ python3 tools/test_qwen4_text_reference.py "$CHECKPOINT" "$WORK/logits.f32" 5 12
 python3 tools/test_qwen4_loop_recovery.py "$PROFILE" "$WORK/recovery"
 ```
 
-The profile pins one bank and pass count for the entire history. A stock effort-off profile omits the adapter. The Loop profile admits serial text with MTP disabled. The closing marker applies to its own token and subsequent tokens. A hot or cold restore derives the marker from that branch's consumed history. Normal decode searches only newly appended IDs.
+The profile pins one bank and pass count for the entire history. A stock effort-off profile omits the adapter. Loop uses serial text prefill. Greedy decode uses the serial target by default. To enable verified proposals, supply a model plan built with `--mtp-device` and add `--mtp-depth 1` or `--mtp-depth 2` to the profile command above. The closing marker applies to its own token and subsequent tokens. A hot or cold restore derives the marker from that branch's consumed history. Normal decode searches only newly appended IDs.
 
 ## Accuracy gate for interactive coding
 
@@ -73,3 +73,16 @@ The full 2,055-token matrix passed for stock FP8 at 0.019760 maximum and 0.00324
 An authenticated BranchWrite client exercised the two-pass universal Loop on both official checkpoints. On each, the client forked a greedy coding branch and a grammar-constrained sibling. The greedy branch produced 24 tokens in 24 single-token decode steps. A fresh PCC HTTP process reopened the branch, resumed it from the durable shared pool and committed the new request. The sibling kept its independent head and controller.
 
 Strict restore executed zero prefix forwards. After deliberate checkpoint eviction, strict restore refused the missing state with zero forward work. An explicit rebuild executed 79 trunk forwards and reproduced the saved full logits, token history and controller. These tests used native serial Loop decode with MTP depth zero. [BranchWrite receipts and profile identities](../experimental/branching_context/evidence/runs/qwen4-native-dual-coda-branchwrite-20261205.json)
+
+## Two-pass Loop with greedy MTP
+
+The official draft module proposes up to one or two tokens. PCC runs the two-pass Loop target over the candidates and commits its accepted prefix. If the client stops or a proposal is rejected, the worker restores the accepted target row’s recurrent and indexed-attention state across all 56 logical layers. Each window starts from the thinking state of the committed branch.
+
+On one RTX PRO 6000 Blackwell, each single-client request generated 128 tokens. Rates are median generated tokens per second across four Python coding prompts, measured from the first streamed token to the last. Each arm had a warm-up. These measurements exclude prompt processing.
+
+| Checkpoint | MTP off | Depth 1 | Depth 2 |
+|---|---:|---:|---:|
+| BF16 | 63.4 | 59.8 | 49.8 |
+| FP8 | 71.1 | 68.1 | 57.9 |
+
+All four coding prompts on each checkpoint produced identical token IDs and full final logits at all three depths. In separate interrupt and restart tests on both sides of the thinking marker, each speculative profile restored the saved boundary in a fresh worker with zero target and draft prefix forwards. The next 24 generated tokens and their final full logits matched uninterrupted serial Loop. Feeding the accepted IDs directly also reproduced the complete target-and-draft checkpoint. [Measurements and state digests](../experimental/branching_context/evidence/runs/qwen4-native-two-pass-mtp-20261205.json)

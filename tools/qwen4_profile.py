@@ -62,7 +62,7 @@ def main():
     if not args.loop_adapter and (args.loop_coda or args.loop_passes):
         parser.error('--loop-coda and --loop-passes require --loop-adapter')
     if args.loop_adapter and (args.reasoning_effort == 'off' or args.prefill_chunk != 1
-            or args.images or args.head_lora or args.mtp_depth or args.recurrent_graphs
+            or args.images or args.head_lora or args.recurrent_graphs
             or args.nvfp4_kv or args.fp8_indexer):
         parser.error('Loop requires thinking enabled, serial text and the base cache formats')
     if not 1 <= args.prefill_chunk <= args.capacity:
@@ -185,7 +185,8 @@ def main():
         execution['oracle_command'].extend(options)
         execution['loop_adapter'] = dict(path=str(adapter), sha256=DUAL_CODA_SHA256,
                                          passes=passes, coda=coda)
-        execution['state_format'] = f'qwen4-gdn-qsa-ple-dual-coda-{passes}-{coda}-v1'
+        draft = '-mtp' if args.mtp_depth else ''
+        execution['state_format'] = f'qwen4-gdn-qsa-ple-dual-coda-{passes}-{coda}{draft}-v1'
         contract.update(adapters=[DUAL_CODA_SHA256], state_kind=execution['state_format'])
     if args.head_lora:
         from gguf_reader import GGUFFile

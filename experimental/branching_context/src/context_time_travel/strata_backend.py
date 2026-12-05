@@ -655,17 +655,18 @@ class StrataBackend:
             args = args[3:]
         elif (loop := execution.get('loop_adapter')) is not None:
             from tools.qwen4_checkpoint import DUAL_CODA_SHA256
+            from .capabilities import qwen4_state_format
             if (type(loop) is not dict or set(loop) != {'path', 'sha256', 'passes', 'coda'}
                     or type(loop['path']) is not str or not Path(loop['path']).is_absolute()
                     or type(loop['passes']) is not int or loop['passes'] not in (2, 3)
                     or loop['coda'] not in ('compact', 'universal') or loop['sha256'] != DUAL_CODA_SHA256
                     or profile['native_build']['sha256'].get(loop['path']) != DUAL_CODA_SHA256
-                    or adapters != [DUAL_CODA_SHA256] or chunk != 1 or mixed or depth or graphs
+                    or adapters != [DUAL_CODA_SHA256] or chunk != 1 or mixed or graphs
                     or kv_dtype != 'fp16' or indexer_dtype != 'fp32'
                     or execution['text_template_kwargs'].get('enable_thinking') is not True):
                 raise IntegrityError('Qwen4 Loop adapter differs from the pinned profile')
             options = ['--loop-adapter', loop['path'], str(loop['passes']), loop['coda']]
-            state = f"qwen4-gdn-qsa-ple-dual-coda-{loop['passes']}-{loop['coda']}-v1"
+            state = qwen4_state_format(execution)
             if (args[:4] != options or execution['oracle_command'][4:] != options
                     or profile['model_contract']['state_kind'] != state or execution['state_format'] != state):
                 raise IntegrityError('Qwen4 Loop adapter commands or cache identity differ')

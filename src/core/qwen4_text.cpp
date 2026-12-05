@@ -194,8 +194,8 @@ public:
         if (!session_init(geometry_, capacity, k, buffers_.alloc(sizes_.state), s, 0, -1, cache))
             throw std::runtime_error("Qwen4 session initialization failed");
         if (loop_) {
-            if (vision || verify || recurrent_graphs || adapter || prefill_chunk != 1 || cache.nvfp4 || cache.fp8_indexer)
-                throw std::invalid_argument("Loop requires serial text and materialized residuals without speculation");
+            if (vision || recurrent_graphs || adapter || prefill_chunk != 1 || cache.nvfp4 || cache.fp8_indexer)
+                throw std::invalid_argument("Loop requires serial text prefill and materialized residuals");
             anchor_ = allocate(g.hc_dim() * sizeof(float));
             previous_ = allocate(g.hc_dim() * sizeof(float));
             s.block.output_adapter = this;
@@ -322,9 +322,21 @@ public:
             error = "invalid Qwen4 verification extent";
             return false;
         }
-        if (!prefill_layers(tokens, position, {}, error, &save)) return false;
-        forward_tokens_ += tokens.size();
         const auto& g = model_.geometry();
+        if (loop_) {
+            // Run each candidate through every logical pass. A rejected suffix can
+            // then be discarded at any acknowledged token, including a coda switch.
+            for (size_t row = 0; row < tokens.size(); ++row) {
+                if (!forward(tokens.subspan(row, 1), position + row, {}, error)) return false;
+                check(cudaMemcpyAsync(residuals_ + row * g.hc_dim(), state().R, g.hc_dim() * sizeof(float),
+                                      cudaMemcpyDeviceToDevice, stream()));
+                if (row + 1 < tokens.size())
+                    for (int64_t slot = 0; slot < geometry_.n_layers; ++slot) save(row, slot);
+            }
+        } else {
+            if (!prefill_layers(tokens, position, {}, error, &save)) return false;
+            forward_tokens_ += tokens.size();
+        }
         for (size_t i = 0; i < tokens.size(); ++i) {
             auto block = state().block;
             block.R = residuals_ + i * g.hc_dim();
@@ -615,7 +627,8 @@ public:
             copy(indexer + sizes_.tail + sizes_.dead, qsa.idx_block_pos, sizes_.block_pos, stream);
         } else {
             const auto ordinal = layer - layer / interval;
-            copy(base + ordinal * gdn_bytes_, state_.gdn.state, gdn_bytes_, stream);
+            const auto* states = reinterpret_cast<const uint8_t*>(state_.gdn_state);
+            copy(base + ordinal * gdn_bytes_, states + ordinal * gdn_bytes_, gdn_bytes_, stream);
         }
         if (layer == state_.ple.layer) copy(base + sizes_.gdn, state_.ple_hist, sizes_.ple, stream);
     }
@@ -685,12 +698,13 @@ class DirectMtpWindow {
 public:
     DirectMtpWindow(DirectTextSession& target, DirectDraftSession& draft, const Qwen4Model& model,
                     size_t depth, int device)
-        : target_(target), draft_(draft), snapshots_(target.state(), model.geometry(), depth, device), depth_(depth),
+        : target_(target), draft_(draft), snapshots_(target.state(), target.geometry(), depth, device), depth_(depth),
           vocab_(model.vocabulary()), frontiers_((depth + 1) * vocab_),
           draft_logits_(vocab_), final_(vocab_) {}
 
     bool run(BranchSession& branch, size_t limit, std::span<const int32_t> eos, const BranchTokenProgress& progress,
              BranchWindowReport& report, std::string& error) {
+        target_.set_loop_prefix(branch);
         const auto position = branch.ids().size();
         const auto is_eos = [&](int32_t token) { return std::find(eos.begin(), eos.end(), token) != eos.end(); };
         const auto anchor = greedy(branch.logits());
@@ -1092,7 +1106,6 @@ int qwen4_branch(int argc, char** argv) {
             (loop_options.artifact.empty() ? "" : std::string("/dual-coda-loop/") + LoopAdapter::artifact_sha256 + "/" + loop_options.coda + "/" + std::to_string(loop_options.passes)) +
             (adapter ? "/head-lora/" + adapter_base + "/" + std::to_string(adapter->tag()) : "");
         auto loop = loop_options.load(model, device);
-        if (loop && mtp_state) throw std::invalid_argument("Loop and MTP cannot share a target profile");
         DirectTextSession run(model, capacity, device, chunk, vision, depth ? depth + 1 : 0,
                               cache, adapter.get(), recurrent_graphs, loop.get());
         std::unique_ptr<DirectDraftSession> draft;
