@@ -6,12 +6,12 @@ matched every subsequent verified row and acceptance decision.
 [GPU receipt](runs/qwen4-vllm-reference-mtp-20261205.json)
 
 Authenticated BranchWrite passed streaming, fork, cancellation and cold
-resume at depth three for both official vLLM profiles. BF16 verified eight
-target positions for eight committed tokens. FP8 verified nine. Warm and
-cold runs reproduced the depth-zero terminal row and the cold runs did zero
-prefix forwards. Four direct PCC turns also restored a two-token interrupt
-and reproduced the controller, remaining six tokens and verification
-schedule. Check-in 06 remains in progress at the other service depths.
+resume at depths one through three with both official vLLM profiles.
+Each fresh server reproduced all eight depth-zero continuation tokens and
+the terminal row with zero prefix forwards. Twelve direct PCC turns
+checked nine full rows each, restored after two delivered tokens and
+reproduced the controller, verification schedule and remaining six tokens.
+Constrained selection and cross-page forks remain open for check-in 06.
 [Service and interruption receipt](runs/qwen4-vllm-mtp-service-20261205.json)
 
 Both vLLM reference profiles passed the bounded two-frame video workflow.
