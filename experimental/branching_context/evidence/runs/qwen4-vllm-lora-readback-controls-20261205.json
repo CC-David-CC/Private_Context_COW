@@ -1,0 +1,73 @@
+{
+  "host": "llm-60",
+  "scope": "CPU verifier controls using frozen or previously captured rows. Adapter-bound GPU inference and cold restart remain pending.",
+  "runtime": {
+    "vllm_commit": "a0b9d501f6b6cef42301ec0a37df88832de61333",
+    "pcc_commit": "cf455a3d92b41e948c40ec25478fb1e9a4239b61",
+    "verified": {
+      "vllm": 3859,
+      "pcc": 453
+    }
+  },
+  "probe_git_blob": "00e2964bdb62f78c8ae3dc549e3424efc48dd423",
+  "host_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-row-readback.LJZuuB",
+  "commands": [
+    "bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-row-readback.LJZuuB/readback_test.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-integrated.zyUbhH",
+    "bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-row-readback.LJZuuB/continuation_test.py"
+  ],
+  "scripts_sha256": {
+    "readback_test.py": "8155b8bd566df8faccf4502bc59194913842dbbc0b53f089798814183674857d",
+    "continuation_test.py": "91d134ea9cb550c53e03d6121d311ddf0a925e38e059ce6a57acd5cc64ab0a0d"
+  },
+  "heldout": {
+    "scope": "CPU probe instrumentation using frozen rows as inputs; no vLLM adapter activation or GPU inference.",
+    "frozen_adapted_payload_sha256": "fab6cd54f578787caf3d41676895657bab8221b8276138f6aeca68f46f90d73c",
+    "base_id": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "candidate_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+    "prefix_lengths": [
+      14,
+      10
+    ],
+    "heldout_logits_per_row": 248320,
+    "saved_rows": {
+      "base": [
+        "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59"
+      ],
+      "capture": [
+        "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+        "e1cf5abbb6a70da563b9d7e3c93fbd45329821a9fbae28573d890059f872d158"
+      ]
+    },
+    "refused": [
+      "wrong-history",
+      "changed-logit",
+      "swapped-rows"
+    ]
+  },
+  "continuation": {
+    "scope": "CPU test of the adapter recovery verifier with recorded BF16 warm/cold rows and modeled branch metadata.",
+    "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-text-indexer-rope.7SZjDM/regression-bf16-67",
+    "capture_worker": 1601763,
+    "reopen_worker": 1602375,
+    "raw_rows": 6,
+    "width": 248320,
+    "reference_hashes": {
+      "checkpoint": "715b61e2dfb96869668acea0fec96a6e716d4c622fcbe1302498ecf375ce9f8a",
+      "step_1": "8e85a050a193fe50368446995a1a2fcc2472cd71275e57a1eedf95871ef05355",
+      "step_2": "64c413484a0b8c075248dc580a6b8e5fb848e71d908d2c8823e4c4d3c43f902e",
+      "step_3": "c06d1bf8d99ac10772f480ee987bba66265ae3d19024fee00aa52869f7cae831",
+      "step_4": "e40b09dd44cb020a488d8b277b7fa06b56126cbb79ee232d8e30a63e928b1260",
+      "step_5": "c16ddbb137eb611718ae87c39cd35f006b7c259107665700849630c5eec5f0b3"
+    },
+    "refused": [
+      "branch-tip",
+      "payload-digest",
+      "prefix-forward",
+      "prefix-history",
+      "terminal-history",
+      "terminal-id",
+      "changed-row"
+    ]
+  }
+}
