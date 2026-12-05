@@ -937,6 +937,12 @@ BF16 attention and indexer KV, and MTP off. The compiled FP8 profile
 has its own outstanding numerical discrepancies.
 [Full-row and recurrent-state evidence](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-cached-gdn-reduction-20261205.json)
 
+The opt-in vLLM text service flag `--reference-gdn-sum` passed fresh
+reopens at both test lengths and speculative depths one through three.
+Each interrupted snapshot restored with zero prefix forwards, and all six
+cold continuations matched the uninterrupted tokens and terminal full row.
+[BF16 disk and MTP readback](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-gdn-sum-recovery-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its
@@ -1057,6 +1063,17 @@ single batch changed the maximum comparison error to 2.578125 and RMS to
 0.466539. The checkpoint records its actual prefill batches.
 [Matched and single-batch full-vocabulary comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-matched-chunk-prefill-20261205.json)
 [vLLM check-in 08](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/08-million-token-agents.md)
+
+On a separate 4,099-token prefill, the memory-bounded vLLM attention
+path read one shared KV head at a time. The original three query batches
+contained 2,046, 2,046 and seven rows. The first measured difference was
+at position 4,097 in layer three. All 4,099 inputs and selected sparse
+groups matched at that layer. Dividing the same queries into 1,367, 1,367
+and 1,365 rows preserved the temporary memory limit and reproduced all
+248,320 independent Torch logits. The original maximum and RMS errors
+were 2.54248 and 0.464923 with NVFP4 KV, and 3.609375 and 0.649249
+with BF16 KV. Both pairs fell to zero in the two GPU controls.
+[Full-vocabulary rows and layer-by-layer sparse selections](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-balanced-attention-4099-20261205.json)
 
 ### Progressive long-context recovery
 
