@@ -182,5 +182,16 @@
         88
       ]
     }
+  },
+  "legacy_raw_checkpoint": {
+    "legacy_capture_worker": 1655204,
+    "fresh_legacy_worker": 1680863,
+    "checkpoint_sha256": "1bddac8017ee6bfe22e1e066dab6aa4b8eca7daabe9c894a3061d74925261ab2",
+    "prefix_row_sha256": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b",
+    "identical_continuation_rows": 8,
+    "cross_profile_refused": true,
+    "profile_difference": {
+      "gdn_decode_reduction": "torch-key-axis-sum-v1"
+    }
   }
 }
