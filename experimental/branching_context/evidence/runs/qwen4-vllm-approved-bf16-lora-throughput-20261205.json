@@ -1,0 +1,685 @@
+{
+  "directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-approved-bf16-timing.gbVFQj",
+  "host": "llm-60",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "model": "Qwen4-35B-A3B",
+  "weight_precision": "BF16",
+  "mtp_depth": 0,
+  "max_context": 2071,
+  "max_output_per_turn": 512,
+  "clients": 1,
+  "warmups": 1,
+  "trials_per_arm": 5,
+  "timed_scope": "Warm greedy streaming from an already resident prompt using the PCC in-process API. Stream clock runs from first to last callback. Turn clock includes final full-row export. Both exclude prompt prefill and explicit disk save.",
+  "verifier_sha256": "cbb1dbb6418ad5572fb34227bcc6935ecd3fac6eb9fea8b3d8b7ccf660e94adf",
+  "command_files_sha256": {
+    "measure.sh": "820c2ce3ab533d04c986834c5788e55a6859668d1a61309e9f7efdc723d8efe5",
+    "measure.py": "8bcae5dbe3db393d67f46b650a35022b81c001c240b5f0d7d788aef3679cf5a6"
+  },
+  "arms": {
+    "adapter": {
+      "capture": {
+        "worker": 1923862,
+        "profile": {
+          "backend": "vllm",
+          "model_path": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+          "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+          "model_contract_id": "ea3ffdb5efe85c14ab7cb4a964fbeda976010b612bdad104e65bb2c6aea831cc",
+          "execution_profile_id": "751b0f83c9d364e64eb4c826272f9dbe27c983174541f728e26a953f91374a99",
+          "execution": {
+            "GPU": [
+              0
+            ],
+            "capacity": 2071,
+            "prefill_chunk": 2071,
+            "resume_contract": "identical-direct-operators-v1",
+            "prefill_operator": "layer-prefill",
+            "generated_operator": "direct-decode",
+            "native_request_protocol": "consumed-greedy-ack-v1",
+            "speculative_depth": 0,
+            "eos_tokens": [
+              248046,
+              248044
+            ],
+            "state_format": "vllm-pcc-safetensors-v2",
+            "selected_token_protocol": "consumed-selected-receipt-v1",
+            "grammar_selection_protocol": "finite-mask-argmax-v1",
+            "sampling_protocol": "finite-mask-argmax-v1"
+          }
+        },
+        "adapters": [
+          "64cab3d90d189c87f8ad4f32b3a79689984cdcf2a6f0c2aaa209ae6a3ad3ff00"
+        ]
+      },
+      "reopen": {
+        "worker": 1925829,
+        "profile": {
+          "backend": "vllm",
+          "model_path": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+          "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+          "model_contract_id": "ea3ffdb5efe85c14ab7cb4a964fbeda976010b612bdad104e65bb2c6aea831cc",
+          "execution_profile_id": "751b0f83c9d364e64eb4c826272f9dbe27c983174541f728e26a953f91374a99",
+          "execution": {
+            "GPU": [
+              0
+            ],
+            "capacity": 2071,
+            "prefill_chunk": 2071,
+            "resume_contract": "identical-direct-operators-v1",
+            "prefill_operator": "layer-prefill",
+            "generated_operator": "direct-decode",
+            "native_request_protocol": "consumed-greedy-ack-v1",
+            "speculative_depth": 0,
+            "eos_tokens": [
+              248046,
+              248044
+            ],
+            "state_format": "vllm-pcc-safetensors-v2",
+            "selected_token_protocol": "consumed-selected-receipt-v1",
+            "grammar_selection_protocol": "finite-mask-argmax-v1",
+            "sampling_protocol": "finite-mask-argmax-v1"
+          }
+        },
+        "adapters": [
+          "64cab3d90d189c87f8ad4f32b3a79689984cdcf2a6f0c2aaa209ae6a3ad3ff00"
+        ]
+      },
+      "samples": [
+        {
+          "warmup": true,
+          "input_tokens": 23,
+          "output_tokens": 68,
+          "decode_tps": 33.17089742824706,
+          "turn_tps": 31.816099992232242,
+          "seal_ms": 71.61911204457283,
+          "final_row": "1f937f2bfdd5a06f456b4808d8e0a15d9578a152d967437211dd6532314907a2",
+          "token_ids_sha256": "6fba1c379b0e117e5f89fae7167b37233b7d0ed22a4a592e62a93634761cb464"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 23,
+          "output_tokens": 68,
+          "decode_tps": 33.54630745672303,
+          "turn_tps": 32.23639231606804,
+          "seal_ms": 85.90850094333291,
+          "final_row": "1f937f2bfdd5a06f456b4808d8e0a15d9578a152d967437211dd6532314907a2",
+          "token_ids_sha256": "6fba1c379b0e117e5f89fae7167b37233b7d0ed22a4a592e62a93634761cb464"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 18,
+          "output_tokens": 512,
+          "decode_tps": 33.01589770330018,
+          "turn_tps": 32.83609546926091,
+          "seal_ms": 71.62511395290494,
+          "final_row": "46bd8e9462338b8c1fbf83679c19a4fd7b4d42047ef57989805636e2bf5baad7",
+          "token_ids_sha256": "034b1f85d2b412b093b7301cd68bd8373d2c77cf63b1ba87059b117144fd24e2"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 19,
+          "output_tokens": 38,
+          "decode_tps": 33.49273663941147,
+          "turn_tps": 31.238646523664556,
+          "seal_ms": 69.27684601396322,
+          "final_row": "6fbc07a338a3cd8c4f5ec12beef84045d7e26f33bbe9130d68588ba1a9ee0120",
+          "token_ids_sha256": "8759c4bde3f3e8766da06db2d1f6ce00a3f3acf8a491715dfa0e5aee719ef019"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 19,
+          "output_tokens": 512,
+          "decode_tps": 33.2549091928145,
+          "turn_tps": 33.07641474890622,
+          "seal_ms": 69.47503332048655,
+          "final_row": "6952a11ce4a350710d5133bc701602f10bc2190f1861badf448a374a4f9cd896",
+          "token_ids_sha256": "2a7ae382c39d7de0ffd8945a11cb979fdd7f8cec6a3ec17dedff49db0a229b80"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 20,
+          "output_tokens": 398,
+          "decode_tps": 33.08672762603484,
+          "turn_tps": 32.857815571470596,
+          "seal_ms": 71.25937892124057,
+          "final_row": "9b7b1d04a05a7c64952c111107590be2fffc9179978d434a33153dfa19b0576d",
+          "token_ids_sha256": "162bae730b1302f1d838b2652a1141ae5fb5a1ff6132df737fece79c974c2a88"
+        }
+      ],
+      "tests": {
+        "short": {
+          "saved": {
+            "snapshot": "ed9a32e1a218c17371777151e03bcbf63ddf26afcda47ba3d85d09db75a81b8e",
+            "worker": 1923862,
+            "position": 40,
+            "row": "70b1162da1d8c28a20336ce28d063d4d8a71a0302ca9447dafa5bd131b3f739a",
+            "next_tokens": [
+              13,
+              87133,
+              13176,
+              13750,
+              16681,
+              383,
+              4055,
+              36602
+            ],
+            "next_row": "584d29f811aec3a18f0ef4210e954be1c5eca54bc28cd138c23f28b2dd9d8239"
+          },
+          "restored": {
+            "receipt": {
+              "snapshot": "ed9a32e1a218c17371777151e03bcbf63ddf26afcda47ba3d85d09db75a81b8e",
+              "payload_sha256": "0564e837a6c148bdcaa7419c2491161752f7a191ca7ff7713693f05dcd5a3805",
+              "schedule_sha256": "db9d2190957bc55888551387e96f478a08564f830ab31e0330ef08947a943f5b",
+              "consumed": 40,
+              "positions": "absolute-zero-based",
+              "controller_sha256": "707966133ae7eb3ef450cdf17b709779a891f85b0939964c44f5f75f73c5130b",
+              "model_contract_id": "ea3ffdb5efe85c14ab7cb4a964fbeda976010b612bdad104e65bb2c6aea831cc",
+              "execution_profile_id": "751b0f83c9d364e64eb4c826272f9dbe27c983174541f728e26a953f91374a99",
+              "native_pid": 1925829,
+              "forward_tokens": 0,
+              "counters_before": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 0,
+                "free_pages": 763,
+                "frontier_rows_exported": 0,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counters_after": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": 757,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counter_deltas": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": -6,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 0
+              },
+              "seconds": 0.27755453204736114
+            },
+            "next_tokens": [
+              13,
+              87133,
+              13176,
+              13750,
+              16681,
+              383,
+              4055,
+              36602
+            ],
+            "next_row": "584d29f811aec3a18f0ef4210e954be1c5eca54bc28cd138c23f28b2dd9d8239",
+            "before": {
+              "forward_tokens": 0,
+              "consumed_tokens": 0,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 1,
+              "free_pages": 757,
+              "frontier_rows_exported": 1,
+              "reference_expert_graphs_at_open": 40
+            },
+            "after": {
+              "forward_tokens": 8,
+              "consumed_tokens": 8,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 2,
+              "free_pages": 751,
+              "frontier_rows_exported": 2,
+              "reference_expert_graphs_at_open": 40
+            }
+          }
+        },
+        "long": {
+          "saved": {
+            "snapshot": "7102cf6e6f3b6a39bcd57cde6af1c0a9f1cb2044b7300cdb05fcaf7f085da797",
+            "worker": 1923862,
+            "position": 2058,
+            "row": "b5698d299437f1a1900144f7b6ecf7372c4a96533f8f53851dfd4c46c6ac10e5",
+            "next_tokens": [
+              123,
+              123,
+              88,
+              198,
+              88,
+              198,
+              1045,
+              248046
+            ],
+            "next_row": "1f68b869db0bb0151e399c8e567b16a2eb6d3aa43c94a883b29476010cd9bca9"
+          },
+          "restored": {
+            "receipt": {
+              "snapshot": "7102cf6e6f3b6a39bcd57cde6af1c0a9f1cb2044b7300cdb05fcaf7f085da797",
+              "payload_sha256": "c7261bb60cf4951acee9f1fedb2db9010216be852509ac11bc1eb0f0cb4244df",
+              "schedule_sha256": "7c0619ba9669e5d9800daddcbaa36432b2f83c7fc0d4ae997a09177876cd7bfd",
+              "consumed": 2058,
+              "positions": "absolute-zero-based",
+              "controller_sha256": "173e7d41fe92fbb112a81911166eb4dba37e9e1cc4f78a285a7b5fcee6c27b83",
+              "model_contract_id": "ea3ffdb5efe85c14ab7cb4a964fbeda976010b612bdad104e65bb2c6aea831cc",
+              "execution_profile_id": "751b0f83c9d364e64eb4c826272f9dbe27c983174541f728e26a953f91374a99",
+              "native_pid": 1925829,
+              "forward_tokens": 0,
+              "counters_before": {
+                "forward_tokens": 8,
+                "consumed_tokens": 8,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 2,
+                "free_pages": 751,
+                "frontier_rows_exported": 2,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counters_after": {
+                "forward_tokens": 8,
+                "consumed_tokens": 8,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 3,
+                "free_pages": 744,
+                "frontier_rows_exported": 3,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counter_deltas": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": -7,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 0
+              },
+              "seconds": 0.30408303020522
+            },
+            "next_tokens": [
+              123,
+              123,
+              88,
+              198,
+              88,
+              198,
+              1045,
+              248046
+            ],
+            "next_row": "1f68b869db0bb0151e399c8e567b16a2eb6d3aa43c94a883b29476010cd9bca9",
+            "before": {
+              "forward_tokens": 8,
+              "consumed_tokens": 8,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 3,
+              "free_pages": 744,
+              "frontier_rows_exported": 3,
+              "reference_expert_graphs_at_open": 40
+            },
+            "after": {
+              "forward_tokens": 16,
+              "consumed_tokens": 16,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 4,
+              "free_pages": 738,
+              "frontier_rows_exported": 4,
+              "reference_expert_graphs_at_open": 40
+            }
+          }
+        }
+      },
+      "output_tokens": 1528,
+      "median_stream_tok_s": 33.2549091928145,
+      "median_turn_tok_s": 32.83609546926091,
+      "median_seal_ms": 71.25937892124057,
+      "throughput_range": [
+        33.01589770330018,
+        33.54630745672303
+      ]
+    },
+    "base": {
+      "capture": {
+        "worker": 1926883,
+        "profile": {
+          "backend": "vllm",
+          "model_path": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+          "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+          "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+          "execution_profile_id": "33c1e389b719f9fb1495df0650b2dc93d9102c40e571c795c056a04edfedb082",
+          "execution": {
+            "GPU": [
+              0
+            ],
+            "capacity": 2071,
+            "prefill_chunk": 2071,
+            "resume_contract": "identical-direct-operators-v1",
+            "prefill_operator": "layer-prefill",
+            "generated_operator": "direct-decode",
+            "native_request_protocol": "consumed-greedy-ack-v1",
+            "speculative_depth": 0,
+            "eos_tokens": [
+              248046,
+              248044
+            ],
+            "state_format": "vllm-pcc-safetensors-v2",
+            "selected_token_protocol": "consumed-selected-receipt-v1",
+            "grammar_selection_protocol": "finite-mask-argmax-v1",
+            "sampling_protocol": "finite-mask-argmax-v1"
+          }
+        },
+        "adapters": []
+      },
+      "reopen": {
+        "worker": 1928668,
+        "profile": {
+          "backend": "vllm",
+          "model_path": "/mnt/fast_cache/models/Qwen4-35B-A3B",
+          "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+          "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+          "execution_profile_id": "33c1e389b719f9fb1495df0650b2dc93d9102c40e571c795c056a04edfedb082",
+          "execution": {
+            "GPU": [
+              0
+            ],
+            "capacity": 2071,
+            "prefill_chunk": 2071,
+            "resume_contract": "identical-direct-operators-v1",
+            "prefill_operator": "layer-prefill",
+            "generated_operator": "direct-decode",
+            "native_request_protocol": "consumed-greedy-ack-v1",
+            "speculative_depth": 0,
+            "eos_tokens": [
+              248046,
+              248044
+            ],
+            "state_format": "vllm-pcc-safetensors-v2",
+            "selected_token_protocol": "consumed-selected-receipt-v1",
+            "grammar_selection_protocol": "finite-mask-argmax-v1",
+            "sampling_protocol": "finite-mask-argmax-v1"
+          }
+        },
+        "adapters": []
+      },
+      "samples": [
+        {
+          "warmup": true,
+          "input_tokens": 23,
+          "output_tokens": 63,
+          "decode_tps": 33.46570862920362,
+          "turn_tps": 32.0102948570475,
+          "seal_ms": 69.68722958117723,
+          "final_row": "2982c58700415f6d7c42c4fb4735814365e6a32ae7a08578573ac7764111bbaa",
+          "token_ids_sha256": "51c6ad1d7202c49b01aca2b342e27a118ef66943cd9e1b579a8af3621a177d90"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 23,
+          "output_tokens": 63,
+          "decode_tps": 33.93801611928281,
+          "turn_tps": 32.5514680816312,
+          "seal_ms": 82.27061294019222,
+          "final_row": "2982c58700415f6d7c42c4fb4735814365e6a32ae7a08578573ac7764111bbaa",
+          "token_ids_sha256": "51c6ad1d7202c49b01aca2b342e27a118ef66943cd9e1b579a8af3621a177d90"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 18,
+          "output_tokens": 512,
+          "decode_tps": 33.50047045650391,
+          "turn_tps": 33.31847062358137,
+          "seal_ms": 70.49517706036568,
+          "final_row": "71c603acf130d45d668fbe3a4ab67758575fb4dd78b073cd3b22aeff6464e1bc",
+          "token_ids_sha256": "034b1f85d2b412b093b7301cd68bd8373d2c77cf63b1ba87059b117144fd24e2"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 19,
+          "output_tokens": 38,
+          "decode_tps": 33.19997510163621,
+          "turn_tps": 31.02893740850448,
+          "seal_ms": 69.14729159325361,
+          "final_row": "5f8ff4a73d26ba76ac7e1260bd36e87f3ebcedfde516b1a39200c9c07122b8c9",
+          "token_ids_sha256": "8759c4bde3f3e8766da06db2d1f6ce00a3f3acf8a491715dfa0e5aee719ef019"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 19,
+          "output_tokens": 512,
+          "decode_tps": 33.61619483824327,
+          "turn_tps": 33.43463218860007,
+          "seal_ms": 69.58880322054029,
+          "final_row": "dbc845ba7e1d0a2eb8412adddf3127091cabe99787e320ed838a30482a561d60",
+          "token_ids_sha256": "2a7ae382c39d7de0ffd8945a11cb979fdd7f8cec6a3ec17dedff49db0a229b80"
+        },
+        {
+          "warmup": false,
+          "input_tokens": 20,
+          "output_tokens": 398,
+          "decode_tps": 33.3651245628285,
+          "turn_tps": 33.13274050191415,
+          "seal_ms": 70.48839516937733,
+          "final_row": "28386431e9340126a0229a1a14f87d9a19cae6e9425b24b9d0a37bd582872b07",
+          "token_ids_sha256": "162bae730b1302f1d838b2652a1141ae5fb5a1ff6132df737fece79c974c2a88"
+        }
+      ],
+      "tests": {
+        "short": {
+          "saved": {
+            "snapshot": "d65f2870a4818c9d670ea80a017126dbbd0ee65ca9f93f51d80150cb152802ca",
+            "worker": 1926883,
+            "position": 40,
+            "row": "67dd604c8486be42df98cfff2522e2f99686f132377b64c2a6e09891a51359c6",
+            "next_tokens": [
+              87133,
+              13176,
+              13750,
+              16681,
+              383,
+              10530,
+              36602,
+              5757
+            ],
+            "next_row": "4a440dbdf6753f6a2978fa2cf85248830f21d488297feed9285dec8af050ae7c"
+          },
+          "restored": {
+            "receipt": {
+              "snapshot": "d65f2870a4818c9d670ea80a017126dbbd0ee65ca9f93f51d80150cb152802ca",
+              "payload_sha256": "4d00aba836defa9be7141c902739a916c536e89713dae7544d555cda431616ee",
+              "schedule_sha256": "f8b6c5aff3d6c1af35ec81ae53d426298a634cbb252efa03e889bbf56cc262d0",
+              "consumed": 40,
+              "positions": "absolute-zero-based",
+              "controller_sha256": "c96bbfb529e279ad24c46fe2e4db8426eef3d4f73a38a969bee4f9522aae9df4",
+              "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+              "execution_profile_id": "33c1e389b719f9fb1495df0650b2dc93d9102c40e571c795c056a04edfedb082",
+              "native_pid": 1928668,
+              "forward_tokens": 0,
+              "counters_before": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 0,
+                "free_pages": 762,
+                "frontier_rows_exported": 0,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counters_after": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": 756,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counter_deltas": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": -6,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 0
+              },
+              "seconds": 0.2788697937503457
+            },
+            "next_tokens": [
+              87133,
+              13176,
+              13750,
+              16681,
+              383,
+              10530,
+              36602,
+              5757
+            ],
+            "next_row": "4a440dbdf6753f6a2978fa2cf85248830f21d488297feed9285dec8af050ae7c",
+            "before": {
+              "forward_tokens": 0,
+              "consumed_tokens": 0,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 1,
+              "free_pages": 756,
+              "frontier_rows_exported": 1,
+              "reference_expert_graphs_at_open": 40
+            },
+            "after": {
+              "forward_tokens": 8,
+              "consumed_tokens": 8,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 2,
+              "free_pages": 750,
+              "frontier_rows_exported": 2,
+              "reference_expert_graphs_at_open": 40
+            }
+          }
+        },
+        "long": {
+          "saved": {
+            "snapshot": "0e483a4c0ff7c1cb605f9014bed6999b600ddf547388bfbb16d0313617841546",
+            "worker": 1926883,
+            "position": 2058,
+            "row": "15716a46af0f37655da22194153f5114726fcb8fff82052b0cfbccb781ae8aac",
+            "next_tokens": [
+              123,
+              123,
+              88,
+              198,
+              88,
+              198,
+              1045,
+              248046
+            ],
+            "next_row": "ee20d8ebab67e5ba62d11ccb7207557686236d5c3c574c1e6fc1d7ca2f2086bd"
+          },
+          "restored": {
+            "receipt": {
+              "snapshot": "0e483a4c0ff7c1cb605f9014bed6999b600ddf547388bfbb16d0313617841546",
+              "payload_sha256": "83ef6ea31194ce731d90269f83f5cd6fc57dcda686489c749b7d1a6b0edeb663",
+              "schedule_sha256": "7c0619ba9669e5d9800daddcbaa36432b2f83c7fc0d4ae997a09177876cd7bfd",
+              "consumed": 2058,
+              "positions": "absolute-zero-based",
+              "controller_sha256": "173e7d41fe92fbb112a81911166eb4dba37e9e1cc4f78a285a7b5fcee6c27b83",
+              "model_contract_id": "eda8efcd0d1dd0f13c3fe6562182059a4fd025752a19c76fc1f29261ae6e209a",
+              "execution_profile_id": "33c1e389b719f9fb1495df0650b2dc93d9102c40e571c795c056a04edfedb082",
+              "native_pid": 1928668,
+              "forward_tokens": 0,
+              "counters_before": {
+                "forward_tokens": 8,
+                "consumed_tokens": 8,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 2,
+                "free_pages": 750,
+                "frontier_rows_exported": 2,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counters_after": {
+                "forward_tokens": 8,
+                "consumed_tokens": 8,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 3,
+                "free_pages": 743,
+                "frontier_rows_exported": 3,
+                "reference_expert_graphs_at_open": 40
+              },
+              "counter_deltas": {
+                "forward_tokens": 0,
+                "consumed_tokens": 0,
+                "mtp_proposed": 0,
+                "mtp_accepted": 0,
+                "images": 1,
+                "free_pages": -7,
+                "frontier_rows_exported": 1,
+                "reference_expert_graphs_at_open": 0
+              },
+              "seconds": 0.30768975196406245
+            },
+            "next_tokens": [
+              123,
+              123,
+              88,
+              198,
+              88,
+              198,
+              1045,
+              248046
+            ],
+            "next_row": "ee20d8ebab67e5ba62d11ccb7207557686236d5c3c574c1e6fc1d7ca2f2086bd",
+            "before": {
+              "forward_tokens": 8,
+              "consumed_tokens": 8,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 3,
+              "free_pages": 743,
+              "frontier_rows_exported": 3,
+              "reference_expert_graphs_at_open": 40
+            },
+            "after": {
+              "forward_tokens": 16,
+              "consumed_tokens": 16,
+              "mtp_proposed": 0,
+              "mtp_accepted": 0,
+              "images": 4,
+              "free_pages": 737,
+              "frontier_rows_exported": 4,
+              "reference_expert_graphs_at_open": 40
+            }
+          }
+        }
+      },
+      "output_tokens": 1523,
+      "median_stream_tok_s": 33.50047045650391,
+      "median_turn_tok_s": 33.13274050191415,
+      "median_seal_ms": 70.48839516937733,
+      "throughput_range": [
+        33.19997510163621,
+        33.93801611928281
+      ]
+    }
+  },
+  "vllm_integration_commit": "846eac75b",
+  "qualified_state_evidence": "qwen4-vllm-approved-bf16-lora-recovery-20261205.json",
+  "commands": [
+    "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-approved-bf16-timing.gbVFQj",
+    "bash measure.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-cached-qualification.GjTekv /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e.json 022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+    "python3 verify-timing.py"
+  ],
+  "adapter_vs_base_percent": -0.7330084035931383
+}
