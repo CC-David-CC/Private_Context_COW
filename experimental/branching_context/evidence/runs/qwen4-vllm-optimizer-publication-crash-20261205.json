@@ -1,0 +1,183 @@
+{
+  "host": "llm-60",
+  "scope": "Actual CPU training from frozen official BF16 GPU features, process SIGKILL on local NVMe and fresh-process optimizer resume. The test observes successful filesystem barriers. No hardware power interruption or adapter serving.",
+  "controller_commit": "fd7abe43407ac741a1d3b3786842f0119ea50a4e",
+  "training_source_sha256": {
+    "pcc_native_training.py": "38a735b4d9a1908e78ffdacf44e59011953fedce9851c834ba6fbd764524c39a",
+    "qwen4_pytorch_lora.py": "4cb3778b291428bcc171ae45fbde3cb51ba473015977a1d4a838228dd76aa2b7",
+    "test_qwen4_pytorch_lora.py": "99ede44f5da042a7ad6f492355ff2535641586d9eacb23a8c1d72b1dd541dd43"
+  },
+  "original_runtime": {
+    "vllm_commit": "a0b9d501f6b6cef42301ec0a37df88832de61333",
+    "pcc_commit": "cf455a3d92b41e948c40ec25478fb1e9a4239b61",
+    "verified": {
+      "vllm": 3859,
+      "pcc": 453
+    }
+  },
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-optimizer-crash.9nQfeI/audited",
+  "feature_manifest_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+  "frozen_base_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+  "existing_candidate_manifest_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+  "reproduction": {
+    "release_root": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-optimizer-crash.9nQfeI/audited/release",
+    "feature_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features",
+    "original_training_jobs": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs",
+    "commands": [
+      "python -m tools.test_qwen4_pytorch_lora FEATURES ORIGINAL_TRAINING_JOBS --crash-publication",
+      "python -m tools.test_qwen4_pytorch_lora FEATURES AFTER_RETRY_JOBS",
+      "python -m tools.test_native_training"
+    ],
+    "after_retry_jobs": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-optimizer-crash.9nQfeI/audited/after/jobs/jobs",
+    "trace_commands": [
+      "python3 check_crash.py before /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z/pcc/tools/qwen4_pytorch_lora.py",
+      "python3 check_crash.py after /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-optimizer-crash.9nQfeI/audited/patched/qwen4_pytorch_lora.py"
+    ],
+    "trace_script_sha256": {
+      "train_at_boundary.py": "c2c29490fc546786f83ec06a2c72dea4e6a49f2c4b01b4ae50ce96ea91a98ec5",
+      "check_crash.py": "9de9dd7e2fb9a3cfe9c66e81a82b132a00f584b3b8537fb876c0b9613be0ffb0"
+    }
+  },
+  "before": {
+    "host": "llm-60",
+    "scope": "Process death immediately before directory fsync on local NVMe; syscalls observed on retry. No power interruption or GPU serving.",
+    "phase": "before",
+    "publisher_source_sha256": "f50b53e66264be8a849d6b1dbcf57e0a5b2a8a9f7cad437f9b4049ba2e28e5c1",
+    "training_source_sha256": "2c91b713d7901e94cd8747ad934fb416d018dfb21109cca2ac6b158d5e7d35b7",
+    "results": [
+      {
+        "crash_before_directory_fsync": "jobs",
+        "processes": [
+          1739047,
+          1739066,
+          1739080
+        ],
+        "signal": "SIGKILL",
+        "candidate_manifest_visible_at_crash": false,
+        "durable_retry_directory_syncs": [
+          "versions"
+        ],
+        "completed_parent_steps": 1,
+        "completed_resumed_steps": 2,
+        "first_checkpoint_sha256": "255bffcfbc3bc95cabc4d757e93bdec8d936f8f55db1dc3352a0ccfcf428b5c4",
+        "resumed_adapter_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "resumed_optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "resumed_peft_config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "heldout_loss": [
+          4.315890312194824,
+          1.7577394247055054
+        ],
+        "candidate_version_count": 2,
+        "staging_names_at_tested_boundary": 0,
+        "resumed_update_numbers": [
+          2
+        ]
+      },
+      {
+        "crash_before_directory_fsync": "versions",
+        "processes": [
+          1739097,
+          1739131,
+          1739149
+        ],
+        "signal": "SIGKILL",
+        "candidate_manifest_visible_at_crash": true,
+        "durable_retry_directory_syncs": [],
+        "completed_parent_steps": 1,
+        "completed_resumed_steps": 2,
+        "first_checkpoint_sha256": "255bffcfbc3bc95cabc4d757e93bdec8d936f8f55db1dc3352a0ccfcf428b5c4",
+        "resumed_adapter_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "resumed_optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "resumed_peft_config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "heldout_loss": [
+          4.315890312194824,
+          1.7577394247055054
+        ],
+        "candidate_version_count": 2,
+        "staging_names_at_tested_boundary": 1,
+        "resumed_update_numbers": [
+          2
+        ]
+      }
+    ]
+  },
+  "after": {
+    "host": "llm-60",
+    "scope": "Process death immediately before directory fsync on local NVMe; syscalls observed on retry. No power interruption or GPU serving.",
+    "phase": "after",
+    "publisher_source_sha256": "38a735b4d9a1908e78ffdacf44e59011953fedce9851c834ba6fbd764524c39a",
+    "training_source_sha256": "4cb3778b291428bcc171ae45fbde3cb51ba473015977a1d4a838228dd76aa2b7",
+    "results": [
+      {
+        "crash_before_directory_fsync": "jobs",
+        "processes": [
+          1739169,
+          1739183,
+          1739197
+        ],
+        "signal": "SIGKILL",
+        "candidate_manifest_visible_at_crash": false,
+        "durable_retry_directory_syncs": [
+          "jobs",
+          "versions"
+        ],
+        "completed_parent_steps": 1,
+        "completed_resumed_steps": 2,
+        "first_checkpoint_sha256": "255bffcfbc3bc95cabc4d757e93bdec8d936f8f55db1dc3352a0ccfcf428b5c4",
+        "resumed_adapter_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "resumed_optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "resumed_peft_config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "heldout_loss": [
+          4.315890312194824,
+          1.7577394247055054
+        ],
+        "candidate_version_count": 2,
+        "staging_names_at_tested_boundary": 0,
+        "resumed_update_numbers": [
+          2
+        ]
+      },
+      {
+        "crash_before_directory_fsync": "versions",
+        "processes": [
+          1739212,
+          1739226,
+          1739256
+        ],
+        "signal": "SIGKILL",
+        "candidate_manifest_visible_at_crash": true,
+        "durable_retry_directory_syncs": [
+          "jobs",
+          "versions"
+        ],
+        "completed_parent_steps": 1,
+        "completed_resumed_steps": 2,
+        "first_checkpoint_sha256": "255bffcfbc3bc95cabc4d757e93bdec8d936f8f55db1dc3352a0ccfcf428b5c4",
+        "resumed_adapter_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "resumed_optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "resumed_peft_config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "heldout_loss": [
+          4.315890312194824,
+          1.7577394247055054
+        ],
+        "candidate_version_count": 2,
+        "staging_names_at_tested_boundary": 0,
+        "resumed_update_numbers": [
+          2
+        ]
+      }
+    ]
+  },
+  "release_regressions": {
+    "identical_retry": true,
+    "retry_synced_both_directories": true,
+    "changed_seed_refused": true,
+    "reordered_data_refused": true,
+    "corrupted_moments_refused": true,
+    "corrupted_adapter_refused": true,
+    "incorrect_version_hash_refused": true,
+    "only_completed_state_published": true,
+    "serving_without_optimizer_verified": true
+  },
+  "shared_publisher_tests": 12
+}
