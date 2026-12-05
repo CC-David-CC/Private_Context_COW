@@ -731,5 +731,236 @@
       "cold_prefix_forwards": 0,
       "final_row": "ab1f9a1f2b95108d4bc2a673d13f8ef00a919e9eab567584514083f9fe91febf"
     }
+  },
+  "constrained_and_page_recovery": {
+    "grammar": {
+      "fp8": {
+        "server_pids": [
+          1539219,
+          1540806
+        ],
+        "execution_profile_id": "d981d105da6149f010e9d8b12f667951d06b034204a6e5f4eb5eba429bd95c84",
+        "llguidance": "1.9.1",
+        "controller_schema": 2,
+        "torch_rows": {
+          "67": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82",
+          "2055": "afa827947fa4a98075d366a4e2b7d62233fa4c439422e66b9489cc0da6c05c05"
+        },
+        "full_row_sha256": "28dbf619f3c0ebdc5db1818df95e97d8d886fb52f2e3c47940b29dde347ca556",
+        "partial_tokens": [
+          81,
+          290
+        ],
+        "resumed_tokens": [
+          1324,
+          220,
+          22,
+          10457,
+          248046
+        ],
+        "reconstruction_forwards": 30,
+        "warm": {
+          "forward_tokens": 5,
+          "consumed_tokens": 5,
+          "mtp_proposed": 0,
+          "mtp_accepted": 0,
+          "images": 1,
+          "free_pages": -18,
+          "frontier_rows_exported": 1,
+          "reference_expert_graphs_at_open": 0
+        },
+        "cold": {
+          "forward_tokens": 5,
+          "consumed_tokens": 5,
+          "mtp_proposed": 0,
+          "mtp_accepted": 0,
+          "images": 2,
+          "free_pages": -36,
+          "frontier_rows_exported": 2,
+          "reference_expert_graphs_at_open": 0
+        }
+      },
+      "bf16": {
+        "server_pids": [
+          1542848,
+          1544330
+        ],
+        "execution_profile_id": "99c7e66bfbffcd46fcfa8c8b378d388cbcc06368017821cd90006ff521c9b144",
+        "llguidance": "1.9.1",
+        "controller_schema": 2,
+        "torch_rows": {
+          "67": "715b61e2dfb96869668acea0fec96a6e716d4c622fcbe1302498ecf375ce9f8a",
+          "2055": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b"
+        },
+        "full_row_sha256": "3241c38e7ad1f509611bfa10185768d863a1b85840623f36c7ea30c681df09f0",
+        "partial_tokens": [
+          81,
+          290
+        ],
+        "resumed_tokens": [
+          1324,
+          220,
+          22,
+          10457,
+          248046
+        ],
+        "reconstruction_forwards": 30,
+        "warm": {
+          "forward_tokens": 5,
+          "consumed_tokens": 5,
+          "mtp_proposed": 0,
+          "mtp_accepted": 0,
+          "images": 1,
+          "free_pages": -18,
+          "frontier_rows_exported": 1,
+          "reference_expert_graphs_at_open": 0
+        },
+        "cold": {
+          "forward_tokens": 5,
+          "consumed_tokens": 5,
+          "mtp_proposed": 0,
+          "mtp_accepted": 0,
+          "images": 2,
+          "free_pages": -36,
+          "frontier_rows_exported": 2,
+          "reference_expert_graphs_at_open": 0
+        }
+      }
+    },
+    "page_boundaries": {
+      "fp8": {
+        "workers": [
+          1547198,
+          1548246
+        ],
+        "branches": {
+          "left": {
+            "position": 2176,
+            "cut_row": "d7c3589502247477f8c91f19ad42f0beb50b8b4070f3050559f3def123e27121",
+            "final_row": "9dc48696ccab0688f68eca42861d3bca2dc842664328527028f16ceda5b57dbe",
+            "save_payload": "17fa57feffa9f88ee4d7f67171de1b7c8287de9e1826800a24a4115527ef6343",
+            "cold_prefix_forwards": 0,
+            "suffix_consumed": 5,
+            "verified_target_positions": 17
+          },
+          "right": {
+            "position": 2177,
+            "cut_row": "402f602ae958e0d4625368c9ffb0c6d81df4fe2fd0ec90b8d51d4b19817ec951",
+            "final_row": "d2dcf672c79cb1d8da956b51f95de079ed249a4ec410ca231593617d936727bf",
+            "save_payload": "4ed2422f95518c468aea87234a1ed4be83172b08fa94eb11fc26a0252ce71497",
+            "cold_prefix_forwards": 0,
+            "suffix_consumed": 4,
+            "verified_target_positions": 4
+          }
+        },
+        "restored_free_pages": 1129,
+        "capture_evictions": 7,
+        "cold_evictions": 3,
+        "cold_final_counters": {
+          "forward_tokens": 21,
+          "consumed_tokens": 9,
+          "mtp_proposed": 15,
+          "mtp_accepted": 3,
+          "images": 0,
+          "free_pages": 1129,
+          "frontier_rows_exported": 5,
+          "reference_expert_graphs_at_open": 40
+        }
+      },
+      "bf16": {
+        "workers": [
+          1549420,
+          1550959
+        ],
+        "branches": {
+          "left": {
+            "position": 2176,
+            "cut_row": "24ef1b320b289507deb079f5fa6010278feb70ea3f0592b6928f9b3126601376",
+            "final_row": "8eb49c0d6a255964074ebf687ce759db0f1c4870fa5fb54fe277eb97a3438d5f",
+            "save_payload": "d4a7a683c75ffdfabd06730e0c0a6235cbd1f93af0b3de8a58991ea1e5343f2d",
+            "cold_prefix_forwards": 0,
+            "suffix_consumed": 5,
+            "verified_target_positions": 17
+          },
+          "right": {
+            "position": 2177,
+            "cut_row": "64c4ef234942fc0349d7a9d4573a61db766cd79c2f795ced60939cb99acb10b7",
+            "final_row": "8c144d8dc6f8ef665ce7b4e5d9720ebbefc1f7b0e26e42871641fa0c094e500c",
+            "save_payload": "75a3ae6244cd0d3c63a09ab30f9fba6f2fbe1b625127f182415e00aed24f6162",
+            "cold_prefix_forwards": 0,
+            "suffix_consumed": 4,
+            "verified_target_positions": 4
+          }
+        },
+        "restored_free_pages": 618,
+        "capture_evictions": 7,
+        "cold_evictions": 3,
+        "cold_final_counters": {
+          "forward_tokens": 21,
+          "consumed_tokens": 9,
+          "mtp_proposed": 15,
+          "mtp_accepted": 3,
+          "images": 0,
+          "free_pages": 618,
+          "frontier_rows_exported": 5,
+          "reference_expert_graphs_at_open": 40
+        }
+      }
+    },
+    "depth_zero": {
+      "fp8": {
+        "server_pids": [
+          1551456,
+          1552676
+        ],
+        "profile": "9b3c492f08ecd6878430dc6c3f3601f7fa64df0b572d0131ea9a6fa92235ee0c",
+        "terminal_row": "08d67eef35984ef58cfa3bbb9e29277721192fc5a7c84ffdf7f507f284eec45b",
+        "output_ids": [
+          310,
+          1698,
+          494,
+          799,
+          310,
+          799,
+          7493,
+          303
+        ],
+        "cold_prefix_forwards": 0,
+        "verified_target_positions": 8
+      },
+      "bf16": {
+        "server_pids": [
+          1553826,
+          1555215
+        ],
+        "profile": "eb74c2aa97c418eb572e4f96fb64641efc23c81a6b049ce0e4346d8f26499273",
+        "terminal_row": "9bb285b547665a198923306ea255a2f5c7faa9ed6cbf388ff666b0f4a90fed5a",
+        "output_ids": [
+          310,
+          1698,
+          494,
+          799,
+          310,
+          799,
+          7493,
+          303
+        ],
+        "cold_prefix_forwards": 0,
+        "verified_target_positions": 8
+      }
+    },
+    "boundary_sources": {
+      "vllm_commit": "8296a264d45d9b4602e304c4515533f9fce0674a plus tools/pcc/branch_model_probe.py from 3726d05ec96c1c7c7184ce518d78e6a4567cc8bb",
+      "pcc_commit": "4706829492b722eb997a96f8d47ba65670b87929",
+      "verified": {
+        "vllm": 3852,
+        "pcc": 451
+      }
+    },
+    "boundaries_work_directory": "vllm-mtp-service-boundaries.MsHfSY",
+    "commands": [
+      "bash matrix.sh grammar-fp8-3 grammar-bf16-3",
+      "bash boundary-06.sh"
+    ]
   }
 }

@@ -11,7 +11,13 @@ Each fresh server reproduced all eight depth-zero continuation tokens and
 the terminal row with zero prefix forwards. Twelve direct PCC turns
 checked nine full rows each, restored after two delivered tokens and
 reproduced the controller, verification schedule and remaining six tokens.
-Constrained selection and cross-page forks remain open for check-in 06.
+Both depth-three constrained runs matched the depth-zero terminal row,
+and explicit reconstruction of a missing image took 30 forwards. Fresh
+workers reopened the divergent 2,176- and 2,177-position heads without
+prefix work and matched the independent depth-zero continuation through
+2,181. The final MTP-off service regression passed for both formats.
+This completes check-in 06 for the single-sequence text profiles at
+depths zero through three.
 [Service and interruption receipt](runs/qwen4-vllm-mtp-service-20261205.json)
 
 Both vLLM reference profiles passed the bounded two-frame video workflow.

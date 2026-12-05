@@ -466,6 +466,12 @@ accepted five of six. In separate direct PCC turns, both formats reopened
 at positions 69 and 2,057 for all three depths. Every cut matched the
 depth-zero full row, and all 12 resumed turns reproduced the warm
 controller, verification schedule, six token IDs and terminal logits.
+Depth-three grammar replay selected five legal tokens in five forwards
+after a two-token cut. Both missing-checkpoint reconstructions reproduced
+the original payload after 30 forwards. Divergent branches at positions
+2,176 and 2,177 then reopened in reverse order with zero prefix forwards
+and matched the full depth-zero terminal rows at 2,181. Both precisions
+also passed the final MTP-off HTTP regression.
 [PCC service results](../experimental/branching_context/evidence/runs/qwen4-vllm-mtp-service-20261205.json)
 [GPU measurements and window hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-reference-mtp-20261205.json)
 [vLLM check-in 06](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/06-vllm-mtp.md)
