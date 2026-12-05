@@ -2,6 +2,7 @@
 import threading
 import unittest
 import test_durable_restore as fixtures
+from context_time_travel.pools import DiskCheckpointPool
 from context_time_travel.real import Checkpoint
 from context_time_travel.store import Conflict, IntegrityError
 
@@ -53,6 +54,67 @@ class PreparedCheckpointTests(unittest.TestCase):
         payload = self.model.checkpoint_directory/(ready.checkpoint.checksum+'.state')
         payload.write_bytes(b'corrupt')
         with self.assertRaises(IntegrityError): self.model.save_prepared_branch('main',0,ready,'save')
+
+    def test_direct_save_survives_concurrent_disk_collection(self):
+        self.prepared()
+        self.model.store.fork('main', self.sid)
+        pool = DiskCheckpointPool(self.model.store, 1024**2)
+        publishing = threading.Event()
+        allow_manifest = threading.Event()
+        collecting = threading.Event()
+        collected = threading.Event()
+        errors = []
+
+        def fault(point):
+            if point == 'before_manifest_publish':
+                publishing.set()
+                if not allow_manifest.wait(5):
+                    raise TimeoutError('checkpoint writer was not released')
+
+        def save():
+            try:
+                self.model.checkpoint(self.sid)
+            except BaseException as error:
+                errors.append(error)
+
+        def collect():
+            collecting.set()
+            pool.collect()
+            collected.set()
+
+        self.model._checkpoint_fault = fault
+        writer = threading.Thread(target=save)
+        cleaner = threading.Thread(target=collect)
+        writer.start()
+        try:
+            self.assertTrue(publishing.wait(5))
+            self.assertEqual(len(list(pool.directory.glob('*.state'))), 1)
+            cleaner.start()
+            self.assertTrue(collecting.wait(5))
+            collected.wait(0.2)
+        finally:
+            allow_manifest.set()
+            writer.join(5)
+            if cleaner.ident is not None:
+                cleaner.join(5)
+        self.assertFalse(writer.is_alive() or cleaner.is_alive())
+        self.assertTrue(collected.is_set())
+        self.assertFalse(errors, errors)
+        self.model.validate_checkpoint(self.sid)
+        self.assertEqual(self.model._load_checkpoint(self.sid, self.model.history(self.sid)).frontier, (1., 2.))
+
+    def test_direct_save_refuses_corrupted_published_payload(self):
+        self.prepared()
+
+        def corrupt(point):
+            if point == 'before_manifest_publish':
+                (path,) = self.model.checkpoint_directory.glob('*.state')
+                raw = path.read_bytes()
+                path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+
+        self.model._checkpoint_fault = corrupt
+        with self.assertRaises(IntegrityError):
+            self.model.checkpoint(self.sid)
 
     def test_new_payload_corrupted_during_publication_cannot_move_branch(self):
         self.prepared();self.model.checkpoint(self.sid)
