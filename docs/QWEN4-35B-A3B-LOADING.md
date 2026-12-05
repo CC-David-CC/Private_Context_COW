@@ -1215,6 +1215,17 @@ FP32 factor training on the BF16 source checkpoint. Broader target sets,
 FP8-source training, video gradients and BranchWrite lesson-job dispatch for
 this profile are outside the measured envelope.
 
+### BF16 PyTorch training for vLLM
+
+`tools/qwen4_pytorch_lora.py` trains a rank-eight PEFT output-head adapter
+from frozen, independently captured BF16 features. An uninterrupted
+two-update run and a fresh-process AdamW restart produced identical
+adapter factors, optimizer tensors and held-out losses on `llm-60`.
+The adapter-free vLLM control exactly reproduced all 248,320 independent
+logits on each held-out prompt. Serving the selected adapter and restoring
+its interrupted branch are still pending.
+[Training, optimizer restart and serving gates](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/09-lora-training-and-recovery.md)
+
 ### QSA head grouping
 
 The eight-head group shares the existing split-K attention arithmetic and uses
