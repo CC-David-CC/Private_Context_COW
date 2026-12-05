@@ -1,0 +1,570 @@
+{
+  "checkin": 8,
+  "status": "pass for the official FP8 long-context profile, MTP off",
+  "model": "/mnt/fast_cache/models/Qwen4-35B-A3B-FP8",
+  "host": "llm-60",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell",
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "execution": {
+    "weights": "official FP8",
+    "expert_block_scales": "FP32",
+    "attention_kv": "NVFP4",
+    "indexer": "E4M3",
+    "attention": "reference arithmetic with grouped KV heads and balanced query partitions",
+    "prefix_chunk": 4096,
+    "mtp_depth": 0
+  },
+  "qualification": {
+    "capture_and_reopen": {
+      "work_directory": "vllm-balanced-million.Dpd56p",
+      "case": "million",
+      "capacity": 1048576,
+      "prefix": 1048064,
+      "prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+      "profile": "9248d7a2aca4492a0268b7ce8f837686b8ffc8312737e125f819a14aad19156a",
+      "cache": "nvfp4",
+      "source_worker": 1697425,
+      "fresh_worker": 1815820,
+      "warm_prefix_forwards": 1048064,
+      "cold_prefix_forwards": 0,
+      "prefill_chunks": 256,
+      "prefill_seconds": 9648.220369275194,
+      "checkpoint_seconds": 15.969368987251073,
+      "restore_seconds": 9.212379905860871,
+      "checkpoint_bytes": 6491719016,
+      "checkpoint_sha256": "b9d4a66e72c605f575ea4099131d41367a320ba977596fdee92633600c6a3f92",
+      "verified_tensors": 2,
+      "root": "effec6eedbc018026f635d2586edbecf594f3cfbd87f6873ceeb2e319f9f0e9f",
+      "terminal_histories": [
+        "9db5faa8313cdeceac91b8252b5d62908ca1f847d17fc3d0fff280ff0e556642"
+      ],
+      "frontier_sha256": "009f4fe47617420f74f609018894f7b3237a31907f3b12aa68793ddbd50932b7",
+      "terminal_sha256": "92347222c6d3208665c730dab511ab8282d438bc29adf1e6607fb68477e5c0fe",
+      "tokens": 512,
+      "generated_ids_le32_sha256": "bb2b9d1ef4cea8f228f3718b10cef7b1a7a227908e718c97933d64df5922f579",
+      "retrieved_full": {
+        "Orchard": true,
+        "Cape": true,
+        "Basin": true
+      },
+      "retrieved_visible": {
+        "Orchard": true,
+        "Cape": true,
+        "Basin": true
+      },
+      "spare_position_refused": true,
+      "source": {
+        "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+        "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+        "verified": {
+          "vllm": 3856,
+          "pcc": 451
+        }
+      }
+    },
+    "phase_seconds": {
+      "prefill": 9648.220369275194,
+      "save": 15.969368987251073,
+      "restore": 9.212379905860871,
+      "warm_turn": 132.29849675111473,
+      "cold_turn": 103.69150902470574
+    },
+    "warm_decode_tokens_per_second": 3.870036414421209,
+    "cold_decode_tokens_per_second": 4.937723491689275,
+    "code_positions": {
+      "Orchard": {
+        "code": "6839",
+        "start": 34,
+        "stop": 38,
+        "tokens_before_question": 1048000
+      },
+      "Cape": {
+        "code": "7413",
+        "start": 524049,
+        "stop": 524053,
+        "tokens_before_question": 523985
+      },
+      "Basin": {
+        "code": "2951",
+        "start": 1048031,
+        "stop": 1048035,
+        "tokens_before_question": 3
+      }
+    },
+    "visible_answer_sha256": "9ed960887d941e58df222d078d8494b81b368a1583901e6ed4797a0f1ee626f3",
+    "history_root": "12005ee4b7554bdf51f4774bf83a6c5e899b8a76d13f29840ebf7ecd54bdd4c1",
+    "workers": {
+      "capture": {
+        "pid": 1697425,
+        "log_sha256": "e1d03258304f58dfdbf12a2479a2bf0180dbc945da0d0a1e64f312c261b530c0",
+        "first_completed": 4096,
+        "last_completed": 1048064,
+        "completed_batches": 256,
+        "reported_prefix_forwards": 1048064
+      },
+      "reopen": {
+        "pid": 1815820,
+        "log_sha256": "323df343a8d7c9688bcf9b7eaff8d5f8daa5cc2b7f551aa7b7c24d64bd84f05e",
+        "first_completed": null,
+        "last_completed": null,
+        "completed_batches": 0,
+        "reported_prefix_forwards": 0
+      }
+    },
+    "controller": {
+      "first_token": 248068,
+      "eligible_tokens": 248318,
+      "terminal_snapshot": "9db5faa8313cdeceac91b8252b5d62908ca1f847d17fc3d0fff280ff0e556642",
+      "terminal_controller_sha256": "0badacdff4799fff77ee80e7624fec33f8a82598008392c34265a2a869c6c356",
+      "accepted_tokens": 512
+    }
+  },
+  "storage": {
+    "file_cache_observation": {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million/store/checkpoints/b9d4a66e72c605f575ea4099131d41367a320ba977596fdee92633600c6a3f92.state",
+      "bytes": 6491719016,
+      "inode": 50996347,
+      "device_major": 259,
+      "device_minor": 1,
+      "page_size": 4096,
+      "pages": 1584893,
+      "resident_before": 1003773,
+      "resident_after_evict": 0,
+      "resident_after_read": 1584893,
+      "reader_pid": 1815355,
+      "matched_fd": [
+        27,
+        "pos:\t0\nflags:\t02100000\nmnt_id:\t180\nino:\t50996347\n"
+      ],
+      "linux_io_before_open": {
+        "rchar": 61302087551,
+        "read_bytes": 42631069696
+      },
+      "linux_io_after_close": {
+        "rchar": 67793811018,
+        "read_bytes": 49122791424
+      },
+      "io_delta": {
+        "rchar": 6491723467,
+        "read_bytes": 6491721728
+      },
+      "eviction_ns": 1796459101296482500,
+      "open_ns": 1796459171636433568,
+      "close_ns": 1796459173821750837,
+      "reader_start_ticks": 212493801,
+      "reader_cmdline": [
+        "bash",
+        "env.sh",
+        "tools/pcc/long_context_probe.py",
+        "reopen",
+        "million",
+        "--model",
+        "/mnt/fast_cache/models/Qwen4-35B-A3B-FP8",
+        "--capacity",
+        "1048576",
+        "--kv-cache-dtype",
+        "nvfp4",
+        "--prefill-chunk",
+        "4096",
+        "--reference-grouped-qsa",
+        "--prefix-ids",
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/full.ids"
+      ],
+      "source_worker": 1697425,
+      "snapshot": "effec6eedbc018026f635d2586edbecf594f3cfbd87f6873ceeb2e319f9f0e9f",
+      "payload_sha256": "b9d4a66e72c605f575ea4099131d41367a320ba977596fdee92633600c6a3f92",
+      "stored_frontier": "009f4fe47617420f74f609018894f7b3237a31907f3b12aa68793ddbd50932b7"
+    },
+    "independent_direct_read": {
+      "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million",
+      "snapshot": "effec6eedbc018026f635d2586edbecf594f3cfbd87f6873ceeb2e319f9f0e9f",
+      "filesystem": {
+        "source": "/dev/nvme0n1p1",
+        "fstype": "ext4",
+        "target": "/mnt/fast_cache"
+      },
+      "worker_ids": [
+        1697425,
+        1815820
+      ],
+      "linux_open_flag": "O_DIRECT",
+      "aligned_read_bytes": 4194304,
+      "payload_bytes": 6491719016,
+      "payload_sha256": "b9d4a66e72c605f575ea4099131d41367a320ba977596fdee92633600c6a3f92",
+      "bytes_charged_as_storage_reads": 6491844608,
+      "elapsed_seconds": 3.047835167031735,
+      "logit_bytes": 993280,
+      "logits_per_row": 248320,
+      "frontier_sha256": "009f4fe47617420f74f609018894f7b3237a31907f3b12aa68793ddbd50932b7",
+      "prefix_forwards_on_gpu_reopen": 0,
+      "scope": "Independent aligned read of the published state and frontier after the original GPU reopen; bypasses the Linux file page cache."
+    },
+    "machine_wide_samples": {
+      "capture": {
+        "samples": 375,
+        "peak_gpu_mib": 97303,
+        "minimum_host_available_mib": 28140
+      },
+      "reopen": {
+        "samples": 61,
+        "peak_gpu_mib": 86747,
+        "minimum_host_available_mib": 28489
+      }
+    },
+    "sampled_process_rss_and_io": {
+      "sampled_late_prefill": {
+        "owner": {
+          "pid": 1696973,
+          "samples": 256,
+          "first_ns": 1796454445013457952,
+          "last_ns": 1796458951219071886,
+          "first_prefix": 757760,
+          "last_prefix": 1044480,
+          "sampled_peak_rss_kib": 1097920,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 0,
+            "write_bytes": 0
+          }
+        },
+        "engine": {
+          "pid": 1697425,
+          "samples": 256,
+          "first_ns": 1796454445013457952,
+          "last_ns": 1796458951219071886,
+          "first_prefix": 757760,
+          "last_prefix": 1044480,
+          "sampled_peak_rss_kib": 4363896,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 131072,
+            "write_bytes": 524288
+          }
+        }
+      },
+      "completed_prefill_through_capture_exit": {
+        "owner": {
+          "pid": 1696973,
+          "samples": 76,
+          "first_ns": 1796458953219717638,
+          "last_ns": 1796459103278817369,
+          "first_prefix": 1048064,
+          "last_prefix": 1048064,
+          "sampled_peak_rss_kib": 7521724,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 74212954112,
+            "write_bytes": 13085892608
+          }
+        },
+        "engine": {
+          "pid": 1697425,
+          "samples": 75,
+          "first_ns": 1796458953219717638,
+          "last_ns": 1796459101278158280,
+          "first_prefix": 1048064,
+          "last_prefix": 1048064,
+          "sampled_peak_rss_kib": 10720524,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 10641408,
+            "write_bytes": 6591193088
+          }
+        }
+      },
+      "fresh_process_lifetime_samples": {
+        "owner": {
+          "pid": 1815355,
+          "samples": 92,
+          "first_ns": 1796459105279393544,
+          "last_ns": 1796459287350133846,
+          "first_prefix": 1048064,
+          "last_prefix": 1048064,
+          "sampled_peak_rss_kib": 7483416,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 110585221120,
+            "write_bytes": 6490796032
+          }
+        },
+        "engine": {
+          "pid": 1815820,
+          "samples": 74,
+          "first_ns": 1796459139289433016,
+          "last_ns": 1796459285349520865,
+          "first_prefix": 1048064,
+          "last_prefix": 1048064,
+          "sampled_peak_rss_kib": 10652740,
+          "sampled_peak_swap_kib": 0,
+          "process_io_deltas": {
+            "read_bytes": 61373022208,
+            "write_bytes": 28672
+          }
+        }
+      }
+    },
+    "counter_scope": "Linux process lifetime and sampled windows can include other files and reaped children. The file-open measurement identifies the actual checkpoint inode and the reader PID."
+  },
+  "independent_four_agent_fixture": {
+    "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/agents.json",
+    "receipt_sha256": "a8feacb8961758ffcc3c07f62e8d5ff33d7501c2c25ca70f85936a13e7b61443",
+    "prefix": 16384,
+    "private_forward_positions": 320,
+    "bytes_by_owner_count": {
+      "1": 577843200,
+      "5": 89886720
+    },
+    "answers": {
+      "Orchard": {
+        "snapshot": "665a84d72ff4da1becc713c04c0f235a685fcad84e003e34f333649218cf1113",
+        "first_visible_code": "6839",
+        "output_tokens_le32_sha256": "c268b928ebf3f02098b237057dc317679a86226a2e2a549af76ca0f9edcccfdd"
+      },
+      "Cape": {
+        "snapshot": "557d4fa3e2cb96cee3635b118fdbdcf8cb0b8cd5eef8236e7f3a416583b1f242",
+        "first_visible_code": "7413",
+        "output_tokens_le32_sha256": "ed76ca628ef7a1bf261aa93d5ed0336897e8901b0913d1decf5879f2700ec9ea"
+      },
+      "Basin": {
+        "snapshot": "19ca74f5fddaee9d63a33c28e45d7ccab04d3c8f63ec4e7b2e6cc38e316d4cb4",
+        "first_visible_code": "2951",
+        "output_tokens_le32_sha256": "e11917a30d30f1580fdad57231da02695538efe694a419524ee073c90e5c4899"
+      },
+      "Copper": {
+        "snapshot": "5b06cfc820d454adda09675e5ef7bed2822d15ebce41de4ebd8b09ece8965815",
+        "first_visible_code": "5027",
+        "output_tokens_le32_sha256": "882690c2d1a047f42cd767846e0fceccb6b72087523b29ca2ce07505fe65918b"
+      }
+    },
+    "root_seconds": 49.02963789738715,
+    "aggregate_decode_tokens_per_second": 13.399619980988128,
+    "ownership": {
+      "snapshot_bytes": [
+        205455360,
+        205455360,
+        205455360,
+        205455360,
+        205455360
+      ],
+      "exclusive_bytes": [
+        115568640,
+        115568640,
+        115568640,
+        115568640,
+        115568640
+      ],
+      "bytes_by_owner_count": {
+        "1": 577843200,
+        "5": 89886720
+      },
+      "physical_bytes": 667729920,
+      "physical_ranges": 52
+    },
+    "gpu_mib_after_root": [
+      88909
+    ],
+    "gpu_mib_after_agents": [
+      88909
+    ],
+    "latency_ms": {
+      "Orchard": {
+        "ttft_ms": 16127.956511918455,
+        "latency_ms": 19103.39490091428,
+        "prefix_forwards": 0
+      },
+      "Cape": {
+        "ttft_ms": 1774.3976367637515,
+        "latency_ms": 8575.006087776273,
+        "prefix_forwards": 0
+      },
+      "Basin": {
+        "ttft_ms": 12598.021782003343,
+        "latency_ms": 15626.306985039264,
+        "prefix_forwards": 0
+      },
+      "Copper": {
+        "ttft_ms": 9080.531376414001,
+        "latency_ms": 12091.730426065624,
+        "prefix_forwards": 0
+      }
+    }
+  },
+  "prefill": {
+    "identical_prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+    "intervals": [
+      {
+        "start": 16384,
+        "stop": 65536,
+        "new_input_tokens": 49152,
+        "native_forward_seconds": 297.9967455549631,
+        "native_input_tokens_per_second": 164.9413986332757,
+        "vllm_elapsed_seconds": 156.544,
+        "vllm_input_tokens_per_second": 313.9820114472608
+      },
+      {
+        "start": 65536,
+        "stop": 131072,
+        "new_input_tokens": 65536,
+        "native_forward_seconds": 414.7114087245427,
+        "native_input_tokens_per_second": 158.02796504093754,
+        "vllm_elapsed_seconds": 233.38,
+        "vllm_input_tokens_per_second": 280.81240894678206
+      },
+      {
+        "start": 131072,
+        "stop": 262144,
+        "new_input_tokens": 131072,
+        "native_forward_seconds": 874.5539839353878,
+        "native_input_tokens_per_second": 149.87296657227694,
+        "vllm_elapsed_seconds": 568.505,
+        "vllm_input_tokens_per_second": 230.5555799861039
+      },
+      {
+        "start": 262144,
+        "stop": 524288,
+        "new_input_tokens": 262144,
+        "native_forward_seconds": 1916.1105612376705,
+        "native_input_tokens_per_second": 136.81047706906523,
+        "vllm_elapsed_seconds": 1702.022,
+        "vllm_input_tokens_per_second": 154.0191607394029
+      },
+      {
+        "start": 524288,
+        "stop": 786432,
+        "new_input_tokens": 262144,
+        "native_forward_seconds": 2150.8024948155507,
+        "native_input_tokens_per_second": 121.88194900828448,
+        "vllm_elapsed_seconds": 2756.713,
+        "vllm_input_tokens_per_second": 95.0929603480667
+      },
+      {
+        "start": 786432,
+        "stop": 1048064,
+        "new_input_tokens": 261632,
+        "native_forward_seconds": 2394.929597094888,
+        "native_input_tokens_per_second": 109.24412989733246,
+        "vllm_elapsed_seconds": 4181.896,
+        "vllm_input_tokens_per_second": 62.56300969703695
+      }
+    ],
+    "precision": {
+      "vllm": "FP8 weights, NVFP4 attention KV, E4M3 indexer, 4096-token prefill batches",
+      "native": "FP8 weights, FP16 attention KV, E4M3 indexer, 4096-token feeds using 32-token prefill batches"
+    },
+    "measurement": "New input positions only. vLLM elapsed between verified chunk completions, native sum of recorded forward times. Excludes checkpoint writes and generation.",
+    "native_logs": [
+      {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million.W9eNj8/progress.jsonl",
+        "sha256": "c8054336f01241427db4d9dab03c7cf60a50c338bb8b190210f907d7202cca3b",
+        "start": 0,
+        "stop": 262144
+      },
+      {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million-resumed.q7gj6r51/progress.jsonl",
+        "sha256": "fddaadbd962f5957202002868800e2949ed8ff43b53206f3f06746c116a512e7",
+        "start": 262144,
+        "stop": 524288
+      },
+      {
+        "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million-resumed.ApQnqg/progress.jsonl",
+        "sha256": "004f91c5026868a272b4702a8bd439c271c81330107d9f7e402c4cbbc374aad4",
+        "start": 524288,
+        "stop": 1048064
+      }
+    ],
+    "last_interval_memory": {
+      "start_position": 786432,
+      "end_position": 1048064,
+      "pid": 1697425,
+      "utc_interval": [
+        1796454770.221,
+        1796458952.117
+      ],
+      "samples": 159,
+      "subset_sha256": "11537c53490adaa91df53a99576bf5e8532f1cdeab8125f3bbb860aa16250bf9",
+      "timezone": "UTC",
+      "sampled_gpu_used_mib": [
+        87711,
+        97303
+      ],
+      "sampled_minimum_host_available_mib": 34333,
+      "first_sample_time": 1796454772.889864,
+      "last_sample_time": 1796458949.9759362,
+      "first_sampled_position": 786432,
+      "last_sampled_position": 1044480
+    },
+    "continued_after_allocator_warnings": [
+      {
+        "after": 798720,
+        "requested_bytes": 822083584,
+        "device_free_bytes": 506789888,
+        "next_completed": 802816
+      },
+      {
+        "after": 847872,
+        "requested_bytes": 872415232,
+        "device_free_bytes": 693436416,
+        "next_completed": 851968
+      },
+      {
+        "after": 897024,
+        "requested_bytes": 922746880,
+        "device_free_bytes": 139788288,
+        "next_completed": 901120
+      },
+      {
+        "after": 942080,
+        "requested_bytes": 968884224,
+        "device_free_bytes": 448069632,
+        "next_completed": 946176
+      },
+      {
+        "after": 987136,
+        "requested_bytes": 1015021568,
+        "device_free_bytes": 7667712,
+        "next_completed": 991232
+      },
+      {
+        "after": 1028096,
+        "requested_bytes": 1056964608,
+        "device_free_bytes": 513081344,
+        "next_completed": 1032192
+      }
+    ]
+  },
+  "scope": "Full-length recovery and retrieval compare the two vLLM processes. Independent Torch full-logit comparisons for this profile cover the shorter recorded fixtures.",
+  "commands": {
+    "gpu_capture_and_reopen": [
+      "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+      "bash env.sh tools/pcc/long_context_probe.py capture million --model /mnt/fast_cache/models/Qwen4-35B-A3B-FP8 --capacity 1048576 --kv-cache-dtype nvfp4 --prefill-chunk 4096 --reference-grouped-qsa --prefix-ids /mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/full.ids",
+      "bash env.sh tools/pcc/long_context_probe.py reopen million --model /mnt/fast_cache/models/Qwen4-35B-A3B-FP8 --capacity 1048576 --kv-cache-dtype nvfp4 --prefill-chunk 4096 --reference-grouped-qsa --prefix-ids /mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/full.ids"
+    ],
+    "gpu_environment": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/run.sh sets the IPC directory and the sparse indexer budget for the recorded run.",
+    "cold_file_observer": "bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/observe-full.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p (start with capture in progress and before capture.json exists)",
+    "public_verifier": "tools/pcc/long_context_probe.py verify /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million --model /mnt/fast_cache/models/Qwen4-35B-A3B-FP8 --prefix-ids /mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/full.ids --capacity 1048576",
+    "controller_verifier_git_commit": "de81b5f3c6748d936d773dfc36e2aa1168f50db7",
+    "disk_and_agent_crosscheck": "bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-turn-final-check.n9H36O/full-results.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p /mnt/fast_cache/work/pcc-qwen4-integration/vllm-prefix-lineage.RI4BTN /mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9 /mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y /mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd",
+    "memory": "python3 /mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/interval-memory.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p 786432 1048064",
+    "cold_io_and_retrieval": "python3 /mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/reconcile.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p /mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9 /mnt/fast_cache/work/pcc-qwen4-integration/vllm-turn-final-check.n9H36O"
+  },
+  "raw_receipts_sha256": {
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million/capture.json": "da731b1bb41da842286a797686dbd4e3069f173d6612fe259dae6474aed336eb",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million/reopen.json": "3f5242bad2d32ee0f91f318a04640d2e5b762c36ab3f3ad68a82ecaa1aa9d4ea",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/verified-million.json": "c5f170223b09cfbfda9ca6236e29f6ba26180a81a1e3de13ba4058df2edbe3e3",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-turn-final-check.n9H36O/verified-retrieval.json": "fe957ee526d406cd580a4224db7660aefb4c2dc60166c8835bc1fa91c123bd4c",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9/million.json": "52843b558d7fdbaf04188063a1ac78cb3ab45257915cf62086d4e3a5ee90165f",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/observe.py": "2c5147991b8641e6948ea2195f5e49596938896677bd47d5120b7db2627a4aaa",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/reconcile.py": "239318ebf0fb3cdcf487758ca2598466cddb28fe7dc007ef834492327f9e3e32",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-cold-file-watch.S1ShUf/million.json": "e854e0cde2d11ea41dac01d419062b7316b40aa29d5d1fff3f2d8f77f6090db7",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9/process-io.jsonl": "5370cfbaf8d54178f2c55acfaa09a7582d314aa38b01bc26d6d1f84809e76017",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/million-memory.jsonl": "33e4c97840ea65baa59c0efc92bcee30de9a144005fc938679a730dd5cad03b1",
+    "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-turn-final-check.n9H36O/million-report.json": "58c2eeb6fb9db57fcc9db7f328acfa3ff112531cf5a1882bf0fcbf950344fbdd"
+  }
+}

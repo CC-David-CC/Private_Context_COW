@@ -1077,6 +1077,17 @@ with BF16 KV. Both pairs fell to zero in the two GPU controls.
 
 ### Progressive long-context recovery
 
+The vLLM PCC backend at `54466e688` restored a 1,048,064-token FP8
+prefix from NVMe on `llm-60`. A fresh worker performed zero prefix
+forwards and generated all 512 original IDs through position 1,048,576.
+The full saved and terminal logit rows matched their original digests.
+The visible answer recovered all three inspection codes. Publication of
+the 6,491,719,016-byte checkpoint took 15.97 s. Restore took 9.21 s
+after worker startup with zero file-cache pages resident before the read.
+The warm and reopened turns ran at 3.87 and 4.94 generated tokens/s.
+This vLLM profile used NVFP4 KV, an E4M3 indexer and MTP off.
+[Full-length vLLM and separate four-agent measurements](../experimental/branching_context/evidence/runs/qwen4-vllm-million-context-cold-nvme-20261205.json)
+
 The FP8 worker used GPU-resident n-grams, FP16 attention K/V, FP8 indexer
 keys and on-demand branch pages. It advanced through chunks of 4,096 input
 tokens, using internal prefill groups of 32. The GPU figures include
