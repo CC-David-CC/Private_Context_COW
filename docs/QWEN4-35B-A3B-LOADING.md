@@ -98,6 +98,29 @@ Build for the RTX 4090 with `-DCMAKE_CUDA_ARCHITECTURES=89`. Load-only
 reports `arena_bytes` for VRAM and `host_arena_bytes` for the expert allocation
 in RAM. Use the same plan when creating the PCC profile.
 
+With CUDA 13.4 on an RTX 4090, the official FP8 plan with file-backed
+n-grams needed a 35.27 GiB GPU weight arena before offload. Moving 24 expert
+layers to RAM reduced the GPU weight arena to 17.27 GiB and used 18.00 GiB
+for the host arena. Moving 20 or 24 layers produced identical full logits
+at all ten stock frontiers and all four two-pass universal Loop frontiers.
+The independent Torch Loop reference matched the top five at each of the
+four positions, with 0.000215 maximum absolute error and 0.0000311 maximum
+RMS error.
+
+With a 512-token profile and a 67-token parent, a fresh PCC worker restored
+both Loop siblings with zero prefix forwards. Their full logits, sampled
+continuations and controller states matched the uninterrupted worker.
+The authenticated BranchWrite test resumed from the durable shared pool
+after HTTP restart, preserved the grammar sibling, and rebuilt an evicted
+checkpoint with 79 trunk forwards. The rebuilt logits matched byte for byte.
+
+With the draft layer on the GPU, Loop MTP depths one and two reproduced
+serial Loop's generated IDs and full logits on both sides of the thinking
+marker. Each cold continuation reproduced the saved state and took zero
+target or draft prefix forwards. G0 passed 58 tests, the checkpoint importer
+passed four, and 11 CUDA tests passed. The Blackwell FP8-indexer test skipped
+on the RTX 4090.
+
 ### Short token-frontier probe
 
 The direct session path runs the PLE, QSA, GDN, resident routed experts,
