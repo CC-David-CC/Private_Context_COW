@@ -1,0 +1,139 @@
+{
+  "host": "llm-60",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-prefix-lineage.RI4BTN",
+  "verifier_commit": "a8031f273f4d89dbe02966741f9cc4184b3db0c6",
+  "verifier_git_blob": "01007ab6bca8f09d824c6b792f29fc2b0a2e9fd8",
+  "updater_environment": {
+    "vllm_commit": "77687ff203067123c63ce8016d74f0bd5b65a16c",
+    "pcc_commit": "63242a9040ea7c1024937c0225d0270b137dbe7e",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "captured_engine": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "commands": [
+    "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-prefix-lineage.RI4BTN",
+    "CUDA_VISIBLE_DEVICES=-1 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-prefix-lineage.RI4BTN/verify-history.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p",
+    "python3 verify-worker-log.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p pilot"
+  ],
+  "script_sha256": {
+    "verify-history.py": "d3c5ad5126bdd23e6d8f1ef6f6a95d7ab5094098e8195f4ce17d6f902528aebb",
+    "verify-worker-log.py": "7ed1126c17979f63ff7f05087323d8e17fec625e2902beb2fd83c7f06ce13031",
+    "long_context_probe.py": "2b991028a79c752a28822c2f1bed206f9a028d98c40baf45e527ede011baea3e",
+    "original-probe.py": "7beb5c11b218e80e9cf0bc620eebe99a647fe551526c95332706a886bd76c83a"
+  },
+  "test": {
+    "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-prefix-lineage.RI4BTN/controls-no45xiq2",
+    "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+    "scope": "CPU readback of the real GPU pilot and isolated modified copies",
+    "previous_tool_accepted": [
+      "missing-parent",
+      "same-length-wrong-history"
+    ],
+    "original": {
+      "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+      "prefix_tokens": 3584,
+      "question_token": 3558,
+      "codes": {
+        "Orchard": {
+          "code": "6839",
+          "start": 34,
+          "stop": 38,
+          "tokens_before_question": 3520
+        },
+        "Cape": {
+          "code": "7413",
+          "start": 1553,
+          "stop": 1557,
+          "tokens_before_question": 2001
+        },
+        "Basin": {
+          "code": "2951",
+          "start": 3551,
+          "stop": 3555,
+          "tokens_before_question": 3
+        }
+      },
+      "checkpoint": {
+        "history_root": "da51660162dfeb56d2539ad5e6ae7af21db4f510e01a1f28d237507f689f566b",
+        "payload_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+        "payload_bytes": 130443224,
+        "saved_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+        "schedule_sha256": "f19993296e52fab48ce51ff0d6bd7d6627d4c5a80505950c0a15dd351db96ef8"
+      },
+      "tokenizer_sha256": {
+        "tiktoken.model": "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd",
+        "tokenizer_config.json": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+        "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"
+      },
+      "source_worker": 1695103,
+      "fresh_worker": 1696361,
+      "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+      "terminal_row": "209713606327b31164eba65ad715a5d12319238f27c3163b595839cb07c3bdc1",
+      "answer_sha256": "af4bbfdda290f5a933e7afde95537737ae399b7419263c7c2ad3bd596706e370",
+      "visible_sha256": "2578888c56b54c5bff95f8e9d2a2441d42d7ed00827b875d4307f874e6d00c7d",
+      "answer_error": null,
+      "retrieval": {
+        "Orchard": true,
+        "Cape": true,
+        "Basin": true
+      }
+    },
+    "history_control": {
+      "position": 1,
+      "original": 846,
+      "replacement": 248045,
+      "original_root": "da51660162dfeb56d2539ad5e6ae7af21db4f510e01a1f28d237507f689f566b",
+      "altered_root": "5c9cdeb8a0574566d4a13d2eaf41ceacfcef5a40cca9850bf03751334748198e",
+      "altered_snapshot": "38a05addf7e01a3dd91ac108cb67926907cb50c357229883177af2590f3aa514"
+    },
+    "refused": {
+      "missing-parent": {
+        "refused": true,
+        "error": "NotFound",
+        "detail": "Missing object: da51660162dfeb56d2539ad5e6ae7af21db4f510e01a1f28d237507f689f566b"
+      },
+      "same-length-wrong-history": {
+        "refused": true,
+        "error": "ValueError",
+        "detail": "Saved PCC history differs from the original prompt"
+      },
+      "cold-forward": {
+        "refused": true,
+        "error": "AssertionError",
+        "detail": "Cold restore forwarded 1 prefix tokens"
+      }
+    }
+  },
+  "prefix_work": {
+    "case": "pilot",
+    "chunk": 4096,
+    "prefix": 3584,
+    "workers": {
+      "capture": {
+        "pid": 1695103,
+        "log_sha256": "de218aea89f1965ac7744320b12748162aaf8801f7766813fef6a022c634ece6",
+        "first_completed": 3584,
+        "last_completed": 3584,
+        "completed_batches": 1,
+        "reported_prefix_forwards": 3584
+      },
+      "reopen": {
+        "pid": 1696361,
+        "log_sha256": "b8406c526302577b73cf3fa55428811a2f23dc2518728c09bbb6383b7c613b53",
+        "first_completed": null,
+        "last_completed": null,
+        "completed_batches": 0,
+        "reported_prefix_forwards": 0
+      }
+    }
+  }
+}
