@@ -1,0 +1,36 @@
+{
+  "training_manifest_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+  "factors_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+  "base_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+  "case_sha256": "f7fdb5d5a7b1bf7b50148860881f417ef5cd9f11919df5296abfa51bc0f02c52",
+  "max_abs_limit": 0.05,
+  "rms_limit": 0.005,
+  "heldout": [
+    {
+      "prefix_tokens": 14,
+      "prefix_ids_le32_sha256": "e9daebb28f4e2a2d73853d350b6a62deb60c61eee45c25f9a6a527076509857c",
+      "logits": 248320,
+      "base_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+      "expected_sha256": "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+      "changed_from_base": 236719,
+      "max_abs_from_base": 0.1875,
+      "rms_from_base": 0.09846457101312034,
+      "expected_top": 264,
+      "heldout_cross_entropy": 4.315890312194824
+    },
+    {
+      "prefix_tokens": 10,
+      "prefix_ids_le32_sha256": "7de520a1257d30d4e6f286f107c4139f92964365aba67413aad4c2005b31a4da",
+      "logits": 248320,
+      "base_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+      "expected_sha256": "e1cf5abbb6a70da563b9d7e3c93fbd45329821a9fbae28573d890059f872d158",
+      "changed_from_base": 232767,
+      "max_abs_from_base": 0.140625,
+      "rms_from_base": 0.06870926966469547,
+      "expected_top": 1441,
+      "heldout_cross_entropy": 1.7577394247055054
+    }
+  ],
+  "rows_file_sha256": "fab6cd54f578787caf3d41676895657bab8221b8276138f6aeca68f46f90d73c",
+  "work_directory": "vllm-lora-integrated.zyUbhH"
+}
