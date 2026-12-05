@@ -327,7 +327,8 @@ def train(features, output, versions, *, steps, seed, learning_rate, parent=None
                     raise FileExistsError("This output already contains another result")
             else:
                 stage.rename(output)
-                os.fsync(fd)
+            # A previous writer may have stopped between rename and fsync.
+            os.fsync(fd)
         finally:
             os.close(fd)
     candidate = state["files"]["adapter_model.safetensors"]
@@ -360,6 +361,8 @@ def train(features, output, versions, *, steps, seed, learning_rate, parent=None
             raise ValueError(
                 "Candidate version already binds incompatible optimizer state"
             )
+        # The published link can be visible before its directory is durable.
+        sync_dir(versions)
     version = versions / (candidate + ".json")
     return dict(
         version=str(version),

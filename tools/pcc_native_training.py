@@ -191,12 +191,13 @@ def publish_candidate_version(versions,value):
             stream.flush();os.fsync(stream.fileno())
         # Publish a complete manifest without replacing an existing version.
         os.link(temporary,destination)
-        if os.name=='posix':
-            fd=os.open(versions,os.O_RDONLY|os.O_DIRECTORY)
-            try:os.fsync(fd)
-            finally:os.close(fd)
     finally:
         if temporary.exists():temporary.unlink()
+    # Persist the final link and the removal of its temporary name together.
+    if os.name=='posix':
+        fd=os.open(versions,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
     return value
 
 def validate_training_budget_request(request):
