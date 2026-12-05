@@ -919,6 +919,24 @@ workers and RMS 0.473852 and 0.473741, respectively. All chose ID 88. This
 BF16 decode comparison exceeds the independent limits.
 [BF16 continuation comparisons and verified row hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-text-rope-regression-20261205.json)
 
+### BF16 cached decode against Torch
+
+After an exact 2,055-token BF16 prefill, the first single-token GDN update
+in vLLM and Torch had identical input and convolution history. The
+stored FP32 recurrent state differed by up to 0.0000001192 in layer zero.
+At layer two the first differing BF16 block output had 17 changed
+entries. vLLM used a batched matrix-vector product on its native
+value-by-key state. Torch multiplies elementwise and sums over the key
+axis on a contiguous key-by-value state.
+
+A GPU control changed only these single-token reductions and kept the
+same five input IDs. All six full rows matched independent cached Torch
+byte for byte. At position 2,060, maximum error fell from 2.44921875 to
+zero and RMS from 0.473852 to zero. This experiment used BF16 weights,
+BF16 attention and indexer KV, and MTP off. The compiled FP8 profile
+has its own outstanding numerical discrepancies.
+[Full-row and recurrent-state evidence](../experimental/branching_context/evidence/runs/qwen4-vllm-bf16-cached-gdn-reduction-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its

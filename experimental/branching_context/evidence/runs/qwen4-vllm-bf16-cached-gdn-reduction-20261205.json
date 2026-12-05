@@ -1,0 +1,179 @@
+{
+  "model": "Qwen4-35B-A3B",
+  "control_directory": "vllm-bf16-cached-steps.ViKet0",
+  "candidate_directory": "vllm-bf16-decoder-reduction.ik08n0gh",
+  "base": {
+    "vllm_commit": "cc91a59ddf4e6696401ecaf9842362f2ec18816f",
+    "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "candidate_files": {
+    "vllm/models/qwen4_exp/nvidia/reference_arithmetic.py": "908e1548859e719459c996eb0a486ada70fcc18a2c6f6fb00b800524da27f9f4",
+    "vllm/entrypoints/pcc/state.py": "c91f6e26dfb83543798159b13a1b897189cf48960438f46f6873125bf4847fe3",
+    "tools/pcc/torch_reference.py": "bebff77f940defdff78c0deb06cdb3c29209b0e6e0237177a8af335a2344e6fa",
+    "tools/pcc/checkpoint_worker.py": "e4f4b780e0f2ff6349e37290a3d84db0211af223047ae4cb093801493ca7eb58",
+    "tools/pcc/first_step_trace.py": "4b75ed56127d4e5313eb66e87ff4b507cdb9c8655c64cdfffcee003f4feae6e3",
+    "compare.py": "19f8efa3573eb0313558134ca5dd51218d9eaf33dbf2a6fc81c92cb3f1af0b2d",
+    "diagnose.sh": "b79dd32148d0003696e75351b0c9d0857882c2f401757aec781845deafa6c436"
+  },
+  "forward_ids": [
+    400,
+    493,
+    5,
+    123,
+    123
+  ],
+  "rows": [
+    {
+      "position": 2055,
+      "logits": 248320,
+      "before_max_abs": 0.0,
+      "before_rms": 0.0,
+      "before_sha256": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b",
+      "candidate_sha256": "2e46c51a8d92f01c2b1b0dae6ce36948c972b99c33c126687ad7f04a3b65d60b"
+    },
+    {
+      "position": 2056,
+      "logits": 248320,
+      "before_max_abs": 1.71875,
+      "before_rms": 0.3348855273856149,
+      "before_sha256": "56601389c9e70d72443670d10b5f1b3a1adb4376d054dc2fb036cb5d0844ac50",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "46cd20a08e8922073ce1f247a6aa834b9a6331fbe79f24df78459c4df62fe854",
+      "candidate_sha256": "46cd20a08e8922073ce1f247a6aa834b9a6331fbe79f24df78459c4df62fe854"
+    },
+    {
+      "position": 2057,
+      "logits": 248320,
+      "before_max_abs": 2.46875,
+      "before_rms": 0.4420777692897108,
+      "before_sha256": "4fa27f655869e3b9a72796d4337d2af058939f90875cb8646b5f642a3af3acf1",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "9f74682df77666e613b74613d26aacce3cef3a244a13dcd2b54668460191fd6b",
+      "candidate_sha256": "9f74682df77666e613b74613d26aacce3cef3a244a13dcd2b54668460191fd6b"
+    },
+    {
+      "position": 2058,
+      "logits": 248320,
+      "before_max_abs": 2.5625,
+      "before_rms": 0.45369194254102313,
+      "before_sha256": "6d66d0f5e890c09f16fa46efe592be9fb4612c83331a981375766aee2cf57c52",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "15716a46af0f37655da22194153f5114726fcb8fff82052b0cfbccb781ae8aac",
+      "candidate_sha256": "15716a46af0f37655da22194153f5114726fcb8fff82052b0cfbccb781ae8aac"
+    },
+    {
+      "position": 2059,
+      "logits": 248320,
+      "before_max_abs": 2.25,
+      "before_rms": 0.3478214233783351,
+      "before_sha256": "7c530d0ff699ffd2c02c5cd624bc5310911894679121f8b49a2d34a896c86990",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "7fffd9ae7fe01df030681d9506ecf3968e7a5fd13a57ccc3489ca9d280b11974",
+      "candidate_sha256": "7fffd9ae7fe01df030681d9506ecf3968e7a5fd13a57ccc3489ca9d280b11974"
+    },
+    {
+      "position": 2060,
+      "logits": 248320,
+      "before_max_abs": 2.44921875,
+      "before_rms": 0.4738520184222291,
+      "before_sha256": "0b11ac56647ddcbcea2c6392cebaaa151e5ff2f91694347416d2f27dc95668d4",
+      "candidate_max_abs": 0,
+      "candidate_rms": 0,
+      "torch_sha256": "1bde3ea9c507c4374329b0db328711a9b440761d87fde2d3dd30d0b914c0a3b8",
+      "candidate_sha256": "1bde3ea9c507c4374329b0db328711a9b440761d87fde2d3dd30d0b914c0a3b8"
+    }
+  ],
+  "layer_0_recurrent_state": {
+    "old": [
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 1.1920928955078125e-07,
+        "rms": 4.150291565185845e-10,
+        "changed": 69199
+      },
+      {
+        "max_abs": 1.7881393432617188e-07,
+        "rms": 5.06041537588041e-10,
+        "changed": 94549
+      },
+      {
+        "max_abs": 1.1920928955078125e-07,
+        "rms": 5.453965520169453e-10,
+        "changed": 118083
+      },
+      {
+        "max_abs": 5.960464477539063e-08,
+        "rms": 5.988812306651561e-10,
+        "changed": 142362
+      },
+      {
+        "max_abs": 1.1920928955078125e-07,
+        "rms": 6.609039315044007e-10,
+        "changed": 168023
+      }
+    ],
+    "candidate": [
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      },
+      {
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "changed": 0
+      }
+    ]
+  },
+  "first_changed_module_on_first_decode": {
+    "layer": 2,
+    "kind": "ReferenceGDN",
+    "step": 1,
+    "input": {
+      "max_abs": 0.0,
+      "rms": 0.0,
+      "changed": 0
+    },
+    "output": {
+      "max_abs": 0.0009765625,
+      "rms": 2.373027815481826e-05,
+      "changed": 17
+    }
+  },
+  "candidate_measured_module_boundaries": 486
+}
