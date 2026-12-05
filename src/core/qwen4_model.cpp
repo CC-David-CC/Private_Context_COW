@@ -81,6 +81,15 @@ bool tiled_role(std::string_view role) {
 }
 
 CheckpointUpload native_upload(const std::string& name, const CheckpointTensor& tensor, const ModelGeometry& g) {
+    if (tensor.placement == CheckpointPlacement::Host) {
+        constexpr std::array<std::string_view, 3> routed{
+            "ffn_gate_exps.weight/", "ffn_up_exps.weight/", "ffn_down_exps.weight/"};
+        const auto role = weight_role(name);
+        if (!name.starts_with("trunk/blk.") ||
+            !std::any_of(routed.begin(), routed.end(), [&](auto prefix) { return role.starts_with(prefix); }))
+            throw std::runtime_error("only Qwen4 trunk routed experts can use host placement: " + name);
+        return {};
+    }
     if (!dense_weight(name, trunk_prefix) && !dense_weight(name, mtp_prefix)) return {};
     if (tensor.dtype != SourceDType::Bf16 || tensor.shape.empty() || tensor.shape.size() > 3 ||
         (tensor.shape.size() == 3 && tensor.shape[1] != 1))
@@ -136,7 +145,7 @@ WeightRef native_ref(std::string_view role, const CheckpointTensor& tensor) {
     if (!tensor.device_data) throw std::runtime_error("Qwen4 native weight must be device resident");
     WeightRef ref;
     ref.data = tensor.device_data;
-    ref.bytes = tensor.device_storage_bytes;
+    ref.bytes = tensor.storage_bytes;
     ref.src_off = tensor.offset;
     ref.src_bytes = tensor.bytes;
     ref.ne0 = tensor.shape.back();
@@ -196,12 +205,13 @@ Qwen4Ngrams bind_ngrams(const CheckpointWeights& source, int64_t hidden, bool fp
         const auto& shard = entry->second;
         if (shard.dtype != dtype || shard.shape.size() != 2 || shard.shape[1] != table.row_width)
             throw std::runtime_error("invalid Qwen4 n-gram row shape or dtype");
+        const bool device_resident = shard.placement == CheckpointPlacement::Device;
         if (i == 0) {
             table.rows_per_shard = shard.shape[0];
-            table.device_resident = shard.device_resident;
+            table.device_resident = device_resident;
             scale_key = shard.scale;
         }
-        if (table.rows_per_shard != shard.shape[0] || table.device_resident != shard.device_resident ||
+        if (table.rows_per_shard != shard.shape[0] || table.device_resident != device_resident ||
             shard.scale != scale_key || shard.scale_block != std::array<uint64_t, 2>{} ||
             (table.device_resident && !shard.device_data)) throw std::runtime_error("incompatible Qwen4 n-gram shards");
         table.shards.push_back(&shard);
@@ -305,7 +315,7 @@ Qwen4Model::Qwen4Model(const std::filesystem::path& directory, std::istream& pla
             weights_.table_.emplace(key.substr(trunk_prefix.size()), native_ref(weight_role(key), tensor));
         if (key.starts_with(mtp_prefix)) {
             ++mtp_ranges;
-            resident_mtp_ranges += tensor.device_resident;
+            resident_mtp_ranges += tensor.placement == CheckpointPlacement::Device;
         }
     }
     std::string error;
@@ -376,7 +386,8 @@ int qwen4_load_only(const char* checkpoint, const char* plan) {
                   << ",\"routed_experts\":" << model.geometry().n_layers * model.experts(0).size()
                   << ",\"ngram_placement\":\"" << (model.ngrams().device_resident ? "device" : "file") << '"'
                   << ",\"mtp_placement\":\"" << (model.draft() ? "device" : "file") << '"'
-                  << ",\"arena_bytes\":" << model.source().device_bytes() << ",\"readback_bytes\":"
+                  << ",\"arena_bytes\":" << model.source().device_bytes()
+                  << ",\"host_arena_bytes\":" << model.source().host_bytes() << ",\"readback_bytes\":"
                   << model.source().readback_bytes() << ",\"seconds\":" << seconds << "}\n";
         return 0;
     } catch (const std::exception& error) {

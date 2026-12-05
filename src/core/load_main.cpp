@@ -28,7 +28,8 @@ int main(int argc, char** argv) {
             const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::cout << "{\"mapped_ranges\":" << weights.tensors().size() << ",\"ranges_uploaded\":"
                       << weights.ranges_uploaded() << ",\"bytes_uploaded\":" << weights.bytes_uploaded()
-                      << ",\"device_arena_bytes\":" << weights.device_bytes() << ",\"readback_bytes\":"
+                      << ",\"device_arena_bytes\":" << weights.device_bytes()
+                      << ",\"host_arena_bytes\":" << weights.host_bytes() << ",\"readback_bytes\":"
                       << weights.readback_bytes() << ",\"seconds\":" << elapsed << "}\n";
             return 0;
         } catch (const std::exception& error) {

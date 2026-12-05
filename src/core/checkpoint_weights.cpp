@@ -1,4 +1,5 @@
 #include "strata/core/checkpoint_weights.hpp"
+#include "strata/core/conversation_memory.hpp"
 
 #include <cuda_runtime.h>
 
@@ -18,14 +19,15 @@ constexpr size_t max_transform_bytes = 64 << 20;
 constexpr size_t max_rank = 8;
 constexpr size_t sample_bytes = 64;
 
-void copy_checked(void* target, const void* source, size_t count, decltype(cudaMemcpyHostToDevice) kind) {
-    const auto status = cudaMemcpy(target, source, count, kind);
-    if (status != cudaSuccess) throw CudaError(cudaGetErrorString(status), static_cast<int>(status));
+void check(cudaError_t status, const char* operation) {
+    if (status != cudaSuccess)
+        throw CudaError(std::string(operation) + ": " + cudaGetErrorString(status), static_cast<int>(status));
 }
 
-void verify_sample(const char* target, const char* source, size_t count) {
+void verify_sample(const char* target, const char* source, size_t count, bool host) {
     std::array<char, sample_bytes> readback;
-    copy_checked(readback.data(), target, count, cudaMemcpyDeviceToHost);
+    const auto kind = host ? cudaMemcpyDefault : cudaMemcpyDeviceToHost;
+    check(cudaMemcpy(readback.data(), target, count, kind), "checkpoint readback");
     if (std::memcmp(readback.data(), source, count) != 0) {
         throw std::runtime_error("checkpoint upload readback differs from source");
     }
@@ -65,13 +67,14 @@ void read_plan(const std::filesystem::path& directory, std::istream& plan, Tenso
         row >> name >> tier >> dtype >> file;
         const auto relative = std::filesystem::path(file);
         if (!row || relative.filename() != relative || relative.extension() != ".safetensors" ||
-            (tier != "device" && tier != "file")) {
+            (tier != "device" && tier != "file" && tier != "host")) {
             throw std::runtime_error("invalid checkpoint range " + name);
         }
         CheckpointTensor tensor;
         tensor.file = directory / relative;
         tensor.offset = read_u64(row);
-        tensor.device_resident = tier == "device";
+        if (tier == "device") tensor.placement = CheckpointPlacement::Device;
+        if (tier == "host") tensor.placement = CheckpointPlacement::Host;
         const auto rank = read_u64(row);
         if (rank > max_rank) throw std::runtime_error("rank exceeds checkpoint range limit for " + name);
         const auto [format, element_bytes] = dtype_of(dtype);
@@ -103,7 +106,7 @@ void check_scales(const Tensors& tensors) {
         }
         const auto entry = tensors.find(tensor.scale);
         if (entry == tensors.end() || tensor.shape.size() != 2 ||
-            entry->second.device_resident != tensor.device_resident || (block_rows == 0) != (block_cols == 0)) {
+            entry->second.placement != tensor.placement || (block_rows == 0) != (block_cols == 0)) {
             throw std::runtime_error("missing or incompatible FP8 scale for " + name);
         }
         const auto& scale = entry->second;
@@ -114,8 +117,13 @@ void check_scales(const Tensors& tensors) {
     }
 }
 
-uint64_t check_ranges(Shards& shards) {
-    uint64_t capacity = 0;
+struct ArenaSizes {
+    uint64_t device = 0;
+    uint64_t host = 0;
+};
+
+ArenaSizes check_ranges(Shards& shards) {
+    ArenaSizes sizes;
     for (auto& [file, ranges] : shards) {
         const auto file_bytes = std::filesystem::file_size(file);
         if (file_bytes > uint64_t{std::numeric_limits<std::streamoff>::max()}) {
@@ -128,20 +136,25 @@ uint64_t check_ranges(Shards& shards) {
                 throw std::runtime_error("overlapping or truncated tensor range in " + file.filename().string());
             }
             frontier = tensor->offset + tensor->bytes;
-            if (!tensor->device_resident) continue;
+            if (tensor->placement == CheckpointPlacement::File) continue;
+            auto& capacity = tensor->placement == CheckpointPlacement::Host ? sizes.host : sizes.device;
             const auto pad = (alignment - capacity % alignment) % alignment;
             const auto available = std::numeric_limits<size_t>::max() - capacity;
-            if (pad > available || tensor->device_storage_bytes > available - pad) {
-                throw std::runtime_error("checkpoint device size overflow");
+            if (pad > available || tensor->storage_bytes > available - pad) {
+                throw std::runtime_error("checkpoint arena size overflow");
             }
-            capacity += pad + tensor->device_storage_bytes;
+            capacity += pad + tensor->storage_bytes;
         }
     }
-    if (!capacity) throw std::runtime_error("checkpoint range plan has no device weights");
-    return capacity;
+    if (!sizes.device) throw std::runtime_error("checkpoint range plan has no device weights");
+    return sizes;
 }
 
 } // namespace
+
+void CheckpointWeights::FreeManaged::operator()(char* address) const noexcept {
+    cudaFree(address);
+}
 
 CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std::istream& plan,
                                      int device, uint64_t reserve_bytes, bool verify_uploads,
@@ -151,42 +164,83 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
     check_scales(tensors_);
     std::map<const CheckpointTensor*, CheckpointUpload> transforms;
     for (auto& [name, tensor] : tensors_) {
-        if (!tensor.device_resident) continue;
-        tensor.device_storage_bytes = tensor.bytes;
+        if (tensor.placement == CheckpointPlacement::File) continue;
+        tensor.storage_bytes = tensor.bytes;
         auto upload = format ? format(name, tensor) : CheckpointUpload{};
         if (!upload.convert) continue;
+        if (tensor.placement != CheckpointPlacement::Device)
+            throw std::runtime_error("checkpoint transform requires device placement for " + name);
         if (!upload.bytes || upload.bytes > max_transform_bytes || tensor.bytes > max_transform_bytes)
             throw std::runtime_error("checkpoint transform exceeds its staging limit for " + name);
-        tensor.device_storage_bytes = upload.bytes;
+        tensor.storage_bytes = upload.bytes;
         transforms.emplace(&tensor, std::move(upload));
     }
-    const auto capacity = check_ranges(shards);
+    const auto sizes = check_ranges(shards);
     const auto info = device_info(device);
-    if (reserve_bytes > info.free_bytes || capacity > info.free_bytes - reserve_bytes) {
-        throw std::runtime_error("checkpoint placement requires " + std::to_string(capacity) +
+    if (reserve_bytes > info.free_bytes || sizes.device > info.free_bytes - reserve_bytes) {
+        throw std::runtime_error("checkpoint placement requires " + std::to_string(sizes.device) +
                                  " bytes with " + std::to_string(reserve_bytes) + " bytes reserved");
     }
-    arena_ = std::make_unique<DeviceArena>(capacity, device);
+    if (sizes.host) {
+#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP)
+        int concurrent_access = 0;
+        check(cudaDeviceGetAttribute(&concurrent_access, cudaDevAttrConcurrentManagedAccess, device),
+              "checkpoint host placement capability");
+        if (!concurrent_access)
+            throw std::runtime_error("checkpoint host placement requires concurrent CUDA managed access");
+        constexpr uint64_t host_reserve = 2ull << 30;
+        if (!conversation_memory_admit(available_host_bytes(), sizes.host, host_reserve))
+            throw std::runtime_error("checkpoint host placement requires " + std::to_string(sizes.host) +
+                                     " bytes of available RAM with 2 GiB reserved");
+        void* host = nullptr;
+        check(cudaMallocManaged(&host, sizes.host, cudaMemAttachGlobal), "allocate checkpoint host weights");
+        host_arena_.reset(static_cast<char*>(host));
+        // Let the kernels read host pages directly over PCIe once the loader fills them.
+#if CUDART_VERSION >= 13000
+        const cudaMemLocation cpu{cudaMemLocationTypeHost, 0}, gpu{cudaMemLocationTypeDevice, device};
+#else
+        const int cpu = cudaCpuDeviceId, gpu = device;
+#endif
+        check(cudaMemAdvise(host, sizes.host, cudaMemAdviseSetPreferredLocation, cpu),
+              "prefer host memory for checkpoint weights");
+        check(cudaMemAdvise(host, sizes.host, cudaMemAdviseSetAccessedBy, gpu),
+              "map checkpoint weights for GPU access");
+        host_bytes_ = sizes.host;
+#else
+        throw std::runtime_error("checkpoint host placement requires CUDA");
+#endif
+    }
+    arena_ = std::make_unique<DeviceArena>(sizes.device, device);
+    uint64_t host_used = 0;
     std::vector<char> staging(staging_bytes);
     std::vector<char> converted;
     for (const auto& [file, ranges] : shards) {
         std::ifstream reader(file, std::ios::binary);
         if (!reader) throw std::runtime_error("cannot open checkpoint shard " + file.filename().string());
         for (auto* tensor : ranges) {
-            if (!tensor->device_resident) continue;
-            auto* target = static_cast<char*>(arena_->alloc(tensor->device_storage_bytes, alignment));
+            if (tensor->placement == CheckpointPlacement::File) continue;
+            const bool host = tensor->placement == CheckpointPlacement::Host;
+            char* target;
+            if (host) {
+                host_used += (alignment - host_used % alignment) % alignment;
+                target = host_arena_.get() + host_used;
+                host_used += tensor->storage_bytes;
+            } else {
+                target = static_cast<char*>(arena_->alloc(tensor->storage_bytes, alignment));
+            }
             reader.seekg(static_cast<std::streamoff>(tensor->offset));
             const auto upload_piece = [&](const char* data, uint64_t count, uint64_t copied) {
-                copy_checked(target + copied, data, count, cudaMemcpyHostToDevice);
+                if (host) std::memcpy(target + copied, data, count);
+                else check(cudaMemcpy(target + copied, data, count, cudaMemcpyHostToDevice), "checkpoint upload");
                 if (verify_uploads && copied == 0) {
                     const auto sample = std::min<uint64_t>(sample_bytes, count);
-                    verify_sample(target, data, sample);
+                    verify_sample(target, data, sample, host);
                     readback_bytes_ += sample;
                 }
-                const auto extent = tensor->device_storage_bytes;
+                const auto extent = tensor->storage_bytes;
                 if (verify_uploads && copied + count == extent && extent > sample_bytes) {
                     const auto sample = std::min<uint64_t>({sample_bytes, count, extent - sample_bytes});
-                    verify_sample(target + extent - sample, data + count - sample, sample);
+                    verify_sample(target + extent - sample, data + count - sample, sample, host);
                     readback_bytes_ += sample;
                 }
             };
@@ -196,7 +250,7 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
             };
             if (const auto it = transforms.find(tensor); it != transforms.end()) {
                 staging.resize(std::max<uint64_t>(staging_bytes, tensor->bytes));
-                converted.resize(tensor->device_storage_bytes);
+                converted.resize(tensor->storage_bytes);
                 read_piece(tensor->bytes);
                 it->second.convert(std::span(staging.data(), tensor->bytes), converted);
                 upload_piece(converted.data(), converted.size(), 0);
@@ -209,12 +263,13 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
                 }
             }
             tensor->device_data = target;
-            bytes_uploaded_ += tensor->device_storage_bytes;
-            ++ranges_uploaded_;
+            if (!host) {
+                bytes_uploaded_ += tensor->storage_bytes;
+                ++ranges_uploaded_;
+            }
         }
     }
-    const auto status = cudaDeviceSynchronize();
-    if (status != cudaSuccess) throw CudaError(cudaGetErrorString(status), static_cast<int>(status));
+    check(cudaDeviceSynchronize(), "checkpoint load");
 }
 
 } // namespace strata::core

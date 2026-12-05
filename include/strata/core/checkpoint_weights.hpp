@@ -14,6 +14,7 @@
 namespace strata::core {
 
 enum class SourceDType { Bf16, Fp8E4M3, F32, I64 };
+enum class CheckpointPlacement { File, Device, Host };
 
 struct CheckpointTensor {
     std::filesystem::path file;
@@ -23,9 +24,10 @@ struct CheckpointTensor {
     SourceDType dtype = SourceDType::Bf16;
     std::string scale;
     std::array<uint64_t, 2> scale_block{};
-    bool device_resident = false;
+    CheckpointPlacement placement = CheckpointPlacement::File;
+    // GPU-readable address, including for weights backed by system RAM.
     const void* device_data = nullptr;
-    uint64_t device_storage_bytes = 0;
+    uint64_t storage_bytes = 0;
 };
 
 struct CheckpointUpload {
@@ -46,13 +48,19 @@ public:
 
     const std::map<std::string, CheckpointTensor>& tensors() const { return tensors_; }
     uint64_t device_bytes() const { return arena_->capacity(); }
+    uint64_t host_bytes() const { return host_bytes_; }
     uint64_t bytes_uploaded() const { return bytes_uploaded_; }
     size_t ranges_uploaded() const { return ranges_uploaded_; }
     uint64_t readback_bytes() const { return readback_bytes_; }
 
 private:
+    struct FreeManaged {
+        void operator()(char* address) const noexcept;
+    };
     std::map<std::string, CheckpointTensor> tensors_;
     std::unique_ptr<DeviceArena> arena_;
+    std::unique_ptr<char, FreeManaged> host_arena_;
+    uint64_t host_bytes_ = 0;
     uint64_t bytes_uploaded_ = 0;
     size_t ranges_uploaded_ = 0;
     uint64_t readback_bytes_ = 0;

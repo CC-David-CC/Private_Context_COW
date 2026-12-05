@@ -77,6 +77,27 @@ n-grams. The generation IDs and the 248,320 forced frontier logits matched
 exactly. This raw native measurement used ordinary greedy decoding with FP16
 attention K/V and an F32 indexer. Each worker warmed up before timing.
 
+### Routed experts in system RAM
+
+On CUDA devices with concurrent managed access, `--host-expert-layers N`
+keeps routed weights and their FP8 scales from the last N trunk layers in
+system RAM. The existing GPU expert kernels read the same checkpoint bytes
+over PCIe. Dense weights and the optional MTP draft retain device placement.
+The plan digest pins the choice in the PCC execution profile.
+
+For a 24 GiB RTX 4090, generate an FP8 plan with file-backed n-grams and
+room for attention and worker state.
+
+```sh
+python3 tools/qwen4_checkpoint.py "$CHECKPOINT" --model-plan "$WORK/qwen4-24g.model" \
+  --ngram-placement file --host-expert-layers 24
+"$BUILD/strata-branch" --qwen4-load-only "$CHECKPOINT" "$WORK/qwen4-24g.model"
+```
+
+Build for the RTX 4090 with `-DCMAKE_CUDA_ARCHITECTURES=89`. Load-only
+reports `arena_bytes` for VRAM and `host_arena_bytes` for the expert allocation
+in RAM. Use the same plan when creating the PCC profile.
+
 ### Short token-frontier probe
 
 The direct session path runs the PLE, QSA, GDN, resident routed experts,

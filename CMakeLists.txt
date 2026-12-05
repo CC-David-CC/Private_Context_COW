@@ -291,7 +291,8 @@ target_link_libraries(strata-plan PRIVATE strata_plan)
 # Only built when a GPU backend is on, so the Phase 1 targets keep working without a toolkit.
 if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   add_library(strata_core STATIC src/core/device.cu src/core/pinned.cu src/platform/memory.cpp src/core/graph.cpp src/core/weights.cpp
-                               src/core/layout.cpp src/core/checkpoint_weights.cpp src/core/qwen4_model.cpp)
+                               src/core/layout.cpp src/core/checkpoint_weights.cpp src/core/qwen4_model.cpp
+                               src/core/conversation_memory.cpp)
   target_include_directories(strata_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   if(STRATA_ENABLE_CUDA AND STRATA_EXPERIMENTAL_SM60)
     # the runtime device check (src/core/device.cu) admits the cards this build was made for (#236)
@@ -491,7 +492,7 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
     src/core/qwen4_ngram.cpp
     src/core/remote_expert_opt.cu
     src/core/expert_cache.cpp src/core/native_head.cpp src/core/native_dense.cpp src/core/verify.cpp src/core/mtp.cpp
-    src/core/conversation_snapshot.cpp src/core/conversation_state.cpp src/core/conversation_memory.cpp src/core/peer_experts.cpp
+    src/core/conversation_snapshot.cpp src/core/conversation_state.cpp src/core/peer_experts.cpp
     src/core/arch_defaults.cpp src/core/conversation_file.cpp)
   if(STRATA_ENABLE_HIP)
     target_sources(strata_engine PRIVATE src/core/vmm_hip.cpp src/core/branch_pages.cpp src/core/branch_digest.cu)

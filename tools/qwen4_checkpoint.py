@@ -318,8 +318,12 @@ class Qwen4Checkpoint:
                     count += 1
         return count
 
-    def write_load_plan(self, out, ngram_placement=None, *, mtp_device=False):
-        """Write native source ranges in deterministic file order for bounded GPU staging."""
+    def write_load_plan(self, out, ngram_placement=None, *, mtp_device=False, host_expert_layers=0):
+        """Write native source ranges in deterministic file order."""
+        if not 0 <= host_expert_layers <= self.geometry.trunk_layers:
+            raise ValueError("host expert layer count is outside the trunk")
+        first_host_layer = self.geometry.trunk_layers - host_expert_layers
+        routed_roles = {"ffn_gate_exps.weight", "ffn_up_exps.weight", "ffn_down_exps.weight"}
         rows = []
         unique_scales = {}
 
@@ -331,25 +335,30 @@ class Qwen4Checkpoint:
 
         for label in ("trunk", "mtp", "vision", "ngram"):
             for role, entry in getattr(self, label).items():
+                placement = "device" if label == "trunk" or (label == "mtp" and mtp_device) else "file"
+                if label == "ngram" and role == "per_layer_token_embd.weight":
+                    placement = ngram_placement or ("device" if self.precision == "fp8" else "file")
+                if host_expert_layers and label == "trunk" and role.startswith("blk."):
+                    _, layer, layer_role = role.split(".", 2)
+                    if layer_role in routed_roles and int(layer) >= first_host_layer:
+                        placement = "host"
                 weights = entry if isinstance(entry, tuple) else (entry,)
                 for i, weight in enumerate(weights):
                     key = f"{label}/{role}" + (f"/{i}" if isinstance(entry, tuple) else "")
-                    placement = "device" if label == "trunk" or (label == "mtp" and mtp_device) else "file"
-                    if label == "ngram" and role == "per_layer_token_embd.weight":
-                        placement = ngram_placement or ("device" if self.precision == "fp8" else "file")
                     scale = "-"
                     if weight.scale is not None:
-                        if weight.scale not in unique_scales:
-                            unique_scales[weight.scale] = key + "/scale"
-                            add(key + "/scale", weight.scale, placement)
-                        scale = unique_scales[weight.scale]
+                        scale, scale_placement = unique_scales.setdefault(weight.scale, (key + "/scale", placement))
+                        if scale_placement != placement:
+                            raise ValueError(f"FP8 scale for {key} has conflicting placements")
+                        if scale == key + "/scale":
+                            add(scale, weight.scale, placement)
                     add(key, weight.values, placement, weight.scale_block or (0, 0), scale)
         out.write("strata-checkpoint-ranges-v1\n")
         for _, _, _, row in sorted(rows):
             out.write(row + "\n")
         return len(rows)
 
-    def write_model_plan(self, out, ngram_placement=None, *, mtp_device=False):
+    def write_model_plan(self, out, ngram_placement=None, *, mtp_device=False, host_expert_layers=0):
         """Bind the checked source ranges to the engine's trunk geometry."""
         g = self.geometry
         values = (g.hidden, g.trunk_layers, g.mtp_layers, g.qsa_interval,
@@ -359,7 +368,8 @@ class Qwen4Checkpoint:
                   g.ple_layer, g.vocab, g.context)
         out.write(f"strata-qwen4-model-v1 {self.precision}\n")
         out.write(" ".join(str(value) for value in values) + "\n")
-        return self.write_load_plan(out, ngram_placement, mtp_device=mtp_device)
+        return self.write_load_plan(out, ngram_placement, mtp_device=mtp_device,
+                                    host_expert_layers=host_expert_layers)
 
 
 DUAL_CODA_SHA256 = "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
@@ -380,14 +390,20 @@ def main():
     parser.add_argument("--ngram-placement", choices=("device", "file"),
                         help="override n-gram placement in a native model plan")
     parser.add_argument("--mtp-device", action="store_true", help="stage the separate draft layer in device memory")
+    parser.add_argument("--host-expert-layers", type=int, default=0, metavar="N",
+                        help="keep routed expert weights and scales for the last N trunk layers in system RAM")
     parser.add_argument("--hash-sources", action="store_true", help="stream SHA-256 for all checkpoint shards")
     args = parser.parse_args()
     if args.ngram_placement and not args.model_plan:
         parser.error("--ngram-placement requires --model-plan")
     if args.mtp_device and not args.model_plan:
         parser.error("--mtp-device requires --model-plan")
+    if args.host_expert_layers and not args.model_plan:
+        parser.error("--host-expert-layers requires --model-plan")
     try:
         model = Qwen4Checkpoint(args.checkpoint)
+        if not 0 <= args.host_expert_layers <= model.geometry.trunk_layers:
+            parser.error(f"--host-expert-layers must be between 0 and {model.geometry.trunk_layers}")
         receipt = {
             "source_precision": model.precision,
             "geometry": asdict(model.geometry),
@@ -413,9 +429,11 @@ def main():
             receipt["load_plan_sha256"] = hashlib.sha256(args.load_plan.read_bytes()).hexdigest()
         if args.model_plan is not None:
             with args.model_plan.open("x", encoding="utf-8", newline="\n") as out:
-                receipt["mapped_ranges"] = model.write_model_plan(out, args.ngram_placement, mtp_device=args.mtp_device)
+                receipt["mapped_ranges"] = model.write_model_plan(
+                    out, args.ngram_placement, mtp_device=args.mtp_device, host_expert_layers=args.host_expert_layers)
             receipt["ngram_placement"] = args.ngram_placement or ("device" if model.precision == "fp8" else "file")
             receipt["mtp_placement"] = "device" if args.mtp_device else "file"
+            receipt["host_expert_layers"] = args.host_expert_layers
             receipt["model_plan_sha256"] = hashlib.sha256(args.model_plan.read_bytes()).hexdigest()
     except (OSError, TypeError, KeyError, ValueError) as exc:
         parser.exit(1, f"Qwen4 checkpoint: {exc}\n")

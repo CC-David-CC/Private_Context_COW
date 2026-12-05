@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
@@ -7,8 +8,8 @@ import struct
 import tempfile
 import unittest
 
-from qwen4_checkpoint import Qwen4Checkpoint, _expert_rows
-from safetensors_source import indexed_tensors
+from qwen4_checkpoint import GEOMETRY, Qwen4Checkpoint, Weight, _expert_rows
+from safetensors_source import TensorRange, indexed_tensors
 
 
 PHRASES = ["", "Hello, world!", "Cafe\u0301 ☕\u200d🔥 中文 العربية", "  \n\r\n  spaces\t123 ",
@@ -80,6 +81,40 @@ class CheckpointRangesTest(unittest.TestCase):
         self.write(('{"a":' + entry + ',"a":' + entry + '}').encode(), b"abcd", {"a": self.shard.name})
         with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
             indexed_tensors(self.root)
+
+    def test_host_expert_placement_keeps_scales_with_weights(self):
+        model = Qwen4Checkpoint.__new__(Qwen4Checkpoint)
+        model.geometry = GEOMETRY
+        model.precision = "fp8"
+        scale = TensorRange(self.shard, 0, (1, 1), "F32")
+        first = Weight(TensorRange(self.shard, 4, (1, 1), "F8_E4M3"), scale, (128, 128))
+        last_scale = TensorRange(self.shard, 5, (1, 1), "F32")
+        last = Weight(TensorRange(self.shard, 9, (1, 1), "F8_E4M3"), last_scale, (128, 128))
+        dense = Weight(TensorRange(self.shard, 10, (1, 1), "BF16"))
+        first_role = "blk.0.ffn_gate_exps.weight"
+        last_role = f"blk.{GEOMETRY.trunk_layers - 1}.ffn_gate_exps.weight"
+        dense_role = f"blk.{GEOMETRY.trunk_layers - 1}.attn_qkv.weight"
+        model.trunk = {first_role: (first,), last_role: (last,), dense_role: dense}
+        model.mtp = {first_role: (first,)}
+        model.vision = {}
+        model.ngram = {}
+
+        def placements(**options):
+            plan = io.StringIO()
+            model.write_model_plan(plan, mtp_device=True, **options)
+            return dict(line.split()[:2] for line in plan.getvalue().splitlines()[3:])
+
+        baseline = placements()
+        self.assertEqual(set(baseline.values()), {"device"})
+        offloaded = placements(host_expert_layers=1)
+        self.assertEqual({name for name, tier in offloaded.items() if tier == "host"},
+                         {f"trunk/{last_role}/0", f"trunk/{last_role}/0/scale"})
+        self.assertEqual(set(offloaded), set(baseline))
+        with self.assertRaisesRegex(ValueError, "outside the trunk"):
+            placements(host_expert_layers=GEOMETRY.trunk_layers + 1)
+        model.trunk[last_role] = (first,)
+        with self.assertRaisesRegex(ValueError, "conflicting placements"):
+            placements(host_expert_layers=1)
 
 
 def verify_tokenizer(directory):
