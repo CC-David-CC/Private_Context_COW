@@ -1,0 +1,136 @@
+{
+  "host": "llm-60",
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "canonical_prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+  "completed_through": 786432,
+  "vllm_worker": 1697425,
+  "vllm_selected_lines_sha256": "31885367c858971907f2e21edb19cc97f0dee137e4b5245a9f9a86c262192893",
+  "vllm_first_timestamp": "2026-12-05 05:42:33.057000",
+  "vllm_last_timestamp": "2026-12-05 07:12:50.221000",
+  "native_logs": [
+    {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million.W9eNj8/progress.jsonl",
+      "sha256": "c8054336f01241427db4d9dab03c7cf60a50c338bb8b190210f907d7202cca3b",
+      "start": 0,
+      "stop": 262144
+    },
+    {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million-resumed.q7gj6r51/progress.jsonl",
+      "sha256": "fddaadbd962f5957202002868800e2949ed8ff43b53206f3f06746c116a512e7",
+      "start": 262144,
+      "stop": 524288
+    },
+    {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million-resumed.ApQnqg/progress.jsonl",
+      "sha256": "004f91c5026868a272b4702a8bd439c271c81330107d9f7e402c4cbbc374aad4",
+      "start": 524288,
+      "stop": 1048064
+    }
+  ],
+  "precision": {
+    "vllm": "FP8 weights, NVFP4 attention KV, E4M3 indexer, 4096-token prefill batches",
+    "native": "FP8 weights, FP16 attention KV, E4M3 indexer, 4096-token feeds using 32-token prefill batches"
+  },
+  "measurement": "New input positions only. vLLM elapsed between verified chunk completions, native sum of recorded forward times. Excludes checkpoint writes and generation.",
+  "intervals": [
+    {
+      "start": 16384,
+      "stop": 65536,
+      "new_input_tokens": 49152,
+      "native_forward_seconds": 297.9967455549631,
+      "native_input_tokens_per_second": 164.9413986332757,
+      "vllm_elapsed_seconds": 156.544,
+      "vllm_input_tokens_per_second": 313.9820114472608
+    },
+    {
+      "start": 65536,
+      "stop": 131072,
+      "new_input_tokens": 65536,
+      "native_forward_seconds": 414.7114087245427,
+      "native_input_tokens_per_second": 158.02796504093754,
+      "vllm_elapsed_seconds": 233.38,
+      "vllm_input_tokens_per_second": 280.81240894678206
+    },
+    {
+      "start": 131072,
+      "stop": 262144,
+      "new_input_tokens": 131072,
+      "native_forward_seconds": 874.5539839353878,
+      "native_input_tokens_per_second": 149.87296657227694,
+      "vllm_elapsed_seconds": 568.505,
+      "vllm_input_tokens_per_second": 230.5555799861039
+    },
+    {
+      "start": 262144,
+      "stop": 524288,
+      "new_input_tokens": 262144,
+      "native_forward_seconds": 1916.1105612376705,
+      "native_input_tokens_per_second": 136.81047706906523,
+      "vllm_elapsed_seconds": 1702.022,
+      "vllm_input_tokens_per_second": 154.0191607394029
+    },
+    {
+      "start": 524288,
+      "stop": 786432,
+      "new_input_tokens": 262144,
+      "native_forward_seconds": 2150.8024948155507,
+      "native_input_tokens_per_second": 121.88194900828448,
+      "vllm_elapsed_seconds": 2756.713,
+      "vllm_input_tokens_per_second": 95.0929603480667
+    }
+  ],
+  "interval_samples": {
+    "from_exclusive": 524288,
+    "through": 786432,
+    "samples": 92,
+    "first_sampled_position": 528384,
+    "last_sampled_position": 786432,
+    "gpu_min_mib": 87479,
+    "gpu_max_mib": 97141,
+    "host_available_min_mib": 33906,
+    "samples_sha256": "0f3f61485ef2b2863ea3be9309669ad76667d98bb90940e6e79f99c0f8f8eec3",
+    "machine_wide": true
+  },
+  "continued_after_interval_warnings": [
+    {
+      "after": 557056,
+      "requested_bytes": 574619648,
+      "device_free_bytes": 177537024,
+      "next_completed": 561152
+    },
+    {
+      "after": 626688,
+      "requested_bytes": 645922816,
+      "device_free_bytes": 544538624,
+      "next_completed": 630784
+    },
+    {
+      "after": 688128,
+      "requested_bytes": 708837376,
+      "device_free_bytes": 703922176,
+      "next_completed": 692224
+    },
+    {
+      "after": 745472,
+      "requested_bytes": 767557632,
+      "device_free_bytes": 517275648,
+      "next_completed": 749568
+    }
+  ],
+  "interval_rate_change_percent": {
+    "native": -10.911831009290662,
+    "vllm": -38.25900628756059
+  },
+  "reproduction": {
+    "command": "python3 /mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9/measure-prefill.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p 786432",
+    "script_sha256": "da86b2ff90a24391f6f573661a3ad375c5774352cc02175b5308a15edf21ca11",
+    "matched_logs_script_sha256": "2f4e343a109c7058c819a672e623cab974ea97f811816655c8eef4f7569a03c4"
+  }
+}
