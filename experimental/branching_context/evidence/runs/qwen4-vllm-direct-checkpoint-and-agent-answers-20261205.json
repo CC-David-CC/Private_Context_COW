@@ -1,0 +1,113 @@
+{
+  "host": "llm-60",
+  "directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9",
+  "agent_probe_git_blob": "febf72207d9b8b6e0dd70817c8f18890b1383c90",
+  "checked_in_verifier_environment": {
+    "vllm_commit": "77687ff203067123c63ce8016d74f0bd5b65a16c",
+    "pcc_commit": "63242a9040ea7c1024937c0225d0270b137dbe7e",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "captured_engine": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "commands": [
+    "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9",
+    "ionice -c 3 python3 direct-read.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+    "CUDA_VISIBLE_DEVICES=-1 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-visible-payload.Chb8wd/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-direct-disk-readback.AzArL9/agents-answers.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/agents.json",
+    "dd if=\"/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot/store/checkpoints/2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3.state\" iflag=direct bs=4M status=none | sha256sum",
+    "dd if=\"/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot/store/checkpoints/2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3.state\" iflag=direct bs=4M status=none | tail -c 993280 | sha256sum"
+  ],
+  "pilot": {
+    "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-balanced-million.Dpd56p/pilot",
+    "snapshot": "67ec82184b1e604e364bd887d591ebb630262a949a3aceee6660ea8193914730",
+    "filesystem": {
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "target": "/mnt/fast_cache"
+    },
+    "worker_ids": [
+      1695103,
+      1696361
+    ],
+    "linux_open_flag": "O_DIRECT",
+    "aligned_read_bytes": 4194304,
+    "payload_bytes": 130443224,
+    "payload_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+    "bytes_charged_as_storage_reads": 130445312,
+    "elapsed_seconds": 0.09730543801560998,
+    "logit_bytes": 993280,
+    "logits_per_row": 248320,
+    "frontier_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+    "prefix_forwards_on_gpu_reopen": 0,
+    "scope": "Independent aligned read of the published state and frontier after the original GPU reopen; bypasses the Linux file page cache."
+  },
+  "second_direct_read": {
+    "payload_sha256": "2b562a6f80b4f18e299cd2bc73cd460f7873dbfe65b059bbbd669c9555e37fd3",
+    "frontier_sha256": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2"
+  },
+  "agent_answers": {
+    "source": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-qualified-long-agents.4MVj1y/agents.json",
+    "agent_receipt_sha256": "a8feacb8961758ffcc3c07f62e8d5ff33d7501c2c25ca70f85936a13e7b61443",
+    "agents": {
+      "Orchard": {
+        "snapshot": "665a84d72ff4da1becc713c04c0f235a685fcad84e003e34f333649218cf1113",
+        "first_visible_code": "6839",
+        "output_tokens_le32_sha256": "c268b928ebf3f02098b237057dc317679a86226a2e2a549af76ca0f9edcccfdd"
+      },
+      "Cape": {
+        "snapshot": "557d4fa3e2cb96cee3635b118fdbdcf8cb0b8cd5eef8236e7f3a416583b1f242",
+        "first_visible_code": "7413",
+        "output_tokens_le32_sha256": "ed76ca628ef7a1bf261aa93d5ed0336897e8901b0913d1decf5879f2700ec9ea"
+      },
+      "Basin": {
+        "snapshot": "19ca74f5fddaee9d63a33c28e45d7ccab04d3c8f63ec4e7b2e6cc38e316d4cb4",
+        "first_visible_code": "2951",
+        "output_tokens_le32_sha256": "e11917a30d30f1580fdad57231da02695538efe694a419524ee073c90e5c4899"
+      },
+      "Copper": {
+        "snapshot": "5b06cfc820d454adda09675e5ef7bed2822d15ebce41de4ebd8b09ece8965815",
+        "first_visible_code": "5027",
+        "output_tokens_le32_sha256": "882690c2d1a047f42cd767846e0fceccb6b72087523b29ca2ce07505fe65918b"
+      }
+    },
+    "controls": {
+      "wrong-first": {
+        "first_visible_code": "0000",
+        "retrieved": false
+      },
+      "reasoning-only": {
+        "first_visible_code": null,
+        "retrieved": false
+      },
+      "unfinished-reasoning": {
+        "first_visible_code": null,
+        "retrieved": false
+      },
+      "different-visible": {
+        "first_visible_code": "1111",
+        "retrieved": false
+      },
+      "five-digit": {
+        "first_visible_code": null,
+        "retrieved": false
+      },
+      "correct-after-reasoning": {
+        "first_visible_code": "6839",
+        "retrieved": true
+      }
+    }
+  },
+  "script_sha256": {
+    "direct-read.py": "d28a584a6f0c7304e206ab14118e219ccf30423830ff5f64f22ad22842a5d665",
+    "agents-answers.py": "42e7889772916d865e0d302418ab692ba8c33081b7a297662e69358d888672f9",
+    "shared_agents_probe.py": "5afdb5148851b4675856274a64aab7322f1bda153a0d763ca831973a1cf9907b"
+  }
+}
