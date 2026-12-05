@@ -1,0 +1,107 @@
+{
+  "host": "llm-60",
+  "source": {
+    "vllm_commit": "54466e6886c7a665fdfa8d9890c8cdf895d6e003",
+    "pcc_commit": "daeaf47daa305a8c8f7d095d159ac13d4c097c10",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "canonical_prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+  "completed_through": 524288,
+  "vllm_worker": 1697425,
+  "vllm_selected_lines_sha256": "b34dd4e5499d37210a44c343a9138f62a1f93f7bbf62e34a767d6c0777866267",
+  "vllm_first_timestamp": "2026-12-05 05:42:33.057000",
+  "vllm_last_timestamp": "2026-12-05 06:26:53.508000",
+  "native_logs": [
+    {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million.W9eNj8/progress.jsonl",
+      "sha256": "c8054336f01241427db4d9dab03c7cf60a50c338bb8b190210f907d7202cca3b",
+      "start": 0,
+      "stop": 262144
+    },
+    {
+      "path": "/mnt/fast_cache/work/pcc-qwen4-integration/qwen4-long.9E3Zfh/million-resumed.q7gj6r51/progress.jsonl",
+      "sha256": "fddaadbd962f5957202002868800e2949ed8ff43b53206f3f06746c116a512e7",
+      "start": 262144,
+      "stop": 524288
+    }
+  ],
+  "precision": {
+    "vllm": "FP8 weights, NVFP4 attention KV, E4M3 indexer, 4096-token prefill batches",
+    "native": "FP8 weights, FP16 attention KV, E4M3 indexer, 4096-token feeds using 32-token prefill batches"
+  },
+  "measurement": "New input positions only. vLLM elapsed between verified chunk completions, native sum of recorded forward times. Excludes checkpoint writes and generation.",
+  "intervals": [
+    {
+      "start": 16384,
+      "stop": 65536,
+      "new_input_tokens": 49152,
+      "native_forward_seconds": 297.9967455549631,
+      "native_input_tokens_per_second": 164.9413986332757,
+      "vllm_elapsed_seconds": 156.544,
+      "vllm_input_tokens_per_second": 313.9820114472608
+    },
+    {
+      "start": 65536,
+      "stop": 131072,
+      "new_input_tokens": 65536,
+      "native_forward_seconds": 414.7114087245427,
+      "native_input_tokens_per_second": 158.02796504093754,
+      "vllm_elapsed_seconds": 233.38,
+      "vllm_input_tokens_per_second": 280.81240894678206
+    },
+    {
+      "start": 131072,
+      "stop": 262144,
+      "new_input_tokens": 131072,
+      "native_forward_seconds": 874.5539839353878,
+      "native_input_tokens_per_second": 149.87296657227694,
+      "vllm_elapsed_seconds": 568.505,
+      "vllm_input_tokens_per_second": 230.5555799861039
+    },
+    {
+      "start": 262144,
+      "stop": 524288,
+      "new_input_tokens": 262144,
+      "native_forward_seconds": 1916.1105612376705,
+      "native_input_tokens_per_second": 136.81047706906523,
+      "vllm_elapsed_seconds": 1702.022,
+      "vllm_input_tokens_per_second": 154.0191607394029
+    }
+  ],
+  "capture_memory": {
+    "samples": 75,
+    "first_sample_position": 147456,
+    "last_sample_position": 524288,
+    "minimum_gpu_used_mib": 87609,
+    "maximum_gpu_used_mib": 97157,
+    "minimum_host_available_mib": 34217,
+    "samples_sha256": "cba90bc4a0443c4e0740079270276eb2c4549088e56632430c753ec953329426",
+    "machine_wide": true
+  },
+  "continued_after_allocator_warning": [
+    {
+      "completed_before": 385024,
+      "request_bytes": 398458880,
+      "device_free_bytes": 160759808,
+      "device_total_bytes": 102036537344,
+      "next_completed": 389120
+    },
+    {
+      "completed_before": 479232,
+      "request_bytes": 494927872,
+      "device_free_bytes": 345309184,
+      "device_total_bytes": 102036537344,
+      "next_completed": 483328
+    }
+  ],
+  "allocator_warning_lines_sha256": "296a9e8e926ecb2a7292ba739d2aebd3d5dd46dc1bb328c1fff0c6fe0f4a2a92",
+  "scripts_sha256": {
+    "compare-completed-prefill.py": "2f4e343a109c7058c819a672e623cab974ea97f811816655c8eef4f7569a03c4",
+    "halfway-readback.py": "4edadc2a2c86e9eba812fbd0b8aba435903974b0da4a177edeb106797cf7304a",
+    "observe-memory.py": "affbc7135b9e6fea3010971f53413e1854805694463fed46da7ff8cd785b054a"
+  },
+  "scope": "Completed warm prefill and sampled system memory through position 524288. Final retrieval and fresh-process disk restore require the terminal receipts."
+}

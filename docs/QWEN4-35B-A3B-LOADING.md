@@ -1527,3 +1527,10 @@ attention KV with internal batches of 32, and vLLM used NVFP4 attention KV
 with batches of 4,096. These figures cover prompt ingestion in this
 interval. Decode and checkpoint timing are measured separately.
 [Chunk timings and prompt digest](../experimental/branching_context/evidence/runs/qwen4-vllm-strata-prefill-262144-20261205.json)
+
+Over the next 262,144 input positions, ending at 524,288, native PCC
+spent 1,916.11 seconds in prefill (136.81 input tokens/s). The same vLLM
+worker completed that interval in 1,702.02 seconds (154.02 input
+tokens/s). It continued past two allocator warnings. The full-length
+vLLM retrieval and cold restart still require the end-of-run checks.
+[Half-length timing and memory evidence](../experimental/branching_context/evidence/runs/qwen4-vllm-strata-prefill-524288-20261205.json)
