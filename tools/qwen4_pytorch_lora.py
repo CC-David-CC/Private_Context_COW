@@ -45,8 +45,9 @@ def verified_bytes(path, expected, error):
     return raw
 
 
-def load_features(directory):
-    manifest = (directory / "features.json").read_bytes()
+def load_features(directory, *, manifest=None):
+    if manifest is None:
+        manifest = (directory / "features.json").read_bytes()
     data = json.loads(manifest)
     examples = data["examples"]
     base = data["model_weights_sha256"]
