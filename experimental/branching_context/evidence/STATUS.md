@@ -1,3 +1,11 @@
+Using reference rotary rounding for the vLLM text indexer brought both
+failing 2,055-token Blackwell prefills to zero error across all 248,320
+logits. At the first differing attention layer in each case, substituting
+Torch's selected blocks on the same operands exactly reproduced its output.
+The new text arithmetic has a distinct checkpoint identity. The corrected
+engine is undergoing the complete check-in 07 matrix.
+[Rotary rounding and matched logits](runs/qwen4-vllm-text-indexer-rope-20261205.json)
+
 In the first vLLM Blackwell cache matrix, all four FP8 cache profiles
 matched independent Torch at 67 tokens. BF16 attention with an E4M3
 indexer and NVFP4 attention with a BF16 indexer also matched at 2,055

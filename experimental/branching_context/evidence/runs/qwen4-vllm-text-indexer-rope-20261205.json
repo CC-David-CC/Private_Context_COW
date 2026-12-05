@@ -1,0 +1,552 @@
+{
+  "base_source": {
+    "vllm_commit": "e13b51182b71d9832922ee9f62aeee8a05be0aa2",
+    "pcc_commit": "4706829492b722eb997a96f8d47ba65670b87929",
+    "verified": {
+      "vllm": 3853,
+      "pcc": 451
+    }
+  },
+  "candidate_source": {
+    "vllm_commit": "00e2991b60df9c56d7705703d7b6a15ba4d89f76",
+    "pcc_commit": "4706829492b722eb997a96f8d47ba65670b87929",
+    "verified": {
+      "vllm": 3853,
+      "pcc": 451
+    }
+  },
+  "traced_runtime_files": [
+    "264cc6e823b39e5ec952da03734c9d74d6cf81ef1f571fcd188da1db3a810e27  vllm/models/qwen4_exp/nvidia/reference_arithmetic.py",
+    "1dbe343206c1db329fc8a5b8c85ea6ae98187055621102396ab2916aacfe77a6  vllm/entrypoints/pcc/state.py",
+    "39bdaf4a02f9b0af779051602da64ab66b6a045a33f00aff9f008f9fedc70394  cache_trace.py",
+    "6710f28c5be3575e9822e98a97040cceb7c209ac2a43b4689187bceaa0241d73  oracle.py",
+    "099f94aa5e36ecffc10ff595f635e81d1b3d80cb1d5d16ee427a6cfb176e82fd  compare.py",
+    "5f5eed18eec625382f736072a03448a6ed7bf438d2a2c62d480d85578f880787  trace.sh",
+    "4a90e89bf34b1fa918c579dd807839ea73f4c2932ff58cca38493352f6341708  vllm/models/qwen4_exp/nvidia/qsa_indexer.py",
+    "4e5d66dd78d272c33da3fea4c912527206cdf8a061180b787b23c268f5e47a8b  vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py",
+    "394ecacf2d2d6886753159f037f313276994f9ae693a809833343dafc44faf47  tools/pcc/torch_reference.py",
+    "4db36e9896d390a9b7b81428b69df71d7f4b754053b205925fb92b17bd7fbae8  compare.py",
+    "70e0749c7ced4bca9face6f8856be8c3fd455a7e1f96afe10a86a9bed610d054  compare.py"
+  ],
+  "trace_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-blackwell-qsa-parity.jyBNNP",
+  "candidate_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-text-indexer-rope.7SZjDM",
+  "commands": [
+    "bash trace.sh",
+    "python3 score-margin.py",
+    "bash target.sh"
+  ],
+  "comparisons": {
+    "nvfp4-fp8": {
+      "original": {
+        "passed": false,
+        "prefix_length": 2055,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          400,
+          809,
+          429,
+          68,
+          268
+        ],
+        "torch_top5": [
+          400,
+          809,
+          429,
+          68,
+          268
+        ],
+        "max_abs": 2.0703125,
+        "max_abs_limit": 0.05,
+        "rms": 0.2665894372882747,
+        "rms_limit": 0.005,
+        "vllm_sha256": "4842c5f80606f2eeab4a88d8e1e3693fafbc57f2033cd2b794804a72774985b5",
+        "torch_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c"
+      },
+      "first_different_attention_layer": {
+        "layer": 7,
+        "input": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "key": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "query": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "stored_key": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "stored_value": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "value": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "same_input_packed_key": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "same_input_packed_value": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "allowed": {
+          "values": 8,
+          "rows": 1,
+          "first_rows": [
+            2053
+          ],
+          "max_abs": 1.0,
+          "rms": 0.0013763635652139783
+        },
+        "mix": {
+          "values": 147,
+          "rows": 1,
+          "first_rows": [
+            2053
+          ],
+          "max_abs": 0.00390625,
+          "rms": 4.138523308938602e-06
+        },
+        "k": {
+          "values": 337,
+          "rows": 243,
+          "first_rows": [
+            2,
+            4,
+            14,
+            16,
+            20,
+            23,
+            27,
+            30,
+            31,
+            33,
+            34,
+            39
+          ],
+          "max_abs": 0.25,
+          "rms": 0.005106538999825716
+        },
+        "q": {
+          "values": 33,
+          "rows": 8,
+          "first_rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "max_abs": 0.125,
+          "rms": 0.0043523674830794334
+        },
+        "scores": {
+          "values": 3810,
+          "rows": 8,
+          "first_rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "max_abs": 0.8525390625,
+          "rms": 0.11126745492219925
+        }
+      },
+      "indexer_margins": {
+        "layer": 7,
+        "position": 2053,
+        "observed_excluded_groups": {
+          "native": [
+            264
+          ],
+          "hf": [
+            165
+          ]
+        },
+        "fp64": [
+          {
+            "queries": "native",
+            "keys": "native",
+            "excluded": [
+              264
+            ],
+            "lowest_retained": 165,
+            "fp64_score_margin": 0.061614990234375,
+            "scores_for_disputed_groups": {
+              "264": 59.322296142578125,
+              "165": 59.3839111328125
+            }
+          },
+          {
+            "queries": "hf",
+            "keys": "hf",
+            "excluded": [
+              165
+            ],
+            "lowest_retained": 8,
+            "fp64_score_margin": 0.07935333251953125,
+            "scores_for_disputed_groups": {
+              "264": 59.738311767578125,
+              "165": 59.52911376953125
+            }
+          },
+          {
+            "queries": "hf",
+            "keys": "native",
+            "excluded": [
+              165
+            ],
+            "lowest_retained": 8,
+            "fp64_score_margin": 0.07807159423828125,
+            "scores_for_disputed_groups": {
+              "264": 59.632843017578125,
+              "165": 59.5303955078125
+            }
+          },
+          {
+            "queries": "native",
+            "keys": "hf",
+            "excluded": [
+              165
+            ],
+            "lowest_retained": 8,
+            "fp64_score_margin": 0.04029083251953125,
+            "scores_for_disputed_groups": {
+              "264": 59.427764892578125,
+              "165": 59.38262939453125
+            }
+          }
+        ]
+      },
+      "replay_with_identical_attention_operands": {
+        "layer": 7,
+        "native_replay_vs_native_capture": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "native_inputs_switched_mask_vs_native_replay": {
+          "values": 147,
+          "rows": 1,
+          "first_rows": [
+            2053
+          ],
+          "max_abs": 0.00390625,
+          "rms": 4.138523308938602e-06
+        },
+        "native_inputs_switched_mask_vs_hf_capture": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        }
+      },
+      "corrected": {
+        "passed": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "original_max": 2.0703125,
+        "original_rms": 0.2665894372882747,
+        "native_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c",
+        "torch_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c",
+        "worker": 1579398,
+        "top": 400,
+        "profile": "exact-shape-text-indexer-rope-v1"
+      },
+      "measured_attention_layers": 10,
+      "unequal_same_input_kv_pack_values": 0
+    },
+    "auto-auto": {
+      "original": {
+        "passed": false,
+        "prefix_length": 2055,
+        "logits": 248320,
+        "finite": true,
+        "vllm_top5": [
+          400,
+          809,
+          268,
+          68,
+          429
+        ],
+        "torch_top5": [
+          400,
+          809,
+          268,
+          68,
+          429
+        ],
+        "max_abs": 0.28125,
+        "max_abs_limit": 0.05,
+        "rms": 0.0582202795501578,
+        "rms_limit": 0.005,
+        "vllm_sha256": "dae16d20473adc45ba729a77bd8070d1211bea0255bcde80227a8091be1bdeec",
+        "torch_sha256": "f4561d5bcc0fcf18c3da70c1ea24d3ea8b84b2739dabe55fdb3adcb013dc6ec6"
+      },
+      "first_different_attention_layer": {
+        "layer": 23,
+        "input": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "key": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "query": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "stored_key": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "stored_value": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "value": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "allowed": {
+          "values": 8,
+          "rows": 1,
+          "first_rows": [
+            2052
+          ],
+          "max_abs": 1.0,
+          "rms": 0.0013763635652139783
+        },
+        "mix": {
+          "values": 318,
+          "rows": 1,
+          "first_rows": [
+            2052
+          ],
+          "max_abs": 0.015625,
+          "rms": 1.2259837603778578e-05
+        },
+        "k": {
+          "values": 4418,
+          "rows": 512,
+          "first_rows": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "max_abs": 0.03125,
+          "rms": 0.0015238962369039655
+        },
+        "q": {
+          "values": 269,
+          "rows": 8,
+          "first_rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "max_abs": 0.03125,
+          "rms": 0.0015621319180354476
+        },
+        "scores": {
+          "values": 4100,
+          "rows": 8,
+          "first_rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "max_abs": 0.082489013671875,
+          "rms": 0.020652664825320244
+        }
+      },
+      "indexer_margins": {
+        "layer": 23,
+        "position": 2052,
+        "observed_excluded_groups": {
+          "native": [
+            266
+          ],
+          "hf": [
+            277
+          ]
+        },
+        "fp64": [
+          {
+            "queries": "native",
+            "keys": "native",
+            "excluded": [
+              266
+            ],
+            "lowest_retained": 277,
+            "fp64_score_margin": 0.021854236721992493,
+            "scores_for_disputed_groups": {
+              "266": 77.44248867034912,
+              "277": 77.46434290707111
+            }
+          },
+          {
+            "queries": "hf",
+            "keys": "hf",
+            "excluded": [
+              277
+            ],
+            "lowest_retained": 266,
+            "fp64_score_margin": 0.03926648199558258,
+            "scores_for_disputed_groups": {
+              "266": 77.45145305991173,
+              "277": 77.41218657791615
+            }
+          },
+          {
+            "queries": "hf",
+            "keys": "native",
+            "excluded": [
+              277
+            ],
+            "lowest_retained": 266,
+            "fp64_score_margin": 0.029924437403678894,
+            "scores_for_disputed_groups": {
+              "266": 77.44854092597961,
+              "277": 77.41861648857594
+            }
+          },
+          {
+            "queries": "native",
+            "keys": "hf",
+            "excluded": [
+              266
+            ],
+            "lowest_retained": 277,
+            "fp64_score_margin": 0.012483105063438416,
+            "scores_for_disputed_groups": {
+              "266": 77.44540032744408,
+              "277": 77.45788343250751
+            }
+          }
+        ]
+      },
+      "replay_with_identical_attention_operands": {
+        "layer": 23,
+        "native_replay_vs_native_capture": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        },
+        "native_inputs_switched_mask_vs_native_replay": {
+          "values": 318,
+          "rows": 1,
+          "first_rows": [
+            2052
+          ],
+          "max_abs": 0.015625,
+          "rms": 1.2259837603778578e-05
+        },
+        "native_inputs_switched_mask_vs_hf_capture": {
+          "values": 0,
+          "rows": 0,
+          "first_rows": [],
+          "max_abs": 0.0,
+          "rms": 0.0
+        }
+      },
+      "corrected": {
+        "passed": true,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "original_max": 0.28125,
+        "original_rms": 0.0582202795501578,
+        "native_sha256": "f4561d5bcc0fcf18c3da70c1ea24d3ea8b84b2739dabe55fdb3adcb013dc6ec6",
+        "torch_sha256": "f4561d5bcc0fcf18c3da70c1ea24d3ea8b84b2739dabe55fdb3adcb013dc6ec6",
+        "worker": 1580084,
+        "top": 400,
+        "profile": "exact-shape-text-indexer-rope-v1"
+      },
+      "measured_attention_layers": 10,
+      "unequal_same_input_kv_pack_values": null
+    }
+  }
+}
