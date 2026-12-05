@@ -1,0 +1,122 @@
+[
+  {
+    "model": "Qwen4-35B-A3B",
+    "profile": "stock",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.7684530019760132,
+    "rms": 0.1369490294650084,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "a65ec40a80fa5b5fe230436267ded688468574160d65ac3987d0d9823fdffe33"
+  },
+  {
+    "model": "Qwen4-35B-A3B",
+    "profile": "2-universal",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.0803983211517334,
+    "rms": 0.015099522643373824,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "af981377e97bc4e0bb105cf634c78a31d54fc51be6b8602e077e3287da4ff6ba"
+  },
+  {
+    "model": "Qwen4-35B-A3B",
+    "profile": "3-universal",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.7543964385986328,
+    "rms": 0.14942933190868596,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "6bd12ecec24adf0671774eaf4a15d066785246e9704c1e0cf9b5cc30e22450fe"
+  },
+  {
+    "model": "Qwen4-35B-A3B",
+    "profile": "2-compact",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.09096276760101318,
+    "rms": 0.016098392653477497,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "3ebe4f57e0e3fd25a16b49f084459863d5c0b687f297d25c36a19cc365d045b0"
+  },
+  {
+    "model": "Qwen4-35B-A3B",
+    "profile": "3-compact",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.9961532354354858,
+    "rms": 0.2109233152108198,
+    "same_argmax": false,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "2001ce586f070803afbd3715b7ad3f051e55493b4469ccbd599bd4d15c69428f"
+  },
+  {
+    "model": "Qwen4-35B-A3B-FP8",
+    "profile": "stock",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.0197603702545166,
+    "rms": 0.0032454955086523795,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": true,
+    "native_logits_sha256": "09bae750252b92e7ef34915449e9347148cb3020a8055d71d4559fd77e6cf4a5"
+  },
+  {
+    "model": "Qwen4-35B-A3B-FP8",
+    "profile": "2-universal",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.0429455041885376,
+    "rms": 0.008322682339269954,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "0a543c748481a47a10de3dec5f080847971dec6acef2a4625fb689adb96751d1"
+  },
+  {
+    "model": "Qwen4-35B-A3B-FP8",
+    "profile": "3-universal",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.5038986206054688,
+    "rms": 0.09402195758379756,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "556f2386dc11527e5020fba62271ff1687ded8ac9fb79fde81b4080891e32b53"
+  },
+  {
+    "model": "Qwen4-35B-A3B-FP8",
+    "profile": "2-compact",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.04710102081298828,
+    "rms": 0.00867145149329901,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "8c8d893b76c3eb79feefeecd66ad283b920f5b6ccde98ccd77328aca69dd9d07"
+  },
+  {
+    "model": "Qwen4-35B-A3B-FP8",
+    "profile": "3-compact",
+    "logits": 248320,
+    "forward_tokens": 2055,
+    "max_abs": 0.04218578338623047,
+    "rms": 0.007875044934192587,
+    "same_argmax": true,
+    "nonfinite": 0,
+    "passed": false,
+    "native_logits_sha256": "85d109b28d2bd0bf42cb44781b1bc6bb922615c8c04ae642e2ff8fcf86756577"
+  }
+]
