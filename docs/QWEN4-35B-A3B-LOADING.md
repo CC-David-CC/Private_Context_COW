@@ -866,6 +866,17 @@ maximum error from 2.67969 to 3.09570 and RMS from 0.50709 to 0.62834.
 Both complete rows still exceeded the independent limits.
 [Compiled router-weight comparison](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-router-rounding-20261205.json)
 
+On the vLLM reference path, the corrected text-indexer rotary calculation
+passed all eight combinations of prompt length (67 and 2,055), attention KV
+(BF16 and NVFP4) and indexer precision (BF16 and E4M3). Every captured
+frontier matched independent Torch across all 248,320 FP32 logits.
+Every fresh worker reopened with zero prefix forwards and matched all
+nine public-generation rows and the continuation IDs. With both compressed
+caches, depth three also reproduced those rows, including a fresh restart
+after a rejected draft. Serving throughput for this corrected profile is
+pending. The earlier 139.95 tokens/s result belongs to the compiled profile.
+[Corrected cache matrix, full-row hashes and work counters](../experimental/branching_context/evidence/runs/qwen4-vllm-blackwell-corrected-matrix-20261205.json)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its
