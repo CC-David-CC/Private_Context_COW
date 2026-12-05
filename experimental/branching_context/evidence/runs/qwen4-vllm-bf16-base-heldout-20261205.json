@@ -1,0 +1,78 @@
+{
+  "host": "llm-60",
+  "mode": "unadapted BF16, reference GDN key-axis sum, speculation off",
+  "result": {
+    "probe_git_blob": "00e2964bdb62f78c8ae3dc549e3424efc48dd423",
+    "source": {
+      "vllm_commit": "a0b9d501f6b6cef42301ec0a37df88832de61333",
+      "pcc_commit": "cf455a3d92b41e948c40ec25478fb1e9a4239b61",
+      "verified": {
+        "vllm": 3859,
+        "pcc": 453
+      }
+    },
+    "model": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "worker": 1818892,
+    "inputs": 24,
+    "mtp_depth": 0,
+    "gdn_sum": true,
+    "heldout": [
+      {
+        "length": 14,
+        "prefix_ids": [
+          1860,
+          279,
+          24279,
+          9207,
+          11,
+          1092,
+          1829,
+          14973,
+          449,
+          40805,
+          11390,
+          30,
+          1049,
+          369
+        ],
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 264,
+        "reference_top": 264,
+        "changed_from_base": 0,
+        "sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "reference_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "base_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa"
+      },
+      {
+        "length": 10,
+        "prefix_ids": [
+          12188,
+          279,
+          13087,
+          16629,
+          13,
+          561,
+          13600,
+          314,
+          685,
+          369
+        ],
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "top": 1441,
+        "reference_top": 1441,
+        "changed_from_base": 0,
+        "sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+        "reference_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+        "base_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59"
+      }
+    ]
+  },
+  "features_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+  "rows_file_sha256": "32c54393939b1276e9fb7da097773855c44c789347c65d5b80a4de2277adb7f7",
+  "gpu_receipt_sha256": "40fb52573830345297481237d9bf135d12d94712d9e8d7ff87693cf1b271ae16",
+  "command": "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z && bash env.sh base-heldout.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-integrated.zyUbhH/heldout-reference.json",
+  "base_forward_log": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-qualified-gdn.AHGk8Z/base-after-long.log",
+  "base_forward_log_sha256": "af08af60a6b12345bd8036c8255b10515ab35950b8278faa4c859a3f07f921ab"
+}
