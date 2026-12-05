@@ -1,0 +1,377 @@
+{
+  "control": "same reference weights, saved prefix and four appended IDs",
+  "fixtures": {
+    "original": {
+      "prefix_tokens": 2055,
+      "native_suffix_sha256": "3aa60d37b9040b57c9c340d98ed36104794444c580c3888c7b80401bdccaf33a",
+      "native_state_roundtrip_sha256": "3aa60d37b9040b57c9c340d98ed36104794444c580c3888c7b80401bdccaf33a",
+      "torch_prefix_state_capture_reproduced_reference": true,
+      "layer0_conv_correlation": 0.9999999999997784,
+      "native_with_native_state_vs_cached_torch": {
+        "rows": 4,
+        "max_abs": [
+          1.0534145832061768,
+          1.4955189228057861,
+          0.6845095157623291,
+          0.7976927161216736
+        ],
+        "rms": [
+          0.2006867148846514,
+          0.3076976008502165,
+          0.13386509015978745,
+          0.16331572645386702
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_state_vs_cached_torch": {
+        "rows": 4,
+        "max_abs": [
+          3.4809112548828125e-05,
+          4.38690185546875e-05,
+          5.125999450683594e-05,
+          6.437301635742188e-05
+        ],
+        "rms": [
+          6.513679481114314e-06,
+          6.4958122190022295e-06,
+          6.217727418385303e-06,
+          1.1913188346372625e-05
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "torch_with_native_gdn_kv_and_ple_vs_native": {
+        "rows": 4,
+        "max_abs": [
+          0.0014058351516723633,
+          0.001696467399597168,
+          0.0010062456130981445,
+          0.00058746337890625
+        ],
+        "rms": [
+          0.00027673909308144443,
+          0.00035854321414615525,
+          0.00013772930979309667,
+          8.737204022325207e-05
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_convolution_only": {
+        "max_abs": [
+          1.0374021530151367,
+          1.5112169235944748,
+          0.6867663860321045,
+          0.7927305102348328
+        ],
+        "rms": [
+          0.1998602224887342,
+          0.30980930857863936,
+          0.13304073894016977,
+          0.16377329336357188
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_gdn_only": {
+        "max_abs": [
+          1.1315584182739258,
+          1.6597469449043274,
+          0.5690661668777466,
+          0.7703230977058411
+        ],
+        "rms": [
+          0.20452036984479613,
+          0.2901373537334866,
+          0.10474611463136638,
+          0.16377801634295713
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_gr_rounding_experiment": {
+        "only": [
+          {
+            "max_abs": 0.039876699447631836,
+            "rms": 0.0073866654736461385,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.9043009281158447,
+            "rms": 0.1751434171017869,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.7839219272136688,
+            "rms": 0.30059109083471525,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.6054360568523407,
+            "rms": 0.10980324949207391,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.7336004972457886,
+            "rms": 0.16226189283375833,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          }
+        ],
+        "with-router": [
+          {
+            "max_abs": 0.07798796892166138,
+            "rms": 0.014641833668118937,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.15059351921081543,
+            "rms": 0.028672289848664146,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.10150408744812012,
+            "rms": 0.018605406368490906,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.4421265721321106,
+            "rms": 0.09423303868086105,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.696800708770752,
+            "rms": 0.14646557568100524,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          }
+        ]
+      }
+    },
+    "heldout": {
+      "prefix_tokens": 2113,
+      "native_suffix_sha256": "c6367220ff21c474881a4a2922a4077ac3f2560c3f23ba12a40171f46655859b",
+      "native_state_roundtrip_sha256": "c6367220ff21c474881a4a2922a4077ac3f2560c3f23ba12a40171f46655859b",
+      "torch_prefix_state_capture_reproduced_reference": true,
+      "layer0_conv_correlation": 0.9999999999997361,
+      "native_with_native_state_vs_cached_torch": {
+        "rows": 4,
+        "max_abs": [
+          0.45215272903442383,
+          1.25388503074646,
+          1.815648078918457,
+          0.386106014251709
+        ],
+        "rms": [
+          0.07988759490595093,
+          0.1838970303952589,
+          0.18434764871562884,
+          0.061365301229831394
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_state_vs_cached_torch": {
+        "rows": 4,
+        "max_abs": [
+          1.430511474609375e-05,
+          1.245737075805664e-05,
+          0.00017452239990234375,
+          0.00055694580078125
+        ],
+        "rms": [
+          2.306569490545628e-06,
+          2.4697599681460993e-06,
+          3.37183045855105e-05,
+          5.7238275695751815e-05
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "torch_with_native_gdn_kv_and_ple_vs_native": {
+        "rows": 4,
+        "max_abs": [
+          0.0012943744659423828,
+          0.0015435218811035156,
+          0.0005562305450439453,
+          0.0005903244018554688
+        ],
+        "rms": [
+          0.0002533427788161605,
+          0.00016780983892442536,
+          0.00010077587763798942,
+          0.00011188720484034657
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_convolution_only": {
+        "max_abs": [
+          0.4326820373535156,
+          1.3879847526550293,
+          1.6812458038330078,
+          1.1891942024230957
+        ],
+        "rms": [
+          0.0785274104505714,
+          0.20031983518598628,
+          0.18786101806452413,
+          0.17285729201236183
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_with_torch_gdn_only": {
+        "max_abs": [
+          0.36443614959716797,
+          0.3501291275024414,
+          1.556532859802246,
+          0.2030511498451233
+        ],
+        "rms": [
+          0.06607597395692359,
+          0.05345843137519375,
+          0.1787035490618769,
+          0.041972109417110076
+        ],
+        "same_argmax": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "native_gr_rounding_experiment": {
+        "only": [
+          {
+            "max_abs": 0.3431363105773926,
+            "rms": 0.04720621502963252,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.42166516184806824,
+            "rms": 0.07965855041571336,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.1119784712791443,
+            "rms": 0.1418362684027164,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.40419340133667,
+            "rms": 0.16147493796978482,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.322507381439209,
+            "rms": 0.04951570773750381,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          }
+        ],
+        "with-router": [
+          {
+            "max_abs": 0.7080860137939453,
+            "rms": 0.12316837137794946,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 0.5444071292877197,
+            "rms": 0.10934648059216993,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.0320184230804443,
+            "rms": 0.18805680205536307,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.6304359436035156,
+            "rms": 0.17523414696916592,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          },
+          {
+            "max_abs": 1.1165943145751953,
+            "rms": 0.22459472979104564,
+            "same_argmax": true,
+            "finite": true,
+            "pass": false
+          }
+        ]
+      }
+    }
+  }
+}
