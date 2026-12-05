@@ -1,0 +1,110 @@
+{
+  "host": "llm-60",
+  "tested": {
+    "vllm_commit": "57dd5ac625fe80a0cfcfe85d8570a40ffda48245",
+    "pcc_commit": "f5da391992721b236b42b6f17a1af0ec5ff2947c",
+    "verified": {
+      "vllm": 3860,
+      "pcc": 453
+    }
+  },
+  "previous": {
+    "vllm_commit": "414c92a039e81d6c7e12423a00a2fd4ee46652ac",
+    "pcc_commit": "2ae2ef9a6378aa91d8de92473992ed211e710b6b",
+    "verified": {
+      "vllm": 3860,
+      "pcc": 453
+    }
+  },
+  "native_library_hashes": {
+    "vllm/_C_stable_libtorch.abi3.so": "3b9a20311a2c1d4dba357b410cb4b2ad93d7af02dcd7f30753ef2cecc2d51e12",
+    "vllm/_flashkda_C.abi3.so": "597280f449d24ba2cced339ec06bd5c38e893d4d0c1ecafe9a6b91faaf60bdd3",
+    "vllm/_moe_C_stable_libtorch.abi3.so": "ac439d5c44957521ea4afb6e7f5d77851989bd3b75147ceee6a5cef9cf122049",
+    "vllm/cumem_allocator.abi3.so": "574263a2f6748ae215ce3c42803d11bfc21826cfb8f018b6b612bf2142d709e7",
+    "vllm/fs_io_C.abi3.so": "1857e198d32c1ca6a250b5a98e78915a475fd7ed5f4ed6d4f2cb2cb5db19b381",
+    "vllm/spinloop.abi3.so": "13e579b720a6fcd8eef835c2560b8ebe1bc48d067573839a3b37b35d91fb85d3",
+    "vllm/third_party/deep_gemm/_C_extension.abi3.so": "723b9653ac8304633c05fd81d2ea62d99911c97383908d84063879fc3e72e096",
+    "vllm/vllm_flash_attn/_vllm_fa2_C.abi3.so": "3081d21e4588e528716bd7ffa2b69bf26480341779bb36afa94a82bd886e56f3",
+    "vllm/vllm_flash_attn/_vllm_fa3_C.abi3.so": "25951019f802f797d8996602ee7bce3f0675ef3bab0a16c9e93f1ea14e5a4c05"
+  },
+  "before": {
+    "mode": "before",
+    "training_feature_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+    "altered_feature_sha256": "ddf04ce04a59093f4769b4ace63830c1c11cb65a5e1d9d0721f58c85db1d5680",
+    "candidate_version_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+    "training_target": 6105,
+    "altered_target": 6106,
+    "original": "reached backend constructor",
+    "altered": "reached backend constructor",
+    "gpu_workers_started": 0,
+    "pinned_manifest_path_rereads": null,
+    "tensor_rows": [
+      "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+      "e1cf5abbb6a70da563b9d7e3c93fbd45329821a9fbae28573d890059f872d158"
+    ],
+    "altered_payload_refused": false
+  },
+  "after": {
+    "mode": "after",
+    "training_feature_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+    "altered_feature_sha256": "ddf04ce04a59093f4769b4ace63830c1c11cb65a5e1d9d0721f58c85db1d5680",
+    "candidate_version_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+    "training_target": 6105,
+    "altered_target": 6106,
+    "original": "reached backend constructor",
+    "altered": "Held-out features differ from the training checkpoint",
+    "gpu_workers_started": 0,
+    "pinned_manifest_path_rereads": 0,
+    "tensor_rows": [
+      "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+      "e1cf5abbb6a70da563b9d7e3c93fbd45329821a9fbae28573d890059f872d158"
+    ],
+    "altered_payload_refused": true
+  },
+  "training_repeat": {
+    "first": {
+      "file_hashes": {
+        "adapter_model.safetensors": "4fd75989af83e6bd1cbff55a23e8fc676ecdf064a91a0ab11d2fb8b97d3b3b7e",
+        "adapter_config.json": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "optimizer.safetensors": "adf159f72f52e14f192d1dd32eb0c4954aff3d36b59e4844930faec79e2660ff"
+      },
+      "holdout_after": [
+        4.56303596496582,
+        1.7444959878921509
+      ],
+      "completed_steps": 1
+    },
+    "full": {
+      "file_hashes": {
+        "adapter_model.safetensors": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "adapter_config.json": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "optimizer.safetensors": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d"
+      },
+      "holdout_after": [
+        4.315890312194824,
+        1.7577394247055054
+      ],
+      "completed_steps": 2
+    },
+    "resumed": {
+      "file_hashes": {
+        "adapter_model.safetensors": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "adapter_config.json": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+        "optimizer.safetensors": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d"
+      },
+      "holdout_after": [
+        4.315890312194824,
+        1.7577394247055054
+      ],
+      "completed_steps": 2
+    }
+  },
+  "controls_sha256": "168200bb77009932781913b35400a214d5de9a2f700ccfb7a4068574fc93f365",
+  "working_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-pinned-fixtures.Zrvc67",
+  "scope": "CPU probes using saved BF16 features and independent rows. The vLLM constructor was intercepted and no GPU adapter was activated.",
+  "commands": [
+    "CUDA_VISIBLE_DEVICES=-1 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-pinned-fixtures.Zrvc67/check.py before /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e.json 022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76 FRESH_OUTPUT",
+    "CUDA_VISIBLE_DEVICES=-1 bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-pinned-fixtures.Zrvc67/env.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-pinned-fixtures.Zrvc67/check.py after /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e.json 022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76 FRESH_OUTPUT",
+    "bash /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-pinned-fixtures.Zrvc67/train-compare.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features FRESH_JOBS"
+  ]
+}

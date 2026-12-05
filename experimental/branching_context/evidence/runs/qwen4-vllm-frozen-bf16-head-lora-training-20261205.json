@@ -1,0 +1,119 @@
+{
+  "work_directory": "vllm-bf16-torch-lora.QItzyK",
+  "frozen": {
+    "verified_shards": 33,
+    "verified_shard_bytes": 113646722552,
+    "model_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "config_and_tokenizer_verified": true
+  },
+  "feature_manifest_sha256": "2aa8c0325a175615b1660a31490512376fe26ad50da0e1938ceb06e506ef3902",
+  "feature_payload_sha256": "a705b2338490b17f69ecac8bc859bbed106c796be97dde29a69fccc21aebac50",
+  "fixture_sha256": "f7fdb5d5a7b1bf7b50148860881f417ef5cd9f11919df5296abfa51bc0f02c52",
+  "recipe": {
+    "engine": "torch.optim.AdamW",
+    "torch": "2.14.0+cu132",
+    "seed": 1729,
+    "lr": 0.002,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.0,
+    "rank": 8,
+    "alpha": 8,
+    "compute": "bf16",
+    "optimizer_dtype": "fp32",
+    "threads": 1
+  },
+  "completed": {
+    "first": {
+      "steps": 1,
+      "version_sha256": "97241cda7e6c5084e5c1d16a56c07e0522e972af97f4cc4079c99940950b2af2",
+      "weight_sha256": "4fd75989af83e6bd1cbff55a23e8fc676ecdf064a91a0ab11d2fb8b97d3b3b7e",
+      "optimizer_sha256": "adf159f72f52e14f192d1dd32eb0c4954aff3d36b59e4844930faec79e2660ff",
+      "config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+      "state_sha256": "255bffcfbc3bc95cabc4d757e93bdec8d936f8f55db1dc3352a0ccfcf428b5c4",
+      "parent": null
+    },
+    "full": {
+      "steps": 2,
+      "version_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+      "weight_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+      "optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+      "config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+      "state_sha256": "928106eaeefa35b83a53491dfe4520646a9f4b1b8a490e1c416f39935638d17c",
+      "parent": null
+    },
+    "resumed": {
+      "steps": 2,
+      "version_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+      "weight_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+      "optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+      "config_sha256": "05609a371cf0f6b4a964953e473f98b7d96fb96bc5bcbb4ad914a8e05943887e",
+      "state_sha256": "0507049458a48d475cbbf2e57692a8cb32e846dd0ece4849f2eaf047fb01f103",
+      "parent": "97241cda7e6c5084e5c1d16a56c07e0522e972af97f4cc4079c99940950b2af2"
+    }
+  },
+  "metrics": {
+    "train_before": [
+      4.7331695556640625,
+      4.644296169281006
+    ],
+    "holdout_before": [
+      4.665450096130371,
+      1.757643222808838
+    ],
+    "updates": [
+      {
+        "step": 1,
+        "example": 0,
+        "before": 4.7331695556640625,
+        "after": 4.652469635009766
+      },
+      {
+        "step": 2,
+        "example": 1,
+        "before": 4.542213439941406,
+        "after": 4.182071208953857
+      }
+    ],
+    "train_after": [
+      4.399543762207031,
+      4.182071208953857
+    ],
+    "holdout_after": [
+      4.315890312194824,
+      1.7577394247055054
+    ]
+  },
+  "controls": {
+    "identical_retry": true,
+    "changed_seed_refused": true,
+    "reordered_data_refused": true,
+    "corrupted_moments_refused": true,
+    "corrupted_adapter_refused": true,
+    "incorrect_version_hash_refused": true,
+    "only_completed_state_published": true,
+    "serving_without_optimizer_verified": true
+  },
+  "feature_capture_source": {
+    "vllm_commit": "0fa0fb82e0625358b1afdfde13f96d9799fe2523",
+    "pcc_commit": "4706829492b722eb997a96f8d47ba65670b87929",
+    "verified": {
+      "vllm": 3855,
+      "pcc": 451
+    }
+  },
+  "runtime_files_by_revision": {
+    "82e94a1dc3e1437232c99261d743cd94738516ae": {
+      "tools/pcc_native_training.py": "f50b53e66264be8a849d6b1dbcf57e0a5b2a8a9f7cad437f9b4049ba2e28e5c1",
+      "tools/qwen4_pytorch_lora.py": "2c91b713d7901e94cd8747ad934fb416d018dfb21109cca2ac6b158d5e7d35b7",
+      "tools/test_qwen4_pytorch_lora.py": "2cb10724f23937bd199edad1bd3b98e8fd98ff0feb54196277aaf591403dbdff"
+    },
+    "0fa0fb82e0625358b1afdfde13f96d9799fe2523": {
+      "tools/pcc/lora_features.py": "5313d877c27f8b6f68e724a3485db3e67381d9d292fc754c81d8fad1fb0661f1",
+      "tools/pcc/torch_reference.py": "d139e4139153ccff3a539ae1ca7d4975c80c570be74850643c45234a80a08a67"
+    }
+  }
+}

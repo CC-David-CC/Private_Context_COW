@@ -165,8 +165,6 @@ def finalize_candidate(versions,base,candidate,mode,receipt,*,checkpoint_weights
             raise ValueError('Candidate differs from the pinned immutable checkpoint')
         base_hash=checkpoint_weights_sha256
     identity=sha256(candidate)
-    versions=Path(versions);versions.mkdir(parents=True,exist_ok=True)
-    destination=versions/(identity+'.json')
     value=dict(schema=1,mode=mode,base_sha256=base_hash,candidate_sha256=identity,
                candidate_path=str(candidate),promoted=False,receipt=copy.deepcopy(receipt))
     if receipt.get('optimizer','sgd')!='sgd':
@@ -174,6 +172,16 @@ def finalize_candidate(versions,base,candidate,mode,receipt,*,checkpoint_weights
         state=read_optimizer_state(checkpoint['path'],checkpoint['sha256'])
         if state['model_sha256']!=identity:raise ValueError('Optimizer state belongs to different candidate weights')
         value.update(optimizer_state_path=checkpoint['path'],optimizer_state_sha256=checkpoint['sha256'],optimizer_completed_steps=state['completed_steps'])
+    return publish_candidate_version(versions,value)
+
+
+def publish_candidate_version(versions,value):
+    identity=value['candidate_sha256']
+    if (value.get('schema')!=1 or value.get('promoted') is not False
+            or not re.fullmatch('[0-9a-f]{64}',identity)):
+        raise ValueError('Expected a completed unpromoted candidate')
+    versions=Path(versions);versions.mkdir(parents=True,exist_ok=True)
+    destination=versions/(identity+'.json')
     # Exclusive creation: a duplicate training completion reads/reconciles this
     # version rather than silently overwriting it or issuing another update.
     temporary=versions/('.pending-'+uuid.uuid4().hex+'.json')
@@ -183,12 +191,13 @@ def finalize_candidate(versions,base,candidate,mode,receipt,*,checkpoint_weights
             stream.flush();os.fsync(stream.fileno())
         # Publish a complete manifest without replacing an existing version.
         os.link(temporary,destination)
-        if os.name=='posix':
-            fd=os.open(versions,os.O_RDONLY|os.O_DIRECTORY)
-            try:os.fsync(fd)
-            finally:os.close(fd)
     finally:
         if temporary.exists():temporary.unlink()
+    # Persist the final link and the removal of its temporary name together.
+    if os.name=='posix':
+        fd=os.open(versions,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
     return value
 
 def validate_training_budget_request(request):

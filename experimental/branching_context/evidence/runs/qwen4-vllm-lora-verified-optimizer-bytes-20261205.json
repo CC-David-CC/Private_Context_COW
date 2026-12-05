@@ -1,0 +1,126 @@
+{
+  "host": "llm-60",
+  "work_directory": "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu",
+  "runtime": {
+    "vllm_commit": "414c92a039e81d6c7e12423a00a2fd4ee46652ac",
+    "pcc_commit": "2ae2ef9a6378aa91d8de92473992ed211e710b6b",
+    "verified": {
+      "vllm": 3860,
+      "pcc": 453
+    }
+  },
+  "matching_native_libraries": 9,
+  "training": {
+    "scope": "CPU BF16 training, artifact selection and optimizer restart with the real frozen features. No vLLM serving.",
+    "input_version": "97241cda7e6c5084e5c1d16a56c07e0522e972af97f4cc4079c99940950b2af2",
+    "saved_update": 1,
+    "same_open_counts": {
+      "optimizer_restart": {
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/4fd75989af83e6bd1cbff55a23e8fc676ecdf064a91a0ab11d2fb8b97d3b3b7e.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/checkpoint.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/adapter_config.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/adapter_model.safetensors": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/optimizer.safetensors": 1
+      },
+      "weights_only": {
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/versions/4fd75989af83e6bd1cbff55a23e8fc676ecdf064a91a0ab11d2fb8b97d3b3b7e.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/checkpoint.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/adapter_config.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/real-jobs/first/adapter_model.safetensors": 1
+      },
+      "frozen_features": {
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features/features.json": 1,
+        "/mnt/fast_cache/models/Qwen4-35B-A3B/tiktoken.model": 1,
+        "/mnt/fast_cache/models/Qwen4-35B-A3B/config.json": 1,
+        "/mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features/features.safetensors": 1
+      }
+    },
+    "all_saved_masters_and_moments_exact": true,
+    "all_three_training_results_match_original": {
+      "full": {
+        "candidate_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "completed_steps": 2
+      },
+      "first": {
+        "candidate_sha256": "4fd75989af83e6bd1cbff55a23e8fc676ecdf064a91a0ab11d2fb8b97d3b3b7e",
+        "optimizer_sha256": "adf159f72f52e14f192d1dd32eb0c4954aff3d36b59e4844930faec79e2660ff",
+        "completed_steps": 1
+      },
+      "resumed": {
+        "candidate_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+        "optimizer_sha256": "cd06e98bc25ef659bb788a7ff147de2a2ac2f275392a0e9dd82a0c95e54e134d",
+        "completed_steps": 2
+      }
+    },
+    "heldout_losses": [
+      4.315890312194824,
+      1.7577394247055054
+    ],
+    "checked_source_sha256": {
+      "pcc/tools/qwen4_pytorch_lora.py": "cfcb4cd50281e48a50861d2399bbe05c2d216de19ad78e05e896b626d3e8748b",
+      "tools/pcc/lora_recovery_probe.py": "e33ec867957736cc7c296776b267e6f7dae1b9efd903643da5292dc9500da817"
+    }
+  },
+  "checks": {
+    "identical_retry": true,
+    "retry_synced_both_directories": true,
+    "changed_seed_refused": true,
+    "reordered_data_refused": true,
+    "corrupted_moments_refused": true,
+    "corrupted_adapter_refused": true,
+    "incorrect_version_hash_refused": true,
+    "only_completed_state_published": true,
+    "serving_without_optimizer_verified": true,
+    "loaded_weights_retain_verified_bytes": true
+  },
+  "crash": {
+    "recovered_before_directory_fsync": [
+      "jobs",
+      "versions"
+    ]
+  },
+  "frozen_heldout_reference": {
+    "training_manifest_sha256": "022b2a689ceee30c7ac942e1d8c7dfd4210e337cc9e25be4784d6b6c0250ba76",
+    "factors_sha256": "d7df803c87fd9566c706449e82bff9bc9d4f230417be33d40e271a2d2f13f78e",
+    "base_weights_sha256": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+    "case_sha256": "f7fdb5d5a7b1bf7b50148860881f417ef5cd9f11919df5296abfa51bc0f02c52",
+    "max_abs_limit": 0.05,
+    "rms_limit": 0.005,
+    "heldout": [
+      {
+        "prefix_tokens": 14,
+        "prefix_ids_le32_sha256": "e9daebb28f4e2a2d73853d350b6a62deb60c61eee45c25f9a6a527076509857c",
+        "logits": 248320,
+        "base_sha256": "c5907be8dbdae624087bc15f78bd74b98cb5343c1c88daf967a71349cb6b60aa",
+        "expected_sha256": "42af8252721be38e0fef28016cac1e8f5b210aa1c6aa630b08b2e4c96a0c8eda",
+        "changed_from_base": 236719,
+        "max_abs_from_base": 0.1875,
+        "rms_from_base": 0.09846457101312034,
+        "expected_top": 264,
+        "heldout_cross_entropy": 4.315890312194824
+      },
+      {
+        "prefix_tokens": 10,
+        "prefix_ids_le32_sha256": "7de520a1257d30d4e6f286f107c4139f92964365aba67413aad4c2005b31a4da",
+        "logits": 248320,
+        "base_sha256": "bfa4105bf9525cb721d5e406a43b048ddfaa833a337909294bb4e3bd70760b59",
+        "expected_sha256": "e1cf5abbb6a70da563b9d7e3c93fbd45329821a9fbae28573d890059f872d158",
+        "changed_from_base": 232767,
+        "max_abs_from_base": 0.140625,
+        "rms_from_base": 0.06870926966469547,
+        "expected_top": 1441,
+        "heldout_cross_entropy": 1.7577394247055054
+      }
+    ],
+    "rows_file_sha256": "fab6cd54f578787caf3d41676895657bab8221b8276138f6aeca68f46f90d73c"
+  },
+  "commands": [
+    "cd /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu",
+    "bash train-compare.sh /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu/jobs",
+    "CUDA_VISIBLE_DEVICES=-1 bash env.sh -m tools.test_qwen4_pytorch_lora /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu/jobs",
+    "CUDA_VISIBLE_DEVICES=-1 bash env.sh -m tools.test_qwen4_pytorch_lora /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK/features /mnt/fast_cache/work/pcc-qwen4-integration/vllm-lora-verified-bytes.q727tu/jobs --crash-publication",
+    "CUDA_VISIBLE_DEVICES=-1 bash env.sh verify-consumed.py /mnt/fast_cache/work/pcc-qwen4-integration/vllm-bf16-torch-lora.QItzyK"
+  ],
+  "probe_syntax_and_imports_verified": true
+}
