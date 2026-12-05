@@ -1,0 +1,261 @@
+{
+  "original_directory": "vllm-grouped-million.VFjYlD",
+  "controls_directory": "vllm-qsa-query-partition.yf8f1ykf",
+  "trace_directory": "vllm-long-fp8-row-trace.qw_nka_w",
+  "source": {
+    "vllm_commit": "cc91a59ddf4e6696401ecaf9842362f2ec18816f",
+    "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "query_rows": 4099,
+  "old_query_batches": [
+    2046,
+    2046,
+    7
+  ],
+  "balanced_query_batches": [
+    1367,
+    1367,
+    1365
+  ],
+  "cases": {
+    "nvfp4": {
+      "baseline_max": 2.54248046875,
+      "baseline_rms": 0.46492278474679827,
+      "balanced_max": 0.0,
+      "balanced_rms": 0.0,
+      "balanced_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3",
+      "torch_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3",
+      "unbalanced_sha256": "5aad197a920de46d1a7d19a5923d4fba5329f9c56e635a02306fd36da6d32d3c"
+    },
+    "auto": {
+      "baseline_max": 3.609375,
+      "baseline_rms": 0.649248816977372,
+      "balanced_max": 0.0,
+      "balanced_rms": 0.0,
+      "balanced_sha256": "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad",
+      "torch_sha256": "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad",
+      "unbalanced_sha256": "3a9c5ecf49c3202ae81b6a6559b4f5d8fd0ddcc16cade660f3d2b1468e640a4f"
+    }
+  },
+  "first_measured_changed_module": {
+    "layer": 3,
+    "module": "ReferenceQSA",
+    "x": {
+      "changed": 0,
+      "first": null
+    },
+    "y": {
+      "changed": 1,
+      "first": 4097
+    }
+  },
+  "sparse_selections": [
+    {
+      "layer": 3,
+      "changed": 0,
+      "first": null,
+      "first_differing_groups": []
+    },
+    {
+      "layer": 7,
+      "changed": 1,
+      "first": 4097,
+      "first_differing_groups": [
+        227,
+        249,
+        685,
+        810,
+        832,
+        924,
+        1014,
+        1017
+      ]
+    },
+    {
+      "layer": 11,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        352,
+        407,
+        671,
+        704,
+        718,
+        737,
+        740,
+        803,
+        839,
+        905
+      ]
+    },
+    {
+      "layer": 15,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        44,
+        67,
+        72,
+        88,
+        124,
+        374,
+        467,
+        557,
+        682,
+        687,
+        750,
+        755,
+        794,
+        877
+      ]
+    },
+    {
+      "layer": 19,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        3,
+        19,
+        44,
+        62,
+        99,
+        102,
+        110,
+        193,
+        199,
+        330,
+        358,
+        452,
+        556,
+        608,
+        660,
+        737,
+        795,
+        828
+      ]
+    },
+    {
+      "layer": 23,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        77,
+        132,
+        146,
+        407,
+        451,
+        539,
+        572,
+        575,
+        608,
+        619,
+        663,
+        704,
+        729,
+        817,
+        948,
+        990
+      ]
+    },
+    {
+      "layer": 27,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        47,
+        63,
+        85,
+        102,
+        107,
+        139,
+        146,
+        183,
+        228,
+        241,
+        260,
+        286,
+        299,
+        330,
+        332,
+        359,
+        376,
+        388
+      ]
+    },
+    {
+      "layer": 31,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        63,
+        122,
+        133,
+        144,
+        186,
+        216,
+        231,
+        255,
+        277,
+        296,
+        359,
+        431,
+        546,
+        557,
+        579,
+        601,
+        629,
+        649
+      ]
+    },
+    {
+      "layer": 35,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        51,
+        172,
+        222,
+        288,
+        304,
+        414,
+        480,
+        717,
+        805,
+        857,
+        918,
+        957
+      ]
+    },
+    {
+      "layer": 39,
+      "changed": 2,
+      "first": 4097,
+      "first_differing_groups": [
+        7,
+        58,
+        91,
+        102,
+        128,
+        143,
+        293,
+        304,
+        392,
+        403,
+        414,
+        432,
+        436,
+        480,
+        546,
+        564,
+        586,
+        608
+      ]
+    }
+  ],
+  "verified_module_inputs_and_outputs": 81,
+  "row_hash_capture_sha256": "7958dec210eb0c2fa613e4b85837bdc6fbef8e2fd28fe4d80132b90d21491a9d"
+}

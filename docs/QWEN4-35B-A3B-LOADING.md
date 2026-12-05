@@ -1058,6 +1058,17 @@ single batch changed the maximum comparison error to 2.578125 and RMS to
 [Matched and single-batch full-vocabulary comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-matched-chunk-prefill-20261205.json)
 [vLLM check-in 08](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/08-million-token-agents.md)
 
+On a separate 4,099-token prefill, the memory-bounded vLLM attention
+path read one shared KV head at a time. The original three query batches
+contained 2,046, 2,046 and seven rows. The first measured difference was
+at position 4,097 in layer three. All 4,099 inputs and selected sparse
+groups matched at that layer. Dividing the same queries into 1,367, 1,367
+and 1,365 rows preserved the temporary memory limit and reproduced all
+248,320 independent Torch logits. The original maximum and RMS errors
+were 2.54248 and 0.464923 with NVFP4 KV, and 3.609375 and 0.649249
+with BF16 KV. Both pairs fell to zero in the two GPU controls.
+[Full-vocabulary rows and layer-by-layer sparse selections](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-balanced-attention-4099-20261205.json)
+
 ### Progressive long-context recovery
 
 The FP8 worker used GPU-resident n-grams, FP16 attention K/V, FP8 indexer
