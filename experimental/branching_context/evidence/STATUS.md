@@ -1,3 +1,11 @@
+The vLLM reference engine matched all nine complete depth-zero rows in
+16 greedy text cases across BF16 and FP8, 67 and 2,055 input tokens,
+and MTP depths zero through three. Four depth-three checkpoints reopened
+after a draft rejection with zero prefix forwards. Each fresh worker
+matched every subsequent verified row and acceptance decision. The PCC
+service still exposes depth zero while cancellation and fork behavior are
+under qualification. [GPU receipt](runs/qwen4-vllm-reference-mtp-20261205.json)
+
 Both vLLM reference profiles passed the bounded two-frame video workflow.
 The authenticated PCC upload supplied the video ID to BranchWrite for
 streaming, cancellation, fork and restart. Each 108-position root matched

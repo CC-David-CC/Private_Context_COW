@@ -442,6 +442,25 @@ both original payloads. The corruption control flipped a single byte in
 each numerical file while preserving its length.
 [vLLM video receipt](../experimental/branching_context/evidence/runs/qwen4-vllm-branchwrite-video-20261205.json)
 
+### vLLM reference MTP
+
+The public vLLM engine used the official draft model at depths one
+through three. Both weight formats matched their depth-zero greedy IDs
+and all nine full rows at 67 and 2,055 prompt tokens. Each prompt
+frontier also matched independent Torch. The reference target verifies
+each draft with the same one-token arithmetic and attention length as
+depth zero. With synchronous scheduling, the accepted length selects the
+recurrent state for the next native verification window.
+
+The depth-three worker can restore the target and draft after a rejected
+proposal in a new process. The saved state includes the accepted length
+and pending proposals. The fix to restore the original prompt length
+separately from sampled IDs was necessary for the long FP8 fixture.
+Positive-depth streaming, cancellation and durable forks through the PCC
+API are still under qualification.
+[GPU measurements and window hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-reference-mtp-20261205.json)
+[vLLM check-in 06](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/06-vllm-mtp.md)
+
 ### Native MTP draft and greedy verification
 
 The opt-in `--mtp-device` model plan uploads the trained one-layer draft
