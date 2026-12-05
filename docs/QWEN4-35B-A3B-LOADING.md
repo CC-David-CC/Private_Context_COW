@@ -802,6 +802,18 @@ next forward. The third forward changed the greedy choice. The native
 Strata paired E4M3 conversion above retained its existing reduction order.
 [vLLM cache and expert comparisons](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/04-persistent-recovery.md#locating-the-optimized-fp8-discrepancy)
 
+A separate prefill control on the same official FP8 checkpoint changed
+only the routed experts in the vLLM reference worker. With the ordinary
+Triton routed expert path, the 2,055-token frontier differed from Torch
+by 2.52344 maximum and 0.44698 RMS. At 67 tokens those errors were
+2.75928 and 0.45446. Each comparison retained the same top token.
+The native Strata worker uses FP32 activations and accumulates the scaled
+expert weights in FP32. The vLLM FP8 reference also quantizes the expert
+inputs and intermediate activations. The independent comparisons follow
+each worker's respective precision settings.
+[GPU measurements and full-row hashes](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-prefill-routed-20261205.json)
+[vLLM prefill control](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/04-persistent-recovery.md#isolating-routed-experts-during-fp8-prefill)
+
 ### Dense BF16 projection on Blackwell
 
 The single-token dense projection now initializes the unused lanes of its

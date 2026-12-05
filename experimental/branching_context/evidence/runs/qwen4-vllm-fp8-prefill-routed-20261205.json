@@ -1,0 +1,62 @@
+{
+  "host": "llm-60",
+  "run": "vllm-fp8-prefill-routed.py1r2j",
+  "vllm_commit": "a6a073f168d2d2f6bfee9ce70298bd17228b60da",
+  "checkpoint": "Qwen4-35B-A3B-FP8",
+  "profile": {
+    "kv": "BF16",
+    "indexer": "E4M3",
+    "expert_scales": "FP32",
+    "expert_backend": "triton",
+    "stable_indexer_topk": "torch",
+    "gdn_prefill": "triton",
+    "mtp_depth": 0,
+    "ple": "GPU"
+  },
+  "commands": [
+    "bash run.sh",
+    "bash control.sh"
+  ],
+  "change": "ReferenceMoE uses the ordinary routed expert implementation for multi-token calls. The shared expert, recurrent layers, attention and single-token arithmetic keep the reference implementation.",
+  "source_sha256": {
+    "control": "3876bfa2149f610a797a8724bf0f3f901f860276ccbf1dc297924b4a395ef3bb",
+    "routed": "1e32461758c7e0cf1565f2418777719678e54c1619a227e4462608bded7abe97"
+  },
+  "limits": {
+    "max_abs": 0.05,
+    "rms": 0.005
+  },
+  "results": [
+    {
+      "positions": 67,
+      "logits": 248320,
+      "unmodified_worker_pid": 1462386,
+      "routed_worker_pid": 1461172,
+      "torch_and_unmodified_sha256": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82",
+      "routed_sha256": "96e3843f3726522b8ce7c8b595c98f29eea05279d5528c1120b9b925e133249d",
+      "original_max_abs": 0.0,
+      "original_rms": 0.0,
+      "routed_max_abs": 2.75927734375,
+      "routed_rms": 0.4544574101974582,
+      "absolute_error_above_limit": 225001,
+      "torch_top_id": 123,
+      "routed_top_id": 123
+    },
+    {
+      "positions": 2055,
+      "logits": 248320,
+      "unmodified_worker_pid": 1461773,
+      "routed_worker_pid": 1460762,
+      "torch_and_unmodified_sha256": "afa827947fa4a98075d366a4e2b7d62233fa4c439422e66b9489cc0da6c05c05",
+      "routed_sha256": "5adf8a0bc19f0acd5a91ba43dd751590941935d2657aa441b2f7cd55b8f18195",
+      "original_max_abs": 0.0,
+      "original_rms": 0.0,
+      "routed_max_abs": 2.5234375,
+      "routed_rms": 0.44698205133772645,
+      "absolute_error_above_limit": 224666,
+      "torch_top_id": 400,
+      "routed_top_id": 400
+    }
+  ],
+  "scope": "Two original prefill frontiers. The 139.95 tokens/s profile uses different kernels and cache settings. This experiment did not time decode."
+}
