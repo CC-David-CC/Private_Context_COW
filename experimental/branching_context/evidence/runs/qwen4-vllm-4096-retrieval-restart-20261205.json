@@ -1,0 +1,44 @@
+{
+  "prefix_tokens": 3584,
+  "prefix_sha256": "1ef2d4a6c54c5efcd54579322372017cf2dab5f3283870a4419802f29ab8c081",
+  "capacity": 4096,
+  "execution_profile_id": "7e518c3ffd221cb18b34952c471e2317b7a7367245540b681d0faa790444e225",
+  "chunk": 4096,
+  "kv_cache_dtype": "nvfp4",
+  "prefill_seconds": 12.221820797771215,
+  "saved_row": "16760b5ad7eced9b472dad9c9790b8ca9219f08c421244bf727590bb559157e2",
+  "excluded_eog": [
+    248044,
+    248046
+  ],
+  "checkpoint_seconds": 0.33983672596514225,
+  "payload_bytes": 130443176,
+  "warm_prefix_forwards": 3584,
+  "source": {
+    "vllm_commit": "8ced906c0b6b7ed73624ceecf4654d962608840d",
+    "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "work_directory": "vllm-long-mask.5gxff2",
+  "payload_sha256": "85f360d6fe3c3989f9b8cbe85b30490e2d9ec982030b4643d86708c7fc2d484a",
+  "capture_worker": 1646636,
+  "fresh_worker": 1648915,
+  "restore_seconds": 0.24742694897577167,
+  "cold_prefix_forwards": 0,
+  "continuation": {
+    "terminal_row": "fcced47b0cb63fccf55a88c6ad70041bfe32b0798f1b194a814f940522f8650f",
+    "retrieval": {
+      "Orchard": true,
+      "Cape": true,
+      "Basin": true
+    },
+    "next_position_refused": true,
+    "committed": 512
+  },
+  "token_ids_le32_sha256": "335738ecdcb66f72f8f47c36f992bf6fbf0b8aea6013c0370936965cf4119f9c",
+  "capture_continuation_seconds": 50.95982902869582,
+  "cold_continuation_seconds": 19.76055264333263
+}

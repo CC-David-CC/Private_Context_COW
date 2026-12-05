@@ -1010,6 +1010,36 @@ to 6.942 seconds. The 25 active round intervals totaled 171.55 seconds.
 The store retained 101 canonical snapshots across five unique native payloads
 and released all outstanding pins and reservations.
 
+### vLLM four-agent sharing and retrieval
+
+On the official FP8 checkpoint, vLLM consumed one 16,384-token prompt in
+49.03 seconds. Four simultaneous authenticated branches each retrieved their
+assigned value. Each branch added 16 input and 64 output tokens. The worker
+recorded exactly 320 additional forwards, zero repeated prefix forwards and
+13.40 generated tokens/s across the four requests. The root and four branch
+heads shared 89,886,720 bytes of physical pages. Each also had 115,568,640
+private bytes. Device memory was 88,909 MiB after creating the root and
+after all four requests finished. The per-client timings and a readback of
+all five checkpoint digests are in the receipt.
+[Four-agent sharing and timing](../experimental/branching_context/evidence/runs/qwen4-vllm-four-agent-sharing-20261205.json)
+
+A separate NVFP4 KV worker consumed 3,584 positions and generated 512. A
+fresh worker restored the 130,443,176-byte payload in 0.247 s, with zero
+prefix forwards. Both retrieved all three requested values, matched every
+output ID and the full terminal row, and refused a position past 4,096.
+At 1,048,576 positions, workers have demonstrated sufficient cache
+allocation. Retrieval and cold restart at that length remain open.
+[4,096-position disk restart](../experimental/branching_context/evidence/runs/qwen4-vllm-4096-retrieval-restart-20261205.json)
+[Million-position cache allocation](../experimental/branching_context/evidence/runs/qwen4-vllm-million-position-capacity-20261205.json)
+
+The corrected reference worker and independent cached Torch produced identical
+full rows at 67 and 2,055 tokens with matching batch boundaries. At 2,055
+tokens, switching Torch from the worker's 1,024 + 1,024 + 7 schedule to a
+single batch changed the maximum comparison error to 2.578125 and RMS to
+0.466539. The checkpoint records its actual prefill batches.
+[Matched and single-batch full-vocabulary comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-matched-chunk-prefill-20261205.json)
+[vLLM check-in 08](https://github.com/CC-David-CC/vllm/blob/pcc-qwen4-durable-restore/checkins/08-million-token-agents.md)
+
 ### Progressive long-context recovery
 
 The FP8 worker used GPU-resident n-grams, FP16 attention K/V, FP8 indexer

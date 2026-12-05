@@ -1,0 +1,186 @@
+{
+  "worker": 1642109,
+  "profile": "8fb81f6720d3d4abb4893f0db8eb24e9697946a968d9094f7e69594fe1e0c228",
+  "prefix_tokens": 16384,
+  "prefix_sha256": "f847a523eb0dc7b348b4a114caf96a970b29d05bd996243ee493a40a17591cd4",
+  "root": "193d2e9fabc4cbe3decef847fbceff0ee62c2c22113d2901da44d31d4bad8e9f",
+  "root_seconds": 49.02963789738715,
+  "root_forwards": 16384,
+  "suffix_and_output_forwards": 320,
+  "gpu_mib_after_root": [
+    88909
+  ],
+  "gpu_mib_after_agents": [
+    88909
+  ],
+  "ownership": {
+    "snapshot_bytes": [
+      205455360,
+      205455360,
+      205455360,
+      205455360,
+      205455360
+    ],
+    "exclusive_bytes": [
+      115568640,
+      115568640,
+      115568640,
+      115568640,
+      115568640
+    ],
+    "bytes_by_owner_count": {
+      "1": 577843200,
+      "5": 89886720
+    },
+    "physical_bytes": 667729920,
+    "physical_ranges": 52
+  },
+  "root_counters": {
+    "forward_tokens": 16384,
+    "consumed_tokens": 16384,
+    "mtp_proposed": 0,
+    "mtp_accepted": 0,
+    "images": 1,
+    "free_pages": 2166,
+    "frontier_rows_exported": 1,
+    "reference_expert_graphs_at_open": 40
+  },
+  "terminal_counters": {
+    "forward_tokens": 16704,
+    "consumed_tokens": 16704,
+    "mtp_proposed": 0,
+    "mtp_accepted": 0,
+    "images": 5,
+    "free_pages": 2130,
+    "frontier_rows_exported": 9,
+    "reference_expert_graphs_at_open": 40
+  },
+  "aggregate_output_tokens_per_second": 13.399619980988128,
+  "agents": [
+    {
+      "branch": "Orchard",
+      "snapshot": "665a84d72ff4da1becc713c04c0f235a685fcad84e003e34f333649218cf1113",
+      "retrieved": true,
+      "ttft_ms": 16127.956511918455,
+      "latency_ms": 19103.39490091428,
+      "counters": {
+        "forward_tokens": 80,
+        "consumed_tokens": 80,
+        "mtp_proposed": 0,
+        "mtp_accepted": 0,
+        "images": 1,
+        "free_pages": -9,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "prefix_forwards": 0,
+      "suffix_tokens": 16,
+      "output_tokens": 64,
+      "answer_sha256": "1e096bdd1a4371b18c81e23b8e890dcfe9f0250d5cd394f958c0858790d24920"
+    },
+    {
+      "branch": "Cape",
+      "snapshot": "557d4fa3e2cb96cee3635b118fdbdcf8cb0b8cd5eef8236e7f3a416583b1f242",
+      "retrieved": true,
+      "ttft_ms": 1774.3976367637515,
+      "latency_ms": 8575.006087776273,
+      "counters": {
+        "forward_tokens": 80,
+        "consumed_tokens": 80,
+        "mtp_proposed": 0,
+        "mtp_accepted": 0,
+        "images": 1,
+        "free_pages": -9,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "prefix_forwards": 0,
+      "suffix_tokens": 16,
+      "output_tokens": 64,
+      "answer_sha256": "3d2bb5d900af1488275c688546d29e085af31a67b706d0540a9097c624c45f04"
+    },
+    {
+      "branch": "Basin",
+      "snapshot": "19ca74f5fddaee9d63a33c28e45d7ccab04d3c8f63ec4e7b2e6cc38e316d4cb4",
+      "retrieved": true,
+      "ttft_ms": 12598.021782003343,
+      "latency_ms": 15626.306985039264,
+      "counters": {
+        "forward_tokens": 80,
+        "consumed_tokens": 80,
+        "mtp_proposed": 0,
+        "mtp_accepted": 0,
+        "images": 1,
+        "free_pages": -9,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "prefix_forwards": 0,
+      "suffix_tokens": 16,
+      "output_tokens": 64,
+      "answer_sha256": "dc0997150e9b370f86cff71c213e5e8692cd709f2c099f85c376bf650e2df578"
+    },
+    {
+      "branch": "Copper",
+      "snapshot": "5b06cfc820d454adda09675e5ef7bed2822d15ebce41de4ebd8b09ece8965815",
+      "retrieved": true,
+      "ttft_ms": 9080.531376414001,
+      "latency_ms": 12091.730426065624,
+      "counters": {
+        "forward_tokens": 80,
+        "consumed_tokens": 80,
+        "mtp_proposed": 0,
+        "mtp_accepted": 0,
+        "images": 1,
+        "free_pages": -9,
+        "frontier_rows_exported": 2,
+        "reference_expert_graphs_at_open": 0
+      },
+      "prefix_forwards": 0,
+      "suffix_tokens": 16,
+      "output_tokens": 64,
+      "answer_sha256": "21609c3244e439facbf2fe937ab2c9f2ab094828c02c468f4fb0d3d699f13ce1"
+    }
+  ],
+  "durable_objects": {
+    "archive": {
+      "snapshot": "193d2e9fabc4cbe3decef847fbceff0ee62c2c22113d2901da44d31d4bad8e9f",
+      "payload_sha256": "cacdd49f180740a8f8e7faa51bd83cc353ac5dc092c7641902e5ed15ab7af09b",
+      "frontier_sha256": "92a31917900030e1f5fe2f3128178e1ecdadcbbad54f3a6a5af4893226844792",
+      "consumed": 16384
+    },
+    "Orchard": {
+      "snapshot": "665a84d72ff4da1becc713c04c0f235a685fcad84e003e34f333649218cf1113",
+      "payload_sha256": "5d931c3a23e0269479bed87fb6036181446ddc5f381082e11fbfbeba54c5abd1",
+      "frontier_sha256": "1cc2d51fd5bd985615ec55271bfadc149bf69bb88dab97139ddd601dfa2a1a3a",
+      "consumed": 16464
+    },
+    "Cape": {
+      "snapshot": "557d4fa3e2cb96cee3635b118fdbdcf8cb0b8cd5eef8236e7f3a416583b1f242",
+      "payload_sha256": "4ca83734f2a0940eddf3b3ffc044e3cf53051c09b94fa473d44fcb3570c7ba92",
+      "frontier_sha256": "47337c47ffde416a865d06c77aa937423e0a8d072a088530e9bfd93b67e734fc",
+      "consumed": 16464
+    },
+    "Basin": {
+      "snapshot": "19ca74f5fddaee9d63a33c28e45d7ccab04d3c8f63ec4e7b2e6cc38e316d4cb4",
+      "payload_sha256": "2e3582a4d9748d17abed61bc753d5bbf0e6dc79580cb5a7366a5b377e9dc61bf",
+      "frontier_sha256": "1792bf661d4d1e51470a2122aeff153202c012dc352d6a84c204ada54217a6b2",
+      "consumed": 16464
+    },
+    "Copper": {
+      "snapshot": "5b06cfc820d454adda09675e5ef7bed2822d15ebce41de4ebd8b09ece8965815",
+      "payload_sha256": "6792edb85d8fc9e3049730f810b8656cf46ea792aa40835d71ec8f63e714e0e7",
+      "frontier_sha256": "7c01aaae3b74c6e47ffecd05b2853c57d0d9e117ab4c8fd3aef139c37a774c2b",
+      "consumed": 16464
+    }
+  },
+  "source": {
+    "vllm_commit": "5484dc1c8a29f9ef121e3b997e9701ddc42d7f29",
+    "pcc_commit": "1d76b11c8da842bebe5fdd466fc3a99d8028dd51",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "work_directory": "vllm-qualified-long-agents.4MVj1y"
+}

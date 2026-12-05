@@ -1,0 +1,77 @@
+{
+  "source": {
+    "vllm_commit": "cc91a59ddf4e6696401ecaf9842362f2ec18816f",
+    "pcc_commit": "9af58f26bf1131c5dc352317678dfc397c1cc630",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "work_directory": "vllm-grouped-million.VFjYlD",
+  "cases": [
+    {
+      "worker": 1650077,
+      "depth": 0,
+      "cases": [
+        {
+          "name": "wide",
+          "allowed": 248317,
+          "tokens": [
+            10107,
+            240,
+            10107,
+            240,
+            10107,
+            240
+          ],
+          "sha256": "50ce1218093ec29cd3c5b4119d946ab1ddf79cc0a7702f016aef620de9f42926"
+        },
+        {
+          "name": "even",
+          "allowed": 124158,
+          "tokens": [
+            198,
+            12,
+            198,
+            12,
+            198,
+            12
+          ],
+          "sha256": "ff53bca46495784aca4fa5ee458650dbf60fdc7ccb3e18b63a5812c5de1f73bb"
+        }
+      ]
+    },
+    {
+      "worker": 1650931,
+      "depth": 3,
+      "cases": [
+        {
+          "name": "wide",
+          "allowed": 248317,
+          "tokens": [
+            10107,
+            240,
+            10107,
+            240,
+            10107,
+            240
+          ],
+          "sha256": "50ce1218093ec29cd3c5b4119d946ab1ddf79cc0a7702f016aef620de9f42926"
+        },
+        {
+          "name": "even",
+          "allowed": 124158,
+          "tokens": [
+            198,
+            12,
+            198,
+            12,
+            198,
+            12
+          ],
+          "sha256": "ff53bca46495784aca4fa5ee458650dbf60fdc7ccb3e18b63a5812c5de1f73bb"
+        }
+      ]
+    }
+  ]
+}

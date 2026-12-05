@@ -1,0 +1,169 @@
+{
+  "work_directory": "vllm-native-qsa-reference.1FJ2s1",
+  "source": {
+    "vllm_commit": "7eac3e9e4c6a280221623eb41d86b448fdfd10f3",
+    "pcc_commit": "1d76b11c8da842bebe5fdd466fc3a99d8028dd51",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "cases": {
+    "qsa-auto-67": {
+      "passed": false,
+      "prefix_length": 67,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        123,
+        10107,
+        198,
+        59,
+        29197
+      ],
+      "torch_top5": [
+        123,
+        10107,
+        59,
+        198,
+        29197
+      ],
+      "max_abs": 1.875,
+      "max_abs_limit": 0.05,
+      "rms": 0.3623825065237187,
+      "rms_limit": 0.005,
+      "vllm_sha256": "3b8d32d7ccbcee100d147a0381f2d6c455391df344a2e4e6d7064117a47dc06e",
+      "torch_sha256": "157bd180abbada5f80e462deb01cd793acfc709ba2041d5478f8c5bb2dd23c82"
+    },
+    "qsa-nvfp4-67": {
+      "passed": false,
+      "prefix_length": 67,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        123,
+        10107,
+        198,
+        59,
+        29197
+      ],
+      "torch_top5": [
+        123,
+        10107,
+        198,
+        59,
+        29197
+      ],
+      "max_abs": 2.65234375,
+      "max_abs_limit": 0.05,
+      "rms": 0.4908911237108865,
+      "rms_limit": 0.005,
+      "vllm_sha256": "4c0644effbd7837e730848fe9c479fad33919be16a9cfa63858d62cce442d2ed",
+      "torch_sha256": "6f9b32b7550053fbf18a208f46ba70a8729485003bd3f28e8464cfa31260cb74"
+    },
+    "qsa-auto-2055": {
+      "passed": false,
+      "prefix_length": 2055,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        400,
+        809,
+        68,
+        268,
+        429
+      ],
+      "torch_top5": [
+        400,
+        809,
+        268,
+        68,
+        429
+      ],
+      "max_abs": 2.40625,
+      "max_abs_limit": 0.05,
+      "rms": 0.33574821650208453,
+      "rms_limit": 0.005,
+      "vllm_sha256": "81ce2c3e2050d73dfc95197ec59ddde9ea9a200e2e44492b58c421bf63a74f89",
+      "torch_sha256": "afa827947fa4a98075d366a4e2b7d62233fa4c439422e66b9489cc0da6c05c05"
+    },
+    "qsa-nvfp4-2055": {
+      "passed": false,
+      "prefix_length": 2055,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        400,
+        809,
+        429,
+        302,
+        268
+      ],
+      "torch_top5": [
+        400,
+        809,
+        429,
+        68,
+        268
+      ],
+      "max_abs": 2.671875,
+      "max_abs_limit": 0.05,
+      "rms": 0.5608201973202258,
+      "rms_limit": 0.005,
+      "vllm_sha256": "1dd156d268c6a2021feb64a26dccb3967e39a27f371da0468a5bef0df10ef3a4",
+      "torch_sha256": "e84cf668feafc6381a5f5d40e7d84452b1d73fcc6c77b9f908ac9abc0648e97c"
+    },
+    "qsa-auto-4099": {
+      "passed": false,
+      "prefix_length": 4099,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        198,
+        46135,
+        73272,
+        45221,
+        36062
+      ],
+      "torch_top5": [
+        198,
+        46135,
+        45221,
+        36062,
+        46753
+      ],
+      "max_abs": 3.16015625,
+      "max_abs_limit": 0.05,
+      "rms": 0.4958350069786843,
+      "rms_limit": 0.005,
+      "vllm_sha256": "32b4904754a79d0a06656019b5c485c56e67dfbbe2ef9057fbc639b1bea0dea6",
+      "torch_sha256": "c3897f8d0867e0e68361d093ab8f9d8fbc8d5cdb429d37cdaa1aca3fffeb8bad"
+    },
+    "qsa-nvfp4-4099": {
+      "passed": false,
+      "prefix_length": 4099,
+      "logits": 248320,
+      "finite": true,
+      "vllm_top5": [
+        46135,
+        63009,
+        198,
+        31403,
+        10411
+      ],
+      "torch_top5": [
+        46135,
+        45221,
+        7908,
+        1922,
+        198
+      ],
+      "max_abs": 3.359375,
+      "max_abs_limit": 0.05,
+      "rms": 0.6637655987580392,
+      "rms_limit": 0.005,
+      "vllm_sha256": "2b05f7dd1783193d0be3c4dc14327d17f4706a7df0a261c8ad20c19826bf12dc",
+      "torch_sha256": "21ce232db0a54827295179d0e036dab73ed4506b056a27bcbaa9ef5ff6f48ec3"
+    }
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "work_directory": "vllm-qualified-long-agents.4MVj1y",
+  "source": {
+    "vllm_commit": "5484dc1c8a29f9ef121e3b997e9701ddc42d7f29",
+    "pcc_commit": "1d76b11c8da842bebe5fdd466fc3a99d8028dd51",
+    "verified": {
+      "vllm": 3856,
+      "pcc": 451
+    }
+  },
+  "cases": {
+    "auto": {
+      "worker": 1636160,
+      "prefix_tokens": 1048064,
+      "prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+      "capacity": 1048576,
+      "execution_profile_id": "dcf242399ced53265e943d58e84c9c273c0c9ca2b207e9f4fa6edf455be6f5d3",
+      "chunk": 4096,
+      "kv_cache_dtype": "auto",
+      "kv_cache": {
+        "capacity": 1048576,
+        "groups": [
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 22630400
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 22630400
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 22630400
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 22630400
+          },
+          {
+            "manager": "CircularBufferManager",
+            "block_size": 4,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 22630400
+          },
+          {
+            "manager": "FullAttentionManager",
+            "block_size": 1088,
+            "blocks_at_capacity": 964,
+            "bytes_per_block": 22630400
+          }
+        ],
+        "pool_blocks": 1238,
+        "free_blocks": 1237,
+        "pool_bytes": 28016435200,
+        "blocks_per_full_request": 969,
+        "estimated_image_bytes": 21928857600
+      },
+      "gpu_mib": [
+        85551
+      ],
+      "forward_tokens": 0
+    },
+    "nvfp4": {
+      "worker": 1633753,
+      "prefix_tokens": 1048064,
+      "prefix_sha256": "52d9418a536bcc1d54b96837f16fddd5534839fc31d84881a30846ef30026d28",
+      "capacity": 1048576,
+      "execution_profile_id": "6f9676361f4117deabdb40d4b71a4aeeadc7154c2757a4dd9e8837f754bf3a02",
+      "chunk": 4096,
+      "kv_cache_dtype": "nvfp4",
+      "kv_cache": {
+        "capacity": 1048576,
+        "groups": [
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "MambaManager",
+            "block_size": 1048576,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "CircularBufferManager",
+            "block_size": 4,
+            "blocks_at_capacity": 1,
+            "bytes_per_block": 12840960
+          },
+          {
+            "manager": "FullAttentionManager",
+            "block_size": 2112,
+            "blocks_at_capacity": 497,
+            "bytes_per_block": 12840960
+          }
+        ],
+        "pool_blocks": 2184,
+        "free_blocks": 2183,
+        "pool_bytes": 28044656640,
+        "blocks_per_full_request": 505,
+        "estimated_image_bytes": 6484684800
+      },
+      "gpu_mib": [
+        85545
+      ],
+      "forward_tokens": 0
+    }
+  }
+}
