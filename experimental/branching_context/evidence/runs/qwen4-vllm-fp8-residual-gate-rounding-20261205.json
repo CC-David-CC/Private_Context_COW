@@ -1,0 +1,70 @@
+{
+  "model": "Qwen4-35B-A3B-FP8",
+  "work_directory": "vllm-fast-gate-rounding.lJGYeo",
+  "sources": {
+    "run.sh": "0c328d62ebbe9c4675ab8d9872e67bfd1e1cbc2b6274744931cd60c1229d20b7",
+    "env.sh": "f9029ecb5c3de6b7be2d2b26644b5f3b370217cf933e9bf5627965a0e1f4cefd",
+    "compare.py": "1e9c0524a15cb6143fecdec837464672bb103c5354147c3e2e65a15b5c09c695",
+    "tools/pcc/checkpoint_worker.py": "0d1372fc6900c03eb763200592c1bb443aa58a869cfda5e878c5587f87f4721f",
+    "tools/pcc/expert_trace.py": "b34bdb99965b0bb9e6d9233db91b34648c96f69c3bb70b085d6cde17f1fdf57f",
+    "vllm/models/qwen4_exp/nvidia/ops/hc.py": "6ed2bbba88bc897b460d58208d4813309fa7d39ce5ee56b9419c4498c20118a0"
+  },
+  "cases": {
+    "67": {
+      "baseline_max": 2.6796875,
+      "baseline_rms": 0.5070933235658543,
+      "baseline_sha256": "7fa8269072eb0407c082a2f40cf232aa4285181b630ac9d56c0ddaeda71a2e24",
+      "candidate_sha256": "3c0f3ced5530882377e3dffece2ed6e711e517e8f6faaa49f76a38b564250ee7",
+      "torch_sha256": "4350843419a08e7fbf617e135423c2f95dc573b9543dbe1ff46bbb016266166a",
+      "candidate_max": 2.4609375,
+      "candidate_rms": 0.5073647391986521,
+      "changed_full_logits": 246532,
+      "top_id_engine": 123,
+      "top_id_torch": 123,
+      "mixed_state_difference": {
+        "changed": 0,
+        "changed_rows": 0,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "first_row": null
+      },
+      "gate_on_same_inputs": {
+        "changed": 0,
+        "changed_rows": 0,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "first_row": null
+      },
+      "trace_sha256": "71b348d405ee3c148257f6e642863e01152cc54912a8e65708ce20be7e1013d7",
+      "passed": false
+    },
+    "2055": {
+      "baseline_max": 3.0,
+      "baseline_rms": 0.5086419655205838,
+      "baseline_sha256": "83725c20414c8a83a6a100a3b539b3ce1dcda27686cf6e069941fdc7db0ea7ef",
+      "candidate_sha256": "d5406cfd5c0f4e94bdca3f71b205138ca7540e1ea7ae1895ed34b98c6fd1dd71",
+      "torch_sha256": "029e78a2f1b4069797912e7352bbe19eb137d0dcc9d1c0f7a27c092817a75fae",
+      "candidate_max": 2.72265625,
+      "candidate_rms": 0.5540046703820345,
+      "changed_full_logits": 245997,
+      "top_id_engine": 400,
+      "top_id_torch": 400,
+      "mixed_state_difference": {
+        "changed": 0,
+        "changed_rows": 0,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "first_row": null
+      },
+      "gate_on_same_inputs": {
+        "changed": 0,
+        "changed_rows": 0,
+        "max_abs": 0.0,
+        "rms": 0.0,
+        "first_row": null
+      },
+      "trace_sha256": "a057e00cefb6df3d6bda681adb00358418652351c92ebbda72705a7d460e8b66",
+      "passed": false
+    }
+  }
+}

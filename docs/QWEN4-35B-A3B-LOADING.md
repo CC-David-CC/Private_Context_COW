@@ -885,6 +885,12 @@ maximum 0.0625. Each instrumented run reproduced its original full-row
 hash. The gate difference precedes the first routed expert.
 [Compiled residual-gate operands and full-row checks](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-first-residual-gate-20261205.json)
 
+Adding Torch's two BF16 rounding points to the compiled gate made its
+first mixed state byte-identical at both prompt lengths. The 2,055-token
+vocabulary error was still 2.722656 maximum and 0.554005 RMS. The
+67-token error was 2.460938 and 0.507365. Both retained Torch's top ID.
+[Gate-only experiment and verified vocabulary comparisons](../experimental/branching_context/evidence/runs/qwen4-vllm-fp8-residual-gate-rounding-20261205.json)
+
 On the vLLM reference path, the corrected text-indexer rotary calculation
 passed all eight combinations of prompt length (67 and 2,055), attention KV
 (BF16 and NVFP4) and indexer precision (BF16 and E4M3). Every captured
