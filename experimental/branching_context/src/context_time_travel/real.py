@@ -23,7 +23,7 @@ from . import controller
 from .digest_attestation import _attest_factory_result, verified_checkpoint_digest
 from .input_spans import InputHistory
 from .vision_execution import RESUME_CONTRACT, VISION_PROTOCOL, POSITION_CONVENTION, input_binding, validate_boundary
-from .execution_receipt import DIRECT_RESUME_CONTRACT, validate_direct_schedule
+from .execution_receipt import DIRECT_RESUME_CONTRACT, MTP_VERIFIED_DECODE, validate_direct_schedule
 
 
 def supports_consumed_selection(profile):
@@ -34,9 +34,11 @@ def supports_consumed_selection(profile):
         text = e.get('resume_contract') == DIRECT_RESUME_CONTRACT and e.get('state_format') == 'vllm-pcc-safetensors-v2'
         image = (e.get('resume_contract') == RESUME_CONTRACT and e.get('vision_protocol') == VISION_PROTOCOL
                  and e.get('state_format') == 'vllm-pcc-image-safetensors-v2')
-        return ((text or image)
-                and e.get('generated_operator') == 'direct-decode'
-                and e.get('speculative_depth') == 0)
+        depth = e.get('speculative_depth')
+        return ((text or image) and e.get('generated_operator') == 'direct-decode'
+                and type(depth) is int
+                and (depth == 0 or (text and 1 <= depth <= 3
+                     and e.get('speculative_operator') == MTP_VERIFIED_DECODE)))
     if profile.get('backend')=='llama-dense-llama.cpp':
         return (e.get('generated_operator')=='llama-forward-consumed-v1'
             and e.get('resume_contract')=='identical-native-batches-v1'
