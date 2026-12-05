@@ -1,0 +1,256 @@
+diff --git a/src/core/qwen4_text.cpp b/src/core/qwen4_text.cpp
+--- a/src/core/qwen4_text.cpp
++++ b/src/core/qwen4_text.cpp
+@@ -1,3 +1,5 @@
++#include "runtime.hpp"
++#include "trace.hpp"
+ #include "strata/core/qwen4_text.hpp"
+ #include "strata/core/qwen4_loop.hpp"
+
+@@ -389,17 +391,32 @@
+     }
+
+     void apply(bool ffn, int64_t layer, const float* input, float* output, void* stream) override {
++        causetrace::tap(ffn?"mlpin":"attnin",const_cast<float*>(input), model_.geometry().n_embd,stream);
+         loop_->lora_add(ffn, pass_, layer, input, output, 1, static_cast<cudaStream_t>(stream));
++        causalrun::replace(ffn?"mlpout":"attnout",output,model_.geometry().n_embd,stream);
++        causetrace::tap(ffn?"mlpout":"attnout",output,model_.geometry().n_embd,stream);
+     }
+
+     bool run_loop(int64_t position, std::string& error) {
++        causalrun::config(position);
+         const auto& g = model_.geometry();
+         auto* residual = state().R;
+         const auto bytes = g.hc_dim() * sizeof(float);
+         int64_t state_layer = 0;
+         const auto layer = [&](int64_t weight_layer) {
+-            return session_layer_token(model_.weights(), geometry_, weight_layer, position, 0,
++            causetrace::slot = state_layer; causetrace::pos = position;
++            causetrace::tap("in", residual,g.hc_dim(),stream());
++            const bool ok = session_layer_token(model_.weights(), geometry_, weight_layer, position, 0,
+                                        state(), nullptr, stream(), error, &experts_, state_layer++);
++            if (!ok) return false;
++            causetrace::tap("out",residual,g.hc_dim(),stream());
++            if (is_qsa_layer(geometry_,weight_layer) && getenv("PCC_TRACE_OUT")) {
++                int32_t width=0;
++                check(cudaMemcpy(&width,state().qsa_states[causetrace::slot/g.qsa_interval].step+3,4,cudaMemcpyDeviceToHost));
++                if (width<1 || width>position+1) throw std::runtime_error("bad selected width");
++                causetrace::tap("cells",state().qsa_bufs.ids,width,stream(),true);
++            }
++            return true;
+         };
+         const auto copy = [&](float* dst, const float* src) {
+             check(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToDevice, stream()));
+diff --git a/src/core/session.cpp b/src/core/session.cpp
+--- a/src/core/session.cpp
++++ b/src/core/session.cpp
+@@ -1,3 +1,5 @@
++#include "runtime.hpp"
++#include "trace.hpp"
+ // src/core/session.cpp - one token through all 48 layers.  See the header for why the graphs are per-layer.
+ #include "strata/core/session.hpp"
+ #include "strata/kernels/mrope.hpp"
+@@ -802,6 +804,10 @@
+     bool ok = block_layer_pre(tables, g, layer, pos, pos_base, s.gdn, qsa, s.qsa_bufs, s.moe, s.k,
+                               s.block, stream, err, nullptr, &s.ple);
+     if (ok && experts) {
++        causalrun::route(s.moe.ids,s.moe.weights,s.k,stream);
++        causetrace::tap("scores",s.moe.logits,g.n_expert,stream);
++        causetrace::tap("ids",s.moe.ids,s.k,stream);
++        causetrace::tap("weights",s.moe.weights,s.k,stream);
+         try {
+             strata::kernels::routed_expert_parts(experts->table + layer * g.n_expert, experts->fp8,
+                 s.moe.ids, s.block.mixed, g.n_embd, g.n_ff, s.k, experts->scratch, experts->parts, stream);
+diff --git a/src/core/layer.cpp b/src/core/layer.cpp
+--- a/src/core/layer.cpp
++++ b/src/core/layer.cpp
+@@ -1,3 +1,4 @@
++#include "runtime.hpp"
+
+ // src/core/layer.cpp - the GDN layer, composed.  See the header for the operation order and its traps.
+ #include "strata/core/layer.hpp"
+@@ -1259,6 +1260,7 @@
+     qsa_index_step(st.idx_pooled, b.q_idx, nullptr, s, st.step, max_blocks, b.cell_scores, stream);    topk_512_step(b.cell_scores, s, cap, st.step, b.ids, stream);
+     }
+     // KV streaming: every block the selection names is made resident before anything reads it
++    causalrun::blocks(b.ids,qsa_selection_width(n_kv,s),stream);
+     qsa_kv_resolve(st, g, b.ids, st.step, 1, cap, stream);
+     if (st.kv_rot) strata::kernels::fwht256_inplace_cuda(b.qcur, g.n_head, stream);   // <Hq, Hk> = <q, k>
+     if (g_fast_attn && !native_flash_attn_short && dump == nullptr) {
+@@ -1564,7 +1566,7 @@
+     }
+     st_end(layer, 3, stream);        }
+     if (run4) {
+-    st_begin(layer, 4, stream);    {        const bool ok = moe_route(tables, g, layer, k, mb, bb.mixed, stream, err, db);        st_end(layer, 4, stream);        if (!ok) return false;    }
++    st_begin(layer, 4, stream);    {        const bool ok = moe_route(tables, g, layer, k, mb, causalrun::operand(bb.mixed,g.n_embd,stream), stream, err, db);        st_end(layer, 4, stream);        if (!ok) return false;    }
+     // Plan v0.3 P3: after the ring, so the GPU computes the shared expert while the host runs the pool.
+     if (g_shared_early && !moe_shared(tables, g, layer, mb, bb.mixed, stream, err)) return false;
+     }
+diff --git a/src/core/runtime.hpp b/src/core/runtime.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/core/runtime.hpp
+@@ -0,0 +1,52 @@
++#pragma once
++#include "trace.hpp"
++#include <fstream>
++#include <algorithm>
++#include <array>
++namespace causalrun {
++inline std::string mode,root;
++inline int low=0,high=-1,begin=0,end=-1; inline bool enabled=false;
++inline void config(int pos) {
++ auto cfg=getenv("PCC_INTERVENTION");if(!cfg)return;
++ std::ifstream f(cfg);
++ if(!(f>>mode>>low>>high>>begin>>end>>root))throw std::runtime_error("bad intervention");
++ enabled=pos>=begin && pos<=end;
++}
++inline bool active(const char* stage) {
++ return enabled && causetrace::slot>=low && causetrace::slot<=high && (","+mode+",").find(std::string(",")+stage+",")!=std::string::npos;
++}
++inline void read(const char* stage,void* out,size_t width,size_t stride=4) {
++ auto f=causetrace::file(root+"/"+std::to_string(causetrace::slot)+"-"+stage+".bin","rb");
++ if(fseeko(f,causetrace::pos*width*stride,SEEK_SET) || fread(out,stride,width,f)!=width)throw std::runtime_error("read intervention");
++}
++inline void replace(const char* stage,void* ptr,size_t width,void* stream){
++ if(!active(stage))return;
++ std::vector<float> v(width); read(stage,v.data(),width);
++ if(cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess || causetrace::transfer(ptr,v.data(),width*4,cudaMemcpyHostToDevice,stream)!=cudaSuccess)throw std::runtime_error("replace");
++}
++inline void route(int32_t* ids,float* weights,int k,void* stream) {
++ if(!active("membership") && !active("allroutes") && !active("rweights"))return;
++ std::array<int,8>a{},b{}; std::array<float,8>w{};
++ if(k!=8 || cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess || causetrace::transfer(a.data(),ids,k*4,cudaMemcpyDeviceToHost,stream)!=cudaSuccess)throw std::runtime_error("route read");
++ read("ids",b.data(),8);read("weights",w.data(),8);
++ if(active("membership")||active("rweights")){
++   auto s=a,t=b;std::sort(s.begin(),s.end());std::sort(t.begin(),t.end());
++   if(active("membership") && s==t)return;
++   if(active("rweights") && s!=t)return;
++ }
++ if(causetrace::transfer(ids,b.data(),k*4,cudaMemcpyHostToDevice,stream)!=cudaSuccess||causetrace::transfer(weights,w.data(),8*4,cudaMemcpyHostToDevice,stream)!=cudaSuccess)throw std::runtime_error("route write");
++}
++inline void blocks(int32_t* ids,int width,void* stream) {
++ if(!active("blocks") || causetrace::pos<2048)return;
++ std::array<unsigned char,257> v;read("cells",v.data(),v.size(),1);
++ std::vector<int> out;for(int i=0;i<=causetrace::pos;i++)if((v[i/8]>>(i%8))&1)out.push_back(i);
++ if(static_cast<int>(out.size())!=width||cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess||causetrace::transfer(ids,out.data(),width*4,cudaMemcpyHostToDevice,stream)!=cudaSuccess) throw std::runtime_error("block count/memcpy");
++}
++inline const float* operand(const float* original,int width,void* stream){
++ if(!active("routerinput"))return original;
++ static float* tmp=nullptr;if(!tmp && cudaMalloc(&tmp,width*4)!=cudaSuccess)throw std::runtime_error("operand allocate");
++ std::vector<float> v(width);read("mlpin",v.data(),v.size());
++ if(cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess || causetrace::transfer(tmp,v.data(),width*4,cudaMemcpyHostToDevice,stream)!=cudaSuccess)throw std::runtime_error("operand");
++ return tmp;
++}
++}
+diff --git a/src/core/trace.hpp b/src/core/trace.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/core/trace.hpp
+@@ -0,0 +1,44 @@
++#pragma once
++#include <cuda_runtime.h>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <string>
++#include <vector>
++#include <stdexcept>
++namespace causetrace {
++inline int slot=0,pos=0;
++inline std::map<std::string,FILE*> files;
++inline std::vector<unsigned char> host;
++inline FILE* file(const std::string& path,const char* mode) {
++ auto& f=files[path]; if (!f && !(f=fopen(path.c_str(),mode))) throw std::runtime_error("trace open: "+path);
++ return f;
++}
++inline cudaError_t transfer(void* dst, const void* src, size_t bytes, cudaMemcpyKind kind, void* stream) {
++ const auto cs = static_cast<cudaStream_t>(stream);
++ const auto err = cudaMemcpyAsync(dst, src, bytes, kind, cs);
++ return err == cudaSuccess ? cudaStreamSynchronize(cs) : err;
++}
++inline void tap(const char* label,void* data,size_t width,void* stream,bool variable=false) {
++ const char* to=getenv("PCC_TRACE_OUT"); const char* from=getenv("PCC_PATCH_DIR");
++ const std::string name=std::to_string(slot)+"-"+label+".bin";
++ if(from && getenv("PCC_PATCH_LABEL") && strstr((std::string(",")+getenv("PCC_PATCH_LABEL")+",").c_str(),(std::string(",")+label+",").c_str()) &&
++    (!getenv("PCC_PATCH_SLOT") || atoi(getenv("PCC_PATCH_SLOT"))==slot) &&
++    (!getenv("PCC_PATCH_POS") || atoi(getenv("PCC_PATCH_POS"))==pos)) {
++   const size_t size=width*4; host.resize(size);
++   auto f=file(std::string(from)+"/"+name,"rb");
++   if(fseeko(f,static_cast<off_t>(size)*pos,SEEK_SET) || fread(host.data(),1,size,f)!=size ||
++      cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess ||
++      transfer(data,host.data(),size,cudaMemcpyHostToDevice,stream)!=cudaSuccess) throw std::runtime_error("trace patch "+name);
++ }
++ if(!to) return;
++ const char* labels=getenv("PCC_TRACE_LABELS");
++ if(labels && (std::string(",")+labels+",").find(std::string(",")+label+",")==std::string::npos)return;
++ host.resize(width*4); if(cudaStreamSynchronize(static_cast<cudaStream_t>(stream))!=cudaSuccess ||
++    transfer(host.data(),data,width*4,cudaMemcpyDeviceToHost,stream)!=cudaSuccess) throw std::runtime_error("trace transfer "+name);
++ auto f=file(std::string(to)+"/"+name,"wb");
++ if(variable && fwrite(&width,sizeof(width),1,f)!=1) throw std::runtime_error("trace size");
++ if(fwrite(host.data(),4,width,f)!=width) throw std::runtime_error("trace write "+name);
++}
++}
+diff --git a/tools/test_qwen4_text_reference.py b/tools/test_qwen4_text_reference.py
+--- a/tools/test_qwen4_text_reference.py
++++ b/tools/test_qwen4_text_reference.py
+@@ -238,15 +238,50 @@
+         pos = rotary(hidden, positions[..., :prefix])
+         loop = DualCodaReference(args.loop_adapter, args.loop_passes, args.loop_coda, tokens) if args.loop_adapter else None
+
++        import os
++        trace = Path(os.environ["PCC_TRACE_OUT"])
++        trace.mkdir(exist_ok=False)
++        ordinal = 0
++
++        def save(slot, stage, tensor):
++            array = tensor.detach().contiguous().cpu().numpy()
++            array.tofile(trace / f'{slot}-{stage}.bin')
++
+         def run_layers(hidden, indices, step=0, previous=None):
++            nonlocal ordinal
+             for i in indices:
+                 if previous is not None:
+                     hidden = loop.mix(i, hidden, previous)
++                slot = ordinal
++                ordinal += 1
++                save(slot, 'in', hidden)
+                 layer = decoder(i, f"{language}layers.{i}.")
+                 if loop:
+                     loop.attach(layer, i, step)
++                def router(module, inputs, result):
++                    save(slot, 'scores', result[0].float())
++                    save(slot, 'weights', result[1].float())
++                    save(slot, 'ids', result[2].int())
++                def sublayer(name):
++                    def hook(module, inputs, result):
++                        save(slot, name+'in', inputs[0])
++                        save(slot, name+'out', result[0] if isinstance(result,tuple) else result)
++                    return hook
++                layer.mlp.gate.register_forward_hook(router)
++                layer.mlp.register_forward_hook(sublayer('mlp'))
++                if layer.layer_type == 'linear_attention':
++                    layer.linear_attn.register_forward_hook(sublayer('attn'))
++                else:
++                    layer.self_attn.register_forward_hook(sublayer('attn'))
++                    def indexer(module, inputs, result):
++                        import numpy as np
++                        array=result[0,0].detach().cpu().numpy()
++                        assert array.dtype==np.bool_
++                        np.packbits(array,axis=-1,bitorder='little').tofile(trace / f'{slot}-cells.bin')
++                    layer.self_attn.indexer.register_forward_hook(indexer)
+                 hidden = layer(hidden, position_embeddings=pos, attention_mask=mask[..., :prefix, :prefix],
+                                ple_input_ids=trunk_tokens)
++                save(slot, 'out', hidden)
+                 del layer
+             return hidden
+
+@@ -295,6 +330,7 @@
+             hidden = hidden[:, -1:]
+         logits = torch.nn.functional.linear(mixer(hidden)[0],
+             cpu("lm_head.weight").to(device="cuda", dtype=dtype)).float().cpu()
++        logits.contiguous().numpy().tofile(trace / 'logits.f32')
+         raw = torch.frombuffer(bytearray(args.native_logits.read_bytes()), dtype=torch.float32).reshape_as(logits)
+         errors = (raw - logits).to(torch.float64)
+         ref_top = logits.topk(5, dim=-1).indices

@@ -72,6 +72,7 @@ class DualCodaReference:
         self.passes = passes
         self.coda = coda
         self.closed = (tokens == 248069).cumsum(dim=1).bool().unsqueeze(-1)
+        self.row_start = 0
 
     def mix(self, index, hidden, previous):
         import torch.nn.functional as F
@@ -98,7 +99,9 @@ class DualCodaReference:
             b = self.weights[prefix + role + '_b.weight']
 
             def add(module, inputs, output):
-                delta = F.linear(F.linear(inputs[0], a) * scale, b)
+                row_scale = (scale[:, self.row_start:self.row_start + inputs[0].shape[1]]
+                             if isinstance(scale, torch.Tensor) else scale)
+                delta = F.linear(F.linear(inputs[0], a) * row_scale, b)
                 if isinstance(output, tuple):
                     return (output[0] + delta, *output[1:])
                 return output + delta
@@ -117,6 +120,9 @@ def main():
     parser.add_argument("--fp8-indexer", action="store_true", help="quantize indexer queries and pooled keys to E4M3")
     parser.add_argument("--nvfp4-kv", action="store_true", help="use Qwen4 E2M1 cache with E4M3 group scales")
     parser.add_argument("--last", action="store_true", help="compare only the last token frontier")
+    parser.add_argument("--decode-tail", type=int, metavar="N",
+                        help="compare the prefill frontier and N subsequent single-token cached forwards")
+    parser.add_argument("--save-reference", type=Path, help="also write the independent FP32 frontier rows")
     parser.add_argument("--medium-gate", action="store_true", help="require the frozen 2,055-token frontier limits")
     parser.add_argument("--draft-tail", type=int, help="compare MTP with this many final recurrent draft steps")
     parser.add_argument("--loop-adapter", type=str)
@@ -129,6 +135,9 @@ def main():
         parser.error("--draft-tail needs a positive depth, a trunk prefix, and full draft frontiers")
     if args.loop_adapter and args.draft_tail:
         parser.error("Loop reference uses the text target")
+    if args.decode_tail is not None:
+        if not 1 <= args.decode_tail < len(args.tokens) or args.last or args.draft_tail or args.fp8_indexer:
+            parser.error("--decode-tail requires a nonempty prefill and ordinary text attention")
     checkpoint = args.checkpoint
     tokens = torch.tensor([args.tokens], device="cuda")
     meta = json.loads((checkpoint / "config.json").read_text())
@@ -175,23 +184,16 @@ def main():
             table_prefix = prefix + "ngram_embedding."
             part_rows = stores[weight_map[table_prefix + "shard_0.weight"]].get_slice(table_prefix + "shard_0.weight").get_shape()[0]
             table_scale = cpu(table_prefix + "weight_scale").item() if table_prefix + "weight_scale" in weight_map else 1.0
-            def lookup(input_ids, cache):
-                history = torch.nn.functional.pad(input_ids, (config.ngram_size - 1, 0), value=config.eos_token_id)
-                shifted = [module._shift_right_ignore_eos(history, i) for i in range(config.ngram_size)]
-                mixed = shifted[0] * module.layer_multipliers[0]
-                columns = []
-                for i in range(1, config.ngram_size):
-                    mixed = mixed ^ (shifted[i] * module.layer_multipliers[i])
-                    heads = slice((i - 1) * config.heads_per_ngram, i * config.heads_per_ngram)
-                    slots = mixed[..., None].remainder(module.ngram_heads_vocab_sizes[heads])
-                    columns.append(slots + module.ngram_heads_offsets[heads])
-                ids = torch.cat(columns, -1)[:, -input_ids.shape[1]:]
+            def lookup(ids):
                 embeddings = []
                 for identifier in ids.flatten().tolist():
                     part, row = divmod(identifier, part_rows)
                     embeddings.append(cpu(f"{table_prefix}shard_{part}.weight", slice(row, row + 1)).float())
-                return (torch.cat(embeddings).reshape(*input_ids.shape, -1) * table_scale).to(device="cuda", dtype=dtype)
-            module.forward = lookup
+                rows = torch.cat(embeddings).reshape(*ids.shape, -1) * table_scale
+                return rows.to(device=ids.device, dtype=dtype)
+            # Keep the official hash and cached token-history update. Only the large
+            # sharded embedding table needs an on-demand row reader.
+            module.ngram_embedding.forward = lookup
 
         def expert_forward(prefix):
             def linear(name, expert):
@@ -235,18 +237,29 @@ def main():
         mask = torch.zeros((1, 1, tokens.shape[1], tokens.shape[1]), device="cuda", dtype=dtype)
         mask.masked_fill_(torch.ones_like(mask, dtype=torch.bool).triu(1), torch.finfo(dtype).min)
         hidden = hidden.repeat(1, 1, config.hc_count)
-        pos = rotary(hidden, positions[..., :prefix])
         loop = DualCodaReference(args.loop_adapter, args.loop_passes, args.loop_coda, tokens) if args.loop_adapter else None
+        prefill = prefix - (args.decode_tail or 0)
+        segments = [(0, prefill)] + [(i, i + 1) for i in range(prefill, prefix)]
+        # Indexed attention needs rotary values for every visible key, including
+        # the prefix when the current query is a single decoded token.
+        positions_by_segment = [rotary(hidden[:, :end], positions[..., :end]) for _, end in segments]
 
         def run_layers(hidden, indices, step=0, previous=None):
             for i in indices:
-                if previous is not None:
-                    hidden = loop.mix(i, hidden, previous)
                 layer = decoder(i, f"{language}layers.{i}.")
                 if loop:
                     loop.attach(layer, i, step)
-                hidden = layer(hidden, position_embeddings=pos, attention_mask=mask[..., :prefix, :prefix],
-                               ple_input_ids=trunk_tokens)
+                cache = reference.DynamicCache(config=config) if args.decode_tail else None
+                outputs = []
+                for (start, end), position_embeddings in zip(segments, positions_by_segment):
+                    rows = hidden[:, start:end]
+                    if previous is not None:
+                        rows = loop.mix(i, rows, previous[:, start:end])
+                    if loop:
+                        loop.row_start = start
+                    outputs.append(layer(rows, position_embeddings=position_embeddings, cache=cache,
+                                         attention_mask=mask[..., start:end, :end], ple_input_ids=trunk_tokens[:, start:end]))
+                hidden = torch.cat(outputs, dim=1) if len(outputs) > 1 else outputs[0]
                 del layer
             return hidden
 
@@ -293,9 +306,16 @@ def main():
         place(mixer, mixer_prefix + "hyper_connection_mixer.")
         if args.last:
             hidden = hidden[:, -1:]
-        logits = torch.nn.functional.linear(mixer(hidden)[0],
-            cpu("lm_head.weight").to(device="cuda", dtype=dtype)).float().cpu()
+        head = cpu("lm_head.weight").to(device="cuda", dtype=dtype)
+        if args.decode_tail:
+            logits = torch.cat([torch.nn.functional.linear(mixer(hidden[:, i:i + 1])[0], head)
+                                for i in range(prefill - 1, prefix)]).float().cpu()
+        else:
+            logits = torch.nn.functional.linear(mixer(hidden)[0], head).float().cpu()
         raw = torch.frombuffer(bytearray(args.native_logits.read_bytes()), dtype=torch.float32).reshape_as(logits)
+        if args.save_reference:
+            with args.save_reference.open("xb") as output:
+                logits.contiguous().numpy().tofile(output)
         errors = (raw - logits).to(torch.float64)
         ref_top = logits.topk(5, dim=-1).indices
         native_top = raw.topk(5, dim=-1).indices
@@ -311,7 +331,10 @@ def main():
                           torch.count_nonzero(~torch.isfinite(logits))).item(),
         }
         if args.loop_adapter:
-            report['loop_gate_pass'] = (report['logits'] == 248320 * (1 if args.last else len(args.tokens))
+            expected_rows = len(args.tokens) if not args.last else 1
+            if args.decode_tail:
+                expected_rows = args.decode_tail + 1
+            report['loop_gate_pass'] = (report['logits'] == 248320 * expected_rows
                 and report['nonfinite'] == 0 and report['reference_argmax'] == report['native_argmax']
                 and max(report['max_abs']) <= 0.05 and max(report['rms']) <= 0.005)
             report.update(loop_passes=loop.passes, coda=loop.coda)
