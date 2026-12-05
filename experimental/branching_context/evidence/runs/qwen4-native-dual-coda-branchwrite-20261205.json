@@ -1,0 +1,48 @@
+{
+  "worker": "native PCC strata-branch",
+  "hardware": "RTX PRO 6000 Blackwell",
+  "loop_passes": 2,
+  "coda": "universal",
+  "speculative_depth": 0,
+  "branchwrite_client_revision": "1aaa28e968bdad83a364f055c46ea5f3e0d32874",
+  "profiles": {
+    "fp8": {
+      "backend_revision": "45ab2015d436e49942c47b7495b754f4b5ef6f9a",
+      "model_contract_id": "8b1e815316427e2165c60892037e6ed67f3fd437d4ee67e7d46d3a0691b5bd4e",
+      "execution_profile_id": "ca8a0cb37b7c4d6d7393bbefd2c59ca5e199de613b7ee223e12ab08ab236b823",
+      "model_weights_sha256": "88debfe85e898185e178ab42701e911d26793e48ecda28d4a8837c10a006e436",
+      "depth": 0,
+      "loop_passes": 2,
+      "greedy_tokens": 24,
+      "greedy_windows": 24,
+      "constrained_controller": true,
+      "durable_resume_source": "shared_pool",
+      "source_immutable": true,
+      "rebuilt_trunk_forwards": 79,
+      "distinct_http_processes": true,
+      "resumed_request_durable": true,
+      "strict_restore_prefix_forwards": 0,
+      "evicted_strict_restore_forwards": 0,
+      "rebuild_matches_full_logits_history_controller": true
+    },
+    "bf16": {
+      "backend_revision": "45ab2015d436e49942c47b7495b754f4b5ef6f9a",
+      "model_contract_id": "7d653a1f34f72c4d495e42ab89fbb3f11b7af607db6465edad34149a329f75a8",
+      "execution_profile_id": "735e22e9f7d495f4062ac7621ccad9c18442773179322ec98167778e183b448f",
+      "model_weights_sha256": "4d3ab340923891d6f3405c1cf486281f7d8f3e2248428b367c21e02eec1275c7",
+      "depth": 0,
+      "loop_passes": 2,
+      "greedy_tokens": 24,
+      "greedy_windows": 24,
+      "constrained_controller": true,
+      "durable_resume_source": "shared_pool",
+      "source_immutable": true,
+      "rebuilt_trunk_forwards": 79,
+      "distinct_http_processes": true,
+      "resumed_request_durable": true,
+      "strict_restore_prefix_forwards": 0,
+      "evicted_strict_restore_forwards": 0,
+      "rebuild_matches_full_logits_history_controller": true
+    }
+  }
+}

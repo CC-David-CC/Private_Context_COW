@@ -1,4 +1,4 @@
-"""Check the BranchWrite client against a pinned native greedy MTP profile."""
+"""Check BranchWrite fork and restart on a pinned native MTP or dual-coda text profile."""
 
 import argparse
 from contextlib import closing, contextmanager
@@ -28,7 +28,7 @@ def service(profile_path, profile, output, label, key):
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)
                 if not selector.select(300):
-                    raise TimeoutError('The PCC MTP profile did not start')
+                    raise TimeoutError('The native PCC text profile did not start')
             line = process.stdout.readline()
             if not line:
                 raise RuntimeError(f'PCC closed its startup pipe. See {log_path}')
@@ -92,7 +92,11 @@ def main():
     args = parser.parse_args()
     profile_path = args.profile.resolve(strict=True)
     profile = json.loads(profile_path.read_text())
-    depth = profile['execution']['speculative_depth']
+    depth = profile['execution'].get('speculative_depth', 0)
+    loop = profile['execution'].get('loop_adapter')
+    if not depth and loop is None:
+        parser.error('Expected a native MTP or dual-coda profile')
+    greedy_operator = 'mtp-verified-decode' if depth else 'direct-decode'
     output = args.output.resolve()
     output.mkdir(mode=0o700)
     key = secrets.token_urlsafe(32)
@@ -105,8 +109,12 @@ def main():
 
     with service(profile_path, profile, output, 'first', key) as client:
         caps = client.require_capabilities(profile['model_contract_id'], profile['execution_profile_id'],
-                                           required=('text', 'inline_grammars', 'greedy_mtp'))
-        assert caps['workers'][0]['native']['speculative_depth'] == depth
+                                           required=('text', 'inline_grammars') + (('greedy_mtp',) if depth else ()))
+        native = caps['workers'][0]['native']
+        if depth:
+            assert native['speculative_depth'] == depth
+        else:
+            assert native['state_format'] == profile['execution']['state_format']
         namespace = client.create_namespace('Synthetic MTP task', 'mtp-namespace')['namespace_id']
         root = client.prepare('mtp-root', namespace,
             'Write a Python function named total that sums a list of integers. Include two examples.',
@@ -120,7 +128,7 @@ def main():
         assert client.head(root.name) == root
         assert greedy.receipt.snapshot != constrained.receipt.snapshot
         event = schedule(greedy.receipt.snapshot)[-1]
-        assert event['operator'] == 'mtp-verified-decode' and 1 <= event['count'] <= 24
+        assert event['operator'] == greedy_operator and 1 <= event['count'] <= 24
         assert all(1 <= count <= depth + 1 for _, count in event['chunks'])
         assert schedule(constrained.receipt.snapshot)[-1]['operator'] == 'direct-decode'
 
@@ -134,7 +142,7 @@ def main():
             resumed = client.append_user(source.name, source.revision, 'mtp-after-restart',
                                          'Explain what the Python sum function returns.', 16)
         assert resumed.answer['text']
-        assert schedule(resumed.receipt.snapshot)[-1]['operator'] == 'mtp-verified-decode'
+        assert schedule(resumed.receipt.snapshot)[-1]['operator'] == greedy_operator
         assert client.head('mtp-grammar').tip == constrained.receipt.snapshot
 
     trace = json.loads((output / 'restart.trace.json').read_text())
@@ -142,7 +150,7 @@ def main():
                 and item.get('operation_id') == 'mtp-after-restart']
     assert len(acquired) == 1 and acquired[0]['source_kind'] == 'shared_pool', acquired
     rebuilt = rebuild_evicted(profile, output, resumed.receipt.snapshot)
-    print(json.dumps(dict(depth=depth, greedy_tokens=event['count'], greedy_windows=len(event['chunks']),
+    print(json.dumps(dict(depth=depth, loop_passes=loop['passes'] if loop else None, greedy_tokens=event['count'], greedy_windows=len(event['chunks']),
                           constrained_controller=True, durable_resume_source=acquired[0]['source_kind'],
                           source_immutable=True, rebuilt_trunk_forwards=rebuilt)))
 
