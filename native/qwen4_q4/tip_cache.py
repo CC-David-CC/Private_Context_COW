@@ -6,6 +6,26 @@ import time
 from pathlib import Path
 
 KEY = re.compile(r"pcc-tip-v1\.(save|use)\.([a-f0-9]{64})")
+SAVED_TURN = re.compile(r"QCodex saved tip v1 [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\n")
+
+
+def pin_replayed_tip(request, messages):
+    """Keep the saved parent frontier when side questions first reach a different worker."""
+    key = request.get("prompt_cache_key")
+    match = KEY.fullmatch(key) if isinstance(key, str) else None
+    if not match or match[1] != "use" or "strata_prefix" in request:
+        return
+    directory = os.environ.get("PCC_CHECKPOINT_DIRECTORY")
+    if directory and os.path.isfile(Path(directory) / (match[2] + ".slot")):
+        return
+    # The native template resolves this boundary against the actual prompt token IDs.
+    # Include the saved parent marker and leave the side question outside the pin.
+    for index in reversed(range(len(messages) - 1)):
+        message = messages[index]
+        content = message.get("content")
+        if message.get("role") == "user" and isinstance(content, str) and SAVED_TURN.match(content):
+            request["strata_prefix"] = {"messages": index + 1}
+            return
 
 
 def event(request_id, operation, key, **details):

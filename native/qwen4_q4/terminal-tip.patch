@@ -116,7 +116,7 @@
              bias_api.normalize(req.get("logit_bias"), len(getattr(svc.tok, "tokens", ())) or None)
              messages, tools, kw = openai_to_messages(req)
              require_messages(messages)                # an empty conversation is a 400, as OpenAI answers it, not a reply to nothing
-@@ -8899,8 +8943,27 @@
+@@ -8899,8 +8943,30 @@
              check_request_sampling(req)                       # ... and a sampling field of the wrong type
              svc.validate_loop_request(req)                    # ... and an unsupported loop_passes value
              cancel = threading.Event()
@@ -132,6 +132,9 @@
 +                    # entire admissible input first, then check its actual size.
 +                    input_ceiling = min(svc.engine.max_context,400000) - max_req
 +                    meter.authorize(input_ceiling,max_req)
++            if str(req.get("prompt_cache_key", "")).startswith("pcc-tip-v1.use."):
++                from serve import tip_cache
++                tip_cache.pin_replayed_tip(req, messages)
              ids, thinking, max_new = svc.prepare(messages, tools, kw, max_new, force=force, req=req, cancel=cancel)
 +            if paid:
 +                if meter.granted:
@@ -144,7 +147,7 @@
              _debug_req("openai", req, messages, tools, max_new, thinking, len(ids))
              run = run_with_mcp(svc, svc.mcp, messages, tools, kw, ids, thinking, max_new, max_req, req, cancel,
                                 {t["name"] for t in extra}) if use_mcp else None
-@@ -9455,6 +9518,9 @@
+@@ -9455,6 +9521,9 @@
 
 
  def serve(svc: Service, host="127.0.0.1", port=8095) -> ThreadingHTTPServer:
