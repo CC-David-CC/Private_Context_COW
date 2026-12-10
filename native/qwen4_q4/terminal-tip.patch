@@ -23,20 +23,20 @@
                      except (IndexError, ValueError):
                          pass
                  elif line.startswith("STAT "):             # Ling-3.2-Air: the lookahead hit rate, bytes per token, tok/s of the request (ling32_kind.parse_stat)
-@@ -6574,6 +6581,9 @@
+@@ -6574,6 +6581,7 @@
          rate = collections.deque(maxlen=32) if par else self.rate
          request_id = uuid.uuid4().hex[:12]
          setattr(cancel, "_strata_request_id", request_id)
 +        meter = getattr(cancel, "_pcc_meter", None)
-+        if hasattr(meter, "begin_native"):
-+            meter.begin_native(request_id)
          deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
          if deadline is not None:
              setattr(cancel, "_strata_queue_deadline", deadline)
-@@ -6643,6 +6653,11 @@
+@@ -6643,6 +6651,13 @@
                      elif not (self.loaded() and not self._vision_down()):
                          with self._inference_fifo(deadline, cancel):
                              self.ensure_loaded()
++                    if hasattr(meter, "begin_native"):
++                        meter.begin_native(request_id)
 +                    pcc_tip = None
 +                    if not par and (os.environ.get("PCC_CHECKPOINT_DIRECTORY")
 +                                    or str((sampling or {}).get("prompt_cache_key", "")).startswith("pcc-tip-v1.")):

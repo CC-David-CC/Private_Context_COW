@@ -12,6 +12,8 @@ If a native process dies before writing its terminal record, the signed receipt 
 
 The GPU worker also marks a receipt incomplete if the engine started but never reported its prompt-read boundary. An explicit cold boundary of zero reused tokens permits the worker to report fresh input normally.
 
+A disconnect while waiting for the local generation slot produces a completed accounting record with zero tokens. Run `python tools/test_qwen4_queued_receipt.py /path/to/patched/terminal` with the terminal's Python environment to exercise this queue with an occupied slot.
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams
