@@ -11,6 +11,22 @@ import worker_meter
 
 
 class ReceiptDelivery(unittest.TestCase):
+    def test_native_start_needs_a_measured_read_boundary(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            meter = worker_meter.PaidMeter(folder, b"test", "example-gpu", "request-1")
+            meter.slot = "slot-1"
+            meter.execution = "attempt-1"
+            meter.last_snapshot = 0
+            meter.begin_native("native-1")
+            self.assertIs(meter.receipt("interrupted").get("final_counts"), False)
+            meter.resume("cold", 0)
+            meter.progress(12)
+            receipt = meter.receipt("cancelled")
+            self.assertTrue(receipt.get("final_counts", True))
+            self.assertEqual(receipt["counters"]["evaluated"], 12)
+            self.assertEqual(receipt["native_request"], "native-1")
+
     def test_delayed_batch_does_not_block_later_receipts(self):
         with tempfile.TemporaryDirectory() as root:
             db = worker_meter.paid_db(Path(root))

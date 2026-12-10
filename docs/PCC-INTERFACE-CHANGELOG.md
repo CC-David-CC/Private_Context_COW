@@ -6,6 +6,12 @@ A metered request requires a request-bound spending authorization before model e
 
 The worker directory, slot identity and control URL are set with `PCC_METER_DIRECTORY`, `PCC_METER_SLOT`, `PCC_METER_TIER` and `PCC_METER_CONTROL_URL`. Supply private worker and dispatch credentials outside the source tree. Keep the directory private and persistent across service restarts. Run `python3 tools/test_qwen4_meter_outbox.py` to check recovery when other receipts are delayed.
 
+The optional native worker companion runs on Linux. Start `native/qwen4_q4/native_usage_service.py --socket PATH --journal DIRECTORY` under the worker's service account. Give the instrumented llama.cpp worker the same socket and journal directory through `WEBOS_USAGE_SOCKET` and `WEBOS_USAGE_DIRECTORY`. Use a private persistent journal and a per-worker credential directory. The companion identifies the native process by its boot ID, PID and start time. Restarting just the companion leaves a running model request active.
+
+If a native process dies before writing its terminal record, the signed receipt preserves its last measured counters and sets `final_counts` to `false`. A gateway receiving that flag keeps the reservation open for review. A terminal record that was already written can settle after either service restarts. The tests in `tools/test_qwen4_native_usage.py` cover both paths and the ordinary request with an empty inner cache key.
+
+The GPU worker also marks a receipt incomplete if the engine started but never reported its prompt-read boundary. An explicit cold boundary of zero reused tokens permits the worker to report fresh input normally.
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams

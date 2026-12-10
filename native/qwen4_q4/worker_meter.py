@@ -201,7 +201,18 @@ def deliver_ready(db, key, *, batch=100):
     return len(rows)
 
 
-def start_outbox(folder, key):
+def recover_active(db):
+    # Only the previous process's periodic checkpoints survived. They are a
+    # lower bound. A terminal receipt already waiting for delivery is exact.
+    for job, raw in db.execute("SELECT job,receipt FROM execution WHERE instance<>? AND state='active'",
+                               (_instance,)).fetchall():
+        receipt = json.loads(raw)
+        receipt.update(outcome="interrupted",final_counts=False)
+        db.execute("UPDATE execution SET state='ready',receipt=? WHERE job=? AND state='active'",
+                   (json.dumps(receipt),job))
+
+
+def start_outbox(folder, key, *, recover_process=True):
     """Retry durable receipts independently of the model slot and HTTP client."""
     global _pump_started
     with _pump_lock:
@@ -213,7 +224,8 @@ def start_outbox(folder, key):
                 db.execute("CREATE INDEX IF NOT EXISTS execution_by_state ON execution(state,updated,job)")
                 # A new service process owns the folder. It can attest only to
                 # the last counters persisted by the interrupted process.
-                db.execute("UPDATE execution SET state='ready' WHERE instance<>? AND state='active'", (_instance,))
+                if recover_process:
+                    recover_active(db)
         finally:
             db.close()
         def deliver():
@@ -266,10 +278,13 @@ class PaidMeter(Meter):
         return meter
 
     def receipt(self, outcome):
-        return dict(request=self.job,execution=self.execution,slot=self.slot,
+        receipt = dict(request=self.job,execution=self.execution,slot=self.slot,
                     native_request=getattr(self, "native_request", None),
-                    native_instance=os.environ.get("INVOCATION_ID") or _instance,
+                    native_instance=getattr(self, "native_instance", None) or os.environ.get("INVOCATION_ID") or _instance,
                     outcome=outcome,counters=self.counts(),single_leg=self.first_pass)
+        if getattr(self,"native_started",False) and self.prefix is None:
+            receipt["final_counts"] = False
+        return receipt
 
     def authorize(self, inputs, outputs):
         if not 1 <= outputs <= self.max_output or inputs < 0 or inputs+outputs > 400000:
@@ -316,6 +331,7 @@ class PaidMeter(Meter):
 
     def begin_native(self, request_id):
         self.native_request = request_id
+        self.native_started = True
         self.last_snapshot = 0
         self.snapshot()
 
