@@ -1,0 +1,183 @@
+{
+  "case": "matched llama.cpp / native slot",
+  "host": "llm-60",
+  "source": "bac522662109109bd2a267b77832c1e6043f4e17",
+  "logs_sha256": "ea562724440ae1b7255e5dd537272319353633dd929ab8809de0f74c4dbb1a37",
+  "server_sha256": "14e03a51046ff501a07777e3186f8721e0f2e155cf686406f563395d0beb10e7",
+  "context_tokens": 16384,
+  "settings": {
+    "passes": 1,
+    "mtp": false,
+    "thinking": false,
+    "kv_k": "q8_0",
+    "kv_v": "q8_0",
+    "engram": "BF16",
+    "parallel": 1
+  },
+  "events": [
+    {
+      "event": "worker started",
+      "device": "gpu",
+      "stage": "first-gpu",
+      "gpu_mib": 23792
+    },
+    {
+      "event": "prefill saved",
+      "device": "gpu",
+      "n_saved": 5591,
+      "n_written": 274806896,
+      "timings": {
+        "save_ms": 52.568
+      }
+    },
+    {
+      "event": "GPU cold control",
+      "device": "gpu",
+      "answer": "286",
+      "tokens": [
+        17,
+        23,
+        21,
+        248046
+      ],
+      "read": 5632,
+      "cached": 0,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 5632,
+        "prompt_ms": 600.1,
+        "prompt_per_token_ms": 0.10655184659090909,
+        "prompt_per_second": 9385.102482919512,
+        "predicted_n": 4,
+        "predicted_ms": 25.406,
+        "predicted_per_token_ms": 8.468666666666666,
+        "predicted_per_second": 118.08234275368025
+      },
+      "expected": "286"
+    },
+    {
+      "event": "worker started",
+      "device": "cpu",
+      "stage": "cpu",
+      "gpu_mib": 0
+    },
+    {
+      "event": "Strata format refused by CPU reader",
+      "device": "cpu",
+      "http_status": 400
+    },
+    {
+      "event": "local checkpoint restored",
+      "device": "cpu",
+      "writer": "gpu",
+      "n_restored": 5591,
+      "n_read": 274806896,
+      "timings": {
+        "restore_ms": 48.794
+      }
+    },
+    {
+      "event": "GPU to CPU",
+      "device": "cpu",
+      "answer": "286",
+      "tokens": [
+        17,
+        23,
+        21,
+        248046
+      ],
+      "read": 41,
+      "cached": 5591,
+      "timings": {
+        "cache_n": 5591,
+        "prompt_n": 41,
+        "prompt_ms": 764.341,
+        "prompt_per_token_ms": 18.642463414634147,
+        "prompt_per_second": 53.64097961511943,
+        "predicted_n": 4,
+        "predicted_ms": 243.365,
+        "predicted_per_token_ms": 81.12166666666667,
+        "predicted_per_second": 12.327162903457769
+      },
+      "expected": "286"
+    },
+    {
+      "event": "CPU cold control",
+      "device": "cpu",
+      "answer": "286",
+      "tokens": [
+        17,
+        23,
+        21,
+        248046
+      ],
+      "read": 5632,
+      "cached": 0,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 5632,
+        "prompt_ms": 68890.689,
+        "prompt_per_token_ms": 12.232011541193181,
+        "prompt_per_second": 81.75270245881849,
+        "predicted_n": 4,
+        "predicted_ms": 240.217,
+        "predicted_per_token_ms": 80.07233333333333,
+        "predicted_per_second": 12.488708126402376
+      },
+      "expected": "286"
+    },
+    {
+      "event": "prefill saved",
+      "device": "cpu",
+      "n_saved": 5591,
+      "n_written": 274806896,
+      "timings": {
+        "save_ms": 181.472
+      }
+    },
+    {
+      "event": "worker started",
+      "device": "gpu",
+      "stage": "second-gpu",
+      "gpu_mib": 23792
+    },
+    {
+      "event": "local checkpoint restored",
+      "device": "gpu",
+      "writer": "cpu",
+      "n_restored": 5591,
+      "n_read": 274806896,
+      "timings": {
+        "restore_ms": 56.919
+      }
+    },
+    {
+      "event": "CPU to GPU",
+      "device": "gpu",
+      "answer": "286",
+      "tokens": [
+        17,
+        23,
+        21,
+        248046
+      ],
+      "read": 41,
+      "cached": 5591,
+      "timings": {
+        "cache_n": 5591,
+        "prompt_n": 41,
+        "prompt_ms": 248.418,
+        "prompt_per_token_ms": 6.058975609756097,
+        "prompt_per_second": 165.04440096933394,
+        "predicted_n": 4,
+        "predicted_ms": 25.448,
+        "predicted_per_token_ms": 8.482666666666667,
+        "predicted_per_second": 117.88745677459919
+      },
+      "expected": "286"
+    },
+    {
+      "event": "passed"
+    }
+  ]
+}
