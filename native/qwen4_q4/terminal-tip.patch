@@ -1,0 +1,25 @@
+--- server.py
++++ server.py
+@@ -6643,6 +6643,13 @@
+                     elif not (self.loaded() and not self._vision_down()):
+                         with self._inference_fifo(deadline, cancel):
+                             self.ensure_loaded()
++                    pcc_tip = None
++                    if not par and os.environ.get("PCC_CHECKPOINT_DIRECTORY"):
++                        from serve import tip_cache
++                        try:
++                            pcc_tip = tip_cache.before(self, sampling, request_id, SessionRefused)
++                        except EngineDied:
++                            self.ensure_loaded()   # a failed device transfer retired the old process
+                     with self.status_lock:
+                         if par:
+                             self.status["queued"] -= 1
+@@ -7019,6 +7026,8 @@
+                               f"{run_len} times in a row: ended as \"length\" (repeat_stop_tokens in "
+                               "strata-<model>.json; 0 turns this off). If a new request with a short prompt does the "
+                               "same, restart the server and report it (#606)", flush=True)
++                    if pcc_tip and segments and not cancel.is_set() and not timed_out:
++                        tip_cache.completed(self, pcc_tip, request_id, SessionRefused)
+                 except GpuBusy:
+                     # #3040 (PR #5044's approach): a batch engine can use up its BGEN retries before it has admitted this
+                     # request.  The monitor keeps an error row, but it is not a completed generation: no prompt tokens

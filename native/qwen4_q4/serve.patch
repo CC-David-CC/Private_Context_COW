@@ -1,11 +1,12 @@
 --- generate.cpp
 +++ pcc_q4_serve.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++#include "checkpoint_pool.hpp"
 +#include "decode.hpp"
  #include "strata/core/logit_bias.hpp"
  #include "strata/core/tap_plan.hpp"
  // src/program/generate.cpp - P2.S6: `strata generate`.
-@@ -3820,7 +3821,7 @@
+@@ -3820,7 +3822,7 @@
      // `strata --version` / `-V` (also `strata generate --version`): the version and nothing else, before any GPU is touched
      for (int i = 1; i < argc && i < 3; ++i) {
          if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-V") == 0) {
@@ -14,7 +15,58 @@
              return 0;
          }
          // `strata --families`: the GGUF architectures this build runs (setup asks before it installs one)
-@@ -22284,7 +22285,7 @@
+@@ -19157,6 +19159,11 @@
+                     std::fflush(stdout);
+                     err.clear();
+                 };
++                pcc::checkpoint_pool disk_pool;
++                if (!disk_pool.open(path, err)) {
++                    refuse(err, strata::core::SessionError::storage);
++                    continue;
++                }
+                 auto moving = [&](uint64_t done, uint64_t total) {
+                     strata::core::progress_at(save ? "writing a session file, MiB" : "reading a session file, MiB",
+                                               (int64_t) (done >> 20));
+@@ -19276,10 +19283,28 @@
+                         strata::core::SessionWriteOptions wo;
+                         wo.min_free_bytes = (uint64_t) o.session_min_free_mib << 20;
+                         wo.progress = moving;
++                        struct PoolRefusal { std::string why; };
++                        if (disk_pool.enabled()) {
++                            const auto floor = wo.min_free_bytes;
++                            wo.min_free_bytes = 0; // reserve the exact size and the floor together after eviction
++                            wo.progress = [&, floor](uint64_t done, uint64_t total) {
++                                if (done == 0) {
++                                    try { disk_pool.reserve(total, floor); }
++                                    catch (const std::bad_alloc&) { throw; }
++                                    catch (const std::exception& e) { throw PoolRefusal{e.what()}; }
++                                }
++                                moving(done, total);
++                            };
++                        }
+                         wo.phase = blocking;
+                         strata::core::SessionStatus st;
+-                        if (!strata::core::session_file_write(path, meta, sources, id, bytes, err, wo, &st)) {
+-                            refuse(err, st.error, st.published);
++                        try {
++                            if (!strata::core::session_file_write(path, meta, sources, id, bytes, err, wo, &st)) {
++                                refuse(err, st.error, st.published);
++                                continue;
++                            }
++                        } catch (const PoolRefusal& e) {
++                            refuse(e.why, strata::core::SessionError::storage);
+                             continue;
+                         }
+                         if (st.dir_flush_unsupported)
+@@ -19374,6 +19399,7 @@
+                     std::fprintf(stderr, "strata serve: session restored %zu tokens, %zu checkpoints, %zu bytes from %s "
+                                  "in %.1f ms (read+check %.1f ms)\n", live.size(), checks.size(), bytes, path.c_str(),
+                                  ms(), read_ms);
++                    disk_pool.used();
+                     std::printf("RESTORED %zu %zu %.1f\n", live.size(), bytes, ms());
+                 }
+                 std::fflush(stdout);
+@@ -22284,7 +22310,7 @@
                      std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
                      return 1;
                  }
@@ -23,7 +75,7 @@
                  const int64_t read_to = merge_at >= 0 ? merge_at : to;   // (merge_at > at: the part's windows before it)
                  const auto tsp = Clock::now();
                  pp_exact = false;   // a batched or pipelined part is in flight: a cancel may leave the state past pp_reached
-@@ -23389,7 +23390,8 @@
+@@ -23389,7 +23415,8 @@
                  return 1;
              }
  #endif
