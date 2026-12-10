@@ -13,6 +13,32 @@ import worker_meter
 
 
 class ReceiptDelivery(unittest.TestCase):
+    def test_live_owner_prevents_another_service_from_retiring_its_executions(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            with closing(worker_meter.sqlite3.connect(folder / "outbox-owner.sqlite")) as owner:
+                owner.execute("BEGIN EXCLUSIVE")
+                with patch.object(worker_meter, "recover_active") as recover:
+                    with self.assertRaises(worker_meter.sqlite3.OperationalError):
+                        worker_meter.start_outbox(folder, b"test")
+                    recover.assert_not_called()
+
+    def test_only_the_dead_generation_loses_its_incomplete_receipt(self):
+        counts = dict(resident=13, evaluated=22, accepted=9, host_ram=0, local_disk=0, unknown=0)
+        partial = dict(outcome="interrupted", counters=counts, single_leg=True)
+        with tempfile.TemporaryDirectory() as root, closing(worker_meter.paid_db(Path(root))) as db:
+            for job, instance, state in (("dead", "old", "active"), ("active", worker_meter._instance, "active"),
+                                         ("finished", "old", "ready")):
+                db.execute("INSERT INTO execution VALUES (?,?,?,?,?,?)",
+                           (job, job, instance, state, json.dumps(partial), 100))
+            worker_meter.recover_active(db)
+            worker_meter.recover_active(db)
+            rows = {job: (state, json.loads(raw)) for job, state, raw in
+                    db.execute("SELECT job,state,receipt FROM execution")}
+        self.assertEqual(rows["dead"], ("ready", dict(partial, execution_retired=True, final_counts=False)))
+        self.assertEqual(rows["active"], ("active", partial))
+        self.assertEqual(rows["finished"], ("ready", partial))
+
     def test_restarts_after_the_gateway_commits_before_acknowledging(self):
         receipt = dict(request="request-1", execution="attempt-1", slot="cpu-1", outcome="stop",
                        native_instance="instance-1", native_request="native-1", single_leg=True,

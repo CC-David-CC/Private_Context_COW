@@ -170,6 +170,7 @@ _instance = uuid.uuid4().hex
 _pump_lock = threading.Lock()
 _pump_wake = threading.Event()
 _pump_started = False
+_outbox_owner = None
 
 
 def paid_db(folder):
@@ -207,27 +208,34 @@ def recover_active(db):
     for job, raw in db.execute("SELECT job,receipt FROM execution WHERE instance<>? AND state='active'",
                                (_instance,)).fetchall():
         receipt = json.loads(raw)
-        receipt.update(outcome="interrupted",final_counts=False)
+        receipt.update(outcome="interrupted", final_counts=False, execution_retired=True)
         db.execute("UPDATE execution SET state='ready',receipt=? WHERE job=? AND state='active'",
                    (json.dumps(receipt),job))
 
 
 def start_outbox(folder, key, *, recover_process=True):
     """Retry durable receipts independently of the model slot and HTTP client."""
-    global _pump_started
+    global _pump_started, _outbox_owner
     with _pump_lock:
         if _pump_started:
             return
-        db = paid_db(folder)
+        # Hold a process-lifetime lock on a separate local SQLite file. A
+        # second service cannot declare the first service's executions dead.
+        owner = sqlite3.connect(folder / "outbox-owner.sqlite", timeout=0)
         try:
-            with db:
-                db.execute("CREATE INDEX IF NOT EXISTS execution_by_state ON execution(state,updated,job)")
-                # A new service process owns the folder. It can attest only to
-                # the last counters persisted by the interrupted process.
-                if recover_process:
-                    recover_active(db)
-        finally:
-            db.close()
+            owner.execute("BEGIN EXCLUSIVE")
+            db = paid_db(folder)
+            try:
+                with db:
+                    db.execute("CREATE INDEX IF NOT EXISTS execution_by_state ON execution(state,updated,job)")
+                    if recover_process:
+                        recover_active(db)
+            finally:
+                db.close()
+        except BaseException:
+            owner.close()
+            raise
+        _outbox_owner = owner
         def deliver():
             while True:
                 try:

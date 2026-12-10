@@ -84,7 +84,7 @@ def consume_one(db, spool, attempt, job, pid, process, state, raw):
         receipt.update(counters=counts, outcome=data["outcome"])
         terminal = data["terminal"] is True
     if not alive and not terminal:
-        receipt.update(outcome="interrupted", final_counts=False)
+        receipt.update(outcome="interrupted", final_counts=False, execution_retired=True)
         terminal = True
     value = json.dumps(receipt)
     if not terminal and value == raw:
