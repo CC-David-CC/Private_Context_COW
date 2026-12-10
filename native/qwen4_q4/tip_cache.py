@@ -13,7 +13,7 @@ def event(request_id, operation, key, **details):
                                        key=key, **details)), flush=True)
 
 
-def before(service, request, request_id, refused, engine_died):
+def before(service, request, request_id, refused, engine_died, meter=None):
     # Every admitted generation may move the slot, including untagged requests.
     prior = getattr(service, "_pcc_tip_resident", None)
     service._pcc_tip_resident = None
@@ -46,6 +46,8 @@ def before(service, request, request_id, refused, engine_died):
                     event(request_id, "replay", key, reason="expired")
                 else:
                     receipt = service.engine.session_file("restore", str(path))
+                    if meter is not None:
+                        meter.restored = receipt["tokens"]
                     event(request_id, "restore", key, **receipt)
             except FileNotFoundError:
                 event(request_id, "replay", key, reason="absent")

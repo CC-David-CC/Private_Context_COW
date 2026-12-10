@@ -1,6 +1,39 @@
 --- server.py
 +++ server.py
-@@ -6643,6 +6643,11 @@
+@@ -3007,6 +3007,9 @@
+                         self.progress = (int(f[1]), int(f[2]))             # prompt progress, one per chunk: also a heartbeat (the
+                         self.progress_ms = float(f[3]) if len(f) >= 4 else 0.0
+                         self.prefill_tok_s_mean = float(f[4]) if len(f) >= 5 else None
++                        meter = getattr(cancel, "_pcc_meter", None)
++                        if meter is not None and not cancel.is_set():
++                            meter.progress(int(f[1]))
+                         rate, chunk = self.prefill_tok_s_mean or 0.0, int(f[1]) - read_to
+                         read_to = int(f[1])
+                         if silence > 0 and rate > 0 and chunk > 0:   # #481: the next chunk, as long as this one
+@@ -3016,7 +3019,11 @@
+                     yield None
+                 elif line.startswith("RESUME "):          # the reused tokens: the first chunk starts after them
+                     try:
+-                        read_to = self.reused = int(line.split()[1])
++                        parts = line.split()
++                        read_to = self.reused = int(parts[1])
++                        meter = getattr(cancel, "_pcc_meter", None)
++                        if meter is not None and len(parts) == 4 and not cancel.is_set():
++                            meter.resume(parts[2], int(parts[3]))
+                     except (IndexError, ValueError):
+                         pass
+                 elif line.startswith("STAT "):             # Ling-3.2-Air: the lookahead hit rate, bytes per token, tok/s of the request (ling32_kind.parse_stat)
+@@ -6574,6 +6581,9 @@
+         rate = collections.deque(maxlen=32) if par else self.rate
+         request_id = uuid.uuid4().hex[:12]
+         setattr(cancel, "_strata_request_id", request_id)
++        meter = getattr(cancel, "_pcc_meter", None)
++        if hasattr(meter, "begin_native"):
++            meter.begin_native(request_id)
+         deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
+         if deadline is not None:
+             setattr(cancel, "_strata_queue_deadline", deadline)
+@@ -6643,6 +6653,11 @@
                      elif not (self.loaded() and not self._vision_down()):
                          with self._inference_fifo(deadline, cancel):
                              self.ensure_loaded()
@@ -8,11 +41,29 @@
 +                    if not par and (os.environ.get("PCC_CHECKPOINT_DIRECTORY")
 +                                    or str((sampling or {}).get("prompt_cache_key", "")).startswith("pcc-tip-v1.")):
 +                        from serve import tip_cache
-+                        pcc_tip = tip_cache.before(self, sampling, request_id, SessionRefused, EngineDied)
++                        pcc_tip = tip_cache.before(self, sampling, request_id, SessionRefused, EngineDied, meter)
                      with self.status_lock:
                          if par:
                              self.status["queued"] -= 1
-@@ -7019,6 +7024,8 @@
+@@ -6689,6 +6704,8 @@
+                             # (STRATA_INKLING_PROMPT_CKPT=0: no pass saves one: for an exactness A/B against an engine that has none)
+                             pass_sampling = {**(pass_sampling or {}), KEEP_CKPT_KEY: True}
+                         pass_n += 1
++                        if meter is not None and pass_n > 1:
++                            meter.first_pass = False
+                         if emb and self.inkling:
+                             self.engine.picture_allow_s = float(getattr(self.embeddings, "inkling_allow", 0.0) or 0.0)   # #7043 (read once by generate)
+                         gen = self.engine.generate(prompt, max_new - n, pass_sampling, cancel, embeddings=emb) if emb \
+@@ -6710,6 +6727,8 @@
+                                     yield "ping", None
+                                     continue
+                                 n += 1
++                                if meter is not None and not cancel.is_set():
++                                    meter.accepted_token(len(ids))
+                                 if first_engine_token_s is None:
+                                     first_engine_token_s = round(time.perf_counter() - waiting, 3)
+                                     with self.status_lock:
+@@ -7019,6 +7038,8 @@
                                f"{run_len} times in a row: ended as \"length\" (repeat_stop_tokens in "
                                "strata-<model>.json; 0 turns this off). If a new request with a short prompt does the "
                                "same, restart the server and report it (#606)", flush=True)
@@ -21,3 +72,85 @@
                  except GpuBusy:
                      # #3040 (PR #5044's approach): a batch engine can use up its BGEN retries before it has admitted this
                      # request.  The monitor keeps an error row, but it is not a completed generation: no prompt tokens
+@@ -7073,6 +7094,8 @@
+                                 "drafts_accepted": last.get("drafts_accepted")})
+                             if getattr(self.engine, "ling32_engine", False) is True:       # Ling-3.2-Air: the memory tier's numbers of this request (serve/ling32_kind.py stats_view)
+                                 record["ling32"] = ling32_kind.stats_view(getattr(self.engine, "info", None), last, getattr(self.engine, "stat", None))["last_request"]
++                            if meter is not None and not admission_rejected:
++                                meter.close(request_id, finish, cancel.is_set())
+                             self.history.append(record)
+                             if not admission_rejected:                  # #3040: a refused admission did no work
+                                 t = self.totals
+@@ -7918,6 +7941,11 @@
+         def do_GET(self):
+             path = self.path.split("?")[0].rstrip("/")
+             if path.startswith("/v1/") and self._foreign_page(body=False):
++                return
++            if path.startswith("/v1/pcc-usage/"):
++                from serve import worker_meter
++                result = worker_meter.lookup(path[len("/v1/pcc-usage/"):], self.headers.get("X-PCC-Meter", ""))
++                self._json(200 if result else 404, result or {"error": "unknown receipt"})
+                 return
+             if path.startswith("/tool-media/"):
+                 if not self._authorized():
+@@ -8848,6 +8876,22 @@
+
+         def _openai(self, req):
+             req = svc.with_shared(req, "openai")
++            if not str(req.get("prompt_cache_key","")).startswith(("pcc-meter-v1.","pcc-meter-v2.")):
++                return self._openai_request(req,None)
++            from serve import worker_meter
++            req = dict(req)
++            meter = worker_meter.attach(req)
++            try:
++                return self._openai_request(req,meter)
++            except worker_meter.InsufficientCredit:
++                return self._json(402, {"error":{"code":"insufficient_cc","message":"Available credit does not cover this request."}})
++            except worker_meter.DuplicateExecution:
++                return self._json(409, {"error":{"code":"execution_closed","message":"This spending authorization is already in use or closed."}})
++            finally:
++                if getattr(meter,"granted",False) and not meter.finished:
++                    meter.close("", "failed", meter.cancel.is_set())
++
++        def _openai_request(self, req, meter):
+             bias_api.normalize(req.get("logit_bias"), len(getattr(svc.tok, "tokens", ())) or None)
+             messages, tools, kw = openai_to_messages(req)
+             require_messages(messages)                # an empty conversation is a 400, as OpenAI answers it, not a reply to nothing
+@@ -8899,8 +8943,27 @@
+             check_request_sampling(req)                       # ... and a sampling field of the wrong type
+             svc.validate_loop_request(req)                    # ... and an unsupported loop_passes value
+             cancel = threading.Event()
++            cancel._pcc_meter = meter
+             self._watch_client(cancel)                       # #430 #431 (#1999: before prepare, which can take long)
++            paid = meter is not None and hasattr(meter,"authorize")
++            if paid:
++                meter.cancel = cancel
++                if max_req != meter.max_output:
++                    raise ValueError("Request does not match its output authorization")
++                if images_of(messages):
++                    # Vision encoding uses the GPU during prepare. Cover the
++                    # entire admissible input first, then check its actual size.
++                    input_ceiling = min(svc.engine.max_context,400000) - max_req
++                    meter.authorize(input_ceiling,max_req)
+             ids, thinking, max_new = svc.prepare(messages, tools, kw, max_new, force=force, req=req, cancel=cancel)
++            if paid:
++                if meter.granted:
++                    if len(ids) > input_ceiling or max_new > max_req:
++                        raise ValueError("Image prompt exceeds its authorized context")
++                elif not cancel.is_set():
++                    meter.authorize(len(ids),max_new)
++                else:
++                    raise ClientGone()
+             _debug_req("openai", req, messages, tools, max_new, thinking, len(ids))
+             run = run_with_mcp(svc, svc.mcp, messages, tools, kw, ids, thinking, max_new, max_req, req, cancel,
+                                {t["name"] for t in extra}) if use_mcp else None
+@@ -9455,6 +9518,9 @@
+
+
+ def serve(svc: Service, host="127.0.0.1", port=8095) -> ThreadingHTTPServer:
++    if os.environ.get("PCC_METER_CONTROL_URL"):
++        from serve import worker_meter
++        worker_meter.recover_pending()
+     svc.host_names = host_names_for(host, svc.allowed_hosts, svc.trusted_origins)
+     svc.start_telemetry()
+     httpd = Server((host, port), make_handler(svc))

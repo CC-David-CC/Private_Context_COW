@@ -66,7 +66,60 @@
                      std::printf("RESTORED %zu %zu %.1f\n", live.size(), bytes, ms());
                  }
                  std::fflush(stdout);
-@@ -22284,7 +22310,7 @@
+@@ -20146,6 +20172,15 @@
+             // every RAM entry is read back (the session RESTORE's limits and RAM check); one that does not read back is dropped
+             // and the RAM tier's choice stands.  Never borrowed from (it comes back whole).
+             bool from_ssd = false;
++            bool read_spill_file = false;
++            const char* kv_source = "resident";
++            // A VRAM-tagged parked image may have lost its device mirror before
++            // restoration. Charge host RAM only for proven host-only images.
++            auto parked_source = [](const strata::core::SavedConversation& image) {
++                return image.stage_images.empty() && !image.kv.empty() &&
++                    std::none_of(image.kv.begin(), image.kv.end(), [](const auto& layer) { return layer.dev_tag != 0; })
++                    ? "host_ram" : "unknown";
++            };
+             strata::core::ConversationCache::Match taken = parked;   // the match whose image is restored: RAM's, or the SSD tier's
+             // 2c: a conversation the background writer still holds is still in RAM: when it serves this prompt best it is taken
+             // back as it is (waiting for the one write in flight, if it is that one) and its SSD copy dropped - no read.
+@@ -20214,7 +20249,7 @@
+                         if (strata::core::conversation_session_read_limits(limits, ss, g, use_mtp ? &mtp.kv_state() : nullptr,
+                                 (uint64_t) o.max_context, (uint64_t) std::max(o.prompt_cache, 1), why) &&
+                             spill.take_serial(sp.serial, *spill_id, limits, image, why))
+-                            from_ssd = true;
++                            read_spill_file = from_ssd = true;
+                         else
+                             spill.drop_serial(sp.serial);   // (limits that cannot be formed: the entry cannot be read here either)
+                     } catch (const std::bad_alloc&) {
+@@ -20645,6 +20680,7 @@
+ #ifdef STRATA_WITH_LOOP
+                 loop_key_cached = donor->loop_key;
+ #endif
++                kv_source = parked_source(*donor);
+                 resume = parked.tokens;
+                 from_live = false;
+                 conversations.count_borrow();
+@@ -20702,6 +20738,7 @@
+ #ifdef STRATA_WITH_LOOP
+                 loop_key_cached = incoming->loop_key;
+ #endif
++                kv_source = read_spill_file ? "local_disk" : parked_source(*incoming);
+                 resume = taken.tokens;   // (parked.tokens unless the image came from the SSD tier)
+                 from_live = taken.live;
+                 if (!swapped_parked && std::getenv("STRATA_SNAPSHOT_FULL_CAPTURE") == nullptr) {
+@@ -20900,7 +20937,10 @@
+                 part_at.clear();
+                 std::fill(part_next.begin(), part_next.end(), pp_next_check);
+             }
+-            std::printf("RESUME %lld\n", (long long) resume);   // before reading: this many prompt tokens are reused
++            // Older frontends read the first count only. Metering uses the actual
++            // read boundary, which also handles an explicitly recomputed checkpoint.
++            std::printf("RESUME %lld %s %lld\n", (long long) resume,
++                        read_from ? kv_source : "cold", (long long) read_from);
+             strata::core::progress_at("reading the prompt, from token", read_from);
+             std::fflush(stdout);
+             // A SHORT PART OF THE PROMPT - the new message of a chat that continues from a checkpoint, the assistant
+@@ -22284,7 +22324,7 @@
                      std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
                      return 1;
                  }
@@ -75,7 +128,7 @@
                  const int64_t read_to = merge_at >= 0 ? merge_at : to;   // (merge_at > at: the part's windows before it)
                  const auto tsp = Clock::now();
                  pp_exact = false;   // a batched or pipelined part is in flight: a cancel may leave the state past pp_reached
-@@ -23389,7 +23415,8 @@
+@@ -23389,7 +23429,8 @@
                  return 1;
              }
  #endif

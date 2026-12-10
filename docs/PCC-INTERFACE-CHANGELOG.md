@@ -1,5 +1,11 @@
 # PCC interface change record
 
+## Optional Q4 worker usage receipts
+
+A metered request requires a request-bound spending authorization before model execution. The worker reports the prefix actually reused from the processor, host memory or disk, newly evaluated input, and accepted output. A local SQLite outbox retains each receipt until the authenticated gateway acknowledges it. Repeated receipt delivery uses the same execution ID. An interrupted process reports its last durable counters. A request with ambiguous counters goes to accounting review.
+
+The worker directory, slot identity and control URL are set with `PCC_METER_DIRECTORY`, `PCC_METER_SLOT`, `PCC_METER_TIER` and `PCC_METER_CONTROL_URL`. Supply private worker and dispatch credentials outside the source tree. Keep the directory private and persistent across service restarts. Run `python3 tools/test_qwen4_meter_outbox.py` to check recovery when other receipts are delayed.
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams
