@@ -16,6 +16,10 @@ def pin_replayed_tip(request, messages):
     if not match or match[1] != "use" or "strata_prefix" in request:
         return
     directory = os.environ.get("PCC_CHECKPOINT_DIRECTORY")
+    # Strata persists evicted, unpinned conversations. Pinning a saved
+    # parent on its RAM-only list would prevent that parent reaching disk.
+    if not directory and os.environ.get("PCC_TIP_NATIVE_SPILL") == "1":
+        return
     if directory and os.path.isfile(Path(directory) / (match[2] + ".slot")):
         return
     # The native template resolves this boundary against the actual prompt token IDs.

@@ -53,6 +53,12 @@ class SavedTipPrefix(unittest.TestCase):
         finally:
             directory.chmod(0o700)
 
+    def test_native_persistent_spill_can_evict_the_saved_parent(self):
+        with patch.dict(os.environ, {"PCC_CHECKPOINT_DIRECTORY": "", "PCC_TIP_NATIVE_SPILL": "1"}):
+            request = {"prompt_cache_key": self.use}
+            pin_replayed_tip(request, self.messages)
+            self.assertNotIn("strata_prefix", request)
+
     def test_only_trusted_uses_with_a_saved_parent(self):
         for key in (None, "custom", self.use.replace(".use.", ".save."), self.use + "a"):
             with self.subTest(key=key):
