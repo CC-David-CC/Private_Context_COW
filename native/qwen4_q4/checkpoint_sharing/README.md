@@ -92,3 +92,31 @@ This opt-in store is isolated from the live WebOS worker pool. Dispatch,
 persistent payment reconciliation, parent retention and authorization
 remain caller responsibilities. Run `python3 -m unittest -v test_transfer test_side_prefix`
 for the offline checks.
+
+## Metered instruction preparation
+
+The optional `gpu_side.py` endpoint uses the existing serial GPU, the native
+RESTORE, prefill-only GEN and SAVE commands, and the same `ranges.py` codec.
+It uses the gateway's job and transfer records separately from the offline
+`PrefixPool` example. The deployed CPU reader supplies the terminal renderer.
+The checkpoint contains the exact shared instructions and stops before the
+first question. A lookahead token from a fixed preparation prompt is excluded
+from the saved IDs. The worker verifies the native reuse count, zero generated
+tokens and the complete token sequence in the export before signing.
+
+Stage in a fresh copy of a metered Q4 release with chat-cache support.
+Run `python3 install_prefix.py /path/to/staged/serve /path/to/reader` from
+this directory. The second directory contains `managed.py` and `pcc_service.py`
+from the [compatible reader](https://github.com/CC-David-CC/app-server-play/tree/main/research/cpu).
+The same meter module is required on all participating readers. Install
+`ranges.py` and `stream_state.py` as the reader's `checkpoint_sharing` package.
+No model weights or credentials belong in a release bundle.
+
+Keep the worker private. The signed dispatch binds the order and rendered
+body to a specific slot. Only the authenticated gateway can request the
+changed bytes. The receiver independently verifies both the parent and
+the reconstructed file. A temporary export is removed after sending or
+after a 30-minute expiry timer. If the process restarts, a subsequent
+preparation reclaims expired exports. The normal generation path is unchanged.
+Run `python3 -m unittest -q test_transfer test_side_prefix test_gpu_side`
+here for CPU-only protocol tests. See [live results](RESULTS.md).

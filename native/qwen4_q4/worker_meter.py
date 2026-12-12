@@ -292,6 +292,8 @@ class PaidMeter(Meter):
                     outcome=outcome,counters=self.counts(),single_leg=self.first_pass)
         if getattr(self,"native_started",False) and self.prefix is None:
             receipt["final_counts"] = False
+        if outcome in ("stop", "length") and hasattr(self, "side_proof"):
+            receipt["side_proof"] = self.side_proof
         return receipt
 
     def authorize(self, inputs, outputs):
@@ -327,6 +329,9 @@ class PaidMeter(Meter):
             if response.get("reason") == "insufficient_cc":
                 raise InsufficientCredit()
             raise ValueError("Worker payment authorization was declined")
+        scope = response.get("cache_scope")
+        if isinstance(scope, str) and re.fullmatch("[a-f0-9]{64}", scope):
+            self.cache_scope = scope
         self.granted = True
 
     def retire(self):

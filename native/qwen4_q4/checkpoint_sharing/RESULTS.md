@@ -97,3 +97,34 @@ accepted the rebuilt file. The simulated transfer estimate was 191 CC,
 then zero on duplicate install. No production CC transaction was issued.
 These are short lookup tests. They do not qualify arbitrary conversations,
 images, or a live GPU preparation tariff.
+
+## Live Q4 preparation through the authenticated gateway
+
+On 2026-12-12 a Qcodex terminal fork on the two-pass CUDA source
+continued a saved text turn on two separate CPU readers on host D.
+The destination already held the original. The source restored 2,305
+tokens from disk, processed 195 shared instruction tokens once, and
+generated zero tokens. The sender exported 188,552,659 bytes of ranges.
+D rebuilt and verified a 229,174,588-byte native checkpoint. The parent
+was not sent again.
+
+| Test | Restored by each reader | New input on reader 1 | New input on reader 2 | Output |
+|---|---:|---:|---:|---|
+| Interactive terminal | 2,500 | 38 | 40 | 19 tokens each |
+| Cold reader digest check | 2,500 | 32 | 31 | 19 tokens each |
+| Restart during code review | 2,545 | 43 | 45 | 48 and 69 tokens |
+
+The lead selected different checks across the two report runs. Counts
+include the per-question template tail. Each CPU receipt's measured
+input equalled its independently rendered question length. The shared
+digest matched the source and destination inside each run. The gateway
+verified the worker signatures. Both reports quoted the two requested
+records from a fixed revision. The code review used a different parent
+with 2,350 tokens. Its two original paid execution IDs settled after a
+coordinator restart. The combined result passed four project tests.
+
+The first trial encountered an invalid temporary SAVE path. Switching to
+a random managed content key in the native pool fixed the refusal.
+Native RESTORE refreshes the file's LRU timestamp, so the exporter checks
+the file identity and original digest after use. These short live cases
+do not qualify other profiles or establish a live long-context speedup.
