@@ -71,3 +71,29 @@ These measurements used a private authenticated TLS stream from A to B. A receiv
 All twelve directed host pairs reconstructed a small extension from a Zstandard patch. D → A took 4.084 seconds including compression versus 2.976 for the full extension. The smaller payload can cost more time. A full transfer to a new machine also costs more than the GPU’s cold prefill in these long-context tests. Prefer local reuse when possible. Repeated work on another machine can amortize the initial copy. If both GPUs already hold the parent, compare replaying a short suffix before moving an entire recurrent state.
 
 The raw stream sends about 88 MiB of recurrent state even for a small change. It also sends new pages, metadata and history needed for the extension. The receiver still materializes the full output file. This experiment did not implement in-memory network paging, remote execution scheduling or public charging.
+
+## Four CPU readers of one 320,667-token GPU preparation
+
+In a separate synthetic run A prepared a 320,000-token parent with the
+two-pass CUDA model and added 667 shared instruction tokens. D reconstructed
+the extension and ran four CPU readers concurrently. The 5,829,874,576-byte
+parent traveled once. The update was 199,413,409 bytes, 3.41% of the
+5,841,650,936-byte prepared file. The receiver still needed space for the
+whole prepared file.
+
+| Reader | Reused tokens | New input | Load (s) | Decode and remaining input (s) | Matched GPU tokens through stop |
+|---|---:|---:|---:|---:|---|
+| 1 | 320,667 | 21 | 6.777 | 15.110 | Yes |
+| 2 | 320,667 | 16 | 6.907 | 12.863 | Yes |
+| 3 | 320,667 | 15 | 7.016 | 12.055 | Yes |
+| 4 | 320,667 | 20 | 6.883 | 23.449 | Yes |
+
+A local memory floor refused the first restore when the parent was held on
+tmpfs. File-backed storage on A allowed it to reopen without lowering the
+floor. Through the test relay, sending the parent took 477.185 seconds,
+packing the update 6.756 seconds, sending it 25.459 seconds and rebuilding
+it 18.891 seconds. On a separate authenticated replay the native verifier
+accepted the rebuilt file. The simulated transfer estimate was 191 CC,
+then zero on duplicate install. No production CC transaction was issued.
+These are short lookup tests. They do not qualify arbitrary conversations,
+images, or a live GPU preparation tariff.

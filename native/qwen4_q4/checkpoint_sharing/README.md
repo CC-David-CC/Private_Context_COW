@@ -64,3 +64,31 @@ cmp "$lab/reply.slot" "$lab/rebuilt.slot"
 ```
 
 This reuses complete four-token pages and unchanged ancestor state, and sends the running state and tail uncompressed. A different ancestor chain can invalidate the plan. The receiver checks the base and reconstructed file hashes and refuses to overwrite an existing destination. Use a fresh full copy if the shared base is absent. Digests detect accidental damage. Authentication, ownership and permission to move the data must come from the enclosing application.
+
+## Authenticated side preparations
+
+For a trusted text-only producer, `ranges.save(parent, prepared, delta)`
+stores only the regions needed to reconstruct the prepared file. It checks
+the token prefix and layout, carries changed ancestor data and compares
+every reused span. The older pipe demo is for fixtures with identical
+ancestor state. Use the new range path for GPU-prefilled branches.
+
+The optional `side_prefix` module takes a separate dispatch secret and
+an independent authorization decision at each endpoint. Use a private
+directory, immutable files with mode 0600 and a pinned parent. The source
+and receiver must each derive `Scope.for_request` from their trusted job.
+The scope binds the owner, exact turn, producer profile, destination,
+current permissions, original SHA-256, shared or individual preparation,
+and the exact token IDs being added. For a shared prefix stop before any
+question. For individual prefill leave the final input token to the decoder.
+Never take the receiver's expected scope from the incoming file.
+
+1. On the source, sign the chosen output with `describe(base, child, delta, scope, key)`. Deliver the returned descriptor over the authenticated control channel. Check the quote with `authenticate(offer, scope, key)`.
+2. On the destination, instantiate `PrefixPool(directory, key, verify, budget=bytes, floor=bytes)`. The required native verifier accepts a file path, producer profile and expected token count. It must raise on failure. Check the digest, model profile, Loop configuration and text-only decoding bounds.
+3. Invoke `pool.install(base, delta, scope, offer, max_cc=limit, cancelled=callback)` with a private staged delta. The receiver verifies the files and native state before atomic publication. The returned transfer estimate uses one CC per started MiB. Reinstalling the same verified object returns zero bytes and zero transfer cost. This is an estimate for an external ledger. The library never debits an account.
+4. Use `with pool.pin(base, scope, offer) as path` while loading the verified state. Keep the independent parent pin as well. Shared reader locks exclude eviction and `pool.clear()`. Budgeting covers materialized children. Reserve space for incoming bytes and the original separately.
+
+This opt-in store is isolated from the live WebOS worker pool. Dispatch,
+persistent payment reconciliation, parent retention and authorization
+remain caller responsibilities. Run `python3 -m unittest -v test_transfer test_side_prefix`
+for the offline checks.

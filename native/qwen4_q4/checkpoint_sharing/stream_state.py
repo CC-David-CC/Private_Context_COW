@@ -48,10 +48,12 @@ def regions(path):
         return key, ids, saved, pages
 
 
-def plan(parent, child):
+def plan(parent, child, *, share_ancestors=True):
     """Return [destination offset, parent offset, bytes] for unchanged regions."""
     key, ids, saved, pages = regions(parent)
     key2, ids2, saved2, pages2 = regions(child)
+    if not share_ancestors:
+        saved = saved2 = []
     if key != key2 or len(saved) != len(saved2) or ids[1] >= ids2[1]:
         raise ValueError("Unrelated profiles")
     with parent.open("rb") as a, child.open("rb") as b:
@@ -102,6 +104,7 @@ def transmit(stream, child, keep):
 
 def rebuild(stream, output, parent, keep, total):
     """Use private temporary output. Verify against the authenticated digest before publishing."""
+    received = 0
     with parent.open("rb") as base:
         for pos, src, n in segments(keep, total):
             if src is not None:
@@ -110,5 +113,8 @@ def rebuild(stream, output, parent, keep, total):
                 data = (base if src is not None else stream).read(min(n, 1 << 20))
                 if not data:
                     raise ValueError("Short read")
+                if src is None:
+                    received += len(data)
                 output.write(data)
                 n -= len(data)
+    return received

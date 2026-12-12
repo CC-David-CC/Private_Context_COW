@@ -69,3 +69,7 @@
 {"dst": "D", "evaluated": 19, "generation_ms": 475.9, "lookup": "Mars", "match": true, "read_ms": 935.9, "restore_ms": 6585.9, "reused": 320000, "test": "xl_restore"}
 {"dst": "D", "evaluated": 21, "match": true, "reused": 8327, "src": "A-cpu", "test": "vision_profile"}
 {"decoder": "D-gpu", "digits_correct": true, "encode_ms": 1917, "encoder": "D-cpu", "image_tokens": 276, "test": "image"}
+{"answer_s": 15.11, "dst": "D-cpu", "evaluated": 21, "load_s": 6.777, "match": true, "parent": 320000, "reader": 1, "reused": 320667, "src": "A-gpu", "test": "shared_side_320k"}
+{"answer_s": 12.863, "dst": "D-cpu", "evaluated": 16, "load_s": 6.907, "match": true, "parent": 320000, "reader": 2, "reused": 320667, "src": "A-gpu", "test": "shared_side_320k"}
+{"answer_s": 12.055, "dst": "D-cpu", "evaluated": 15, "load_s": 7.016, "match": true, "parent": 320000, "reader": 3, "reused": 320667, "src": "A-gpu", "test": "shared_side_320k"}
+{"answer_s": 23.449, "dst": "D-cpu", "evaluated": 20, "load_s": 6.883, "match": true, "parent": 320000, "reader": 4, "reused": 320667, "src": "A-gpu", "test": "shared_side_320k"}
