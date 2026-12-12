@@ -157,3 +157,13 @@
      svc.host_names = host_names_for(host, svc.allowed_hosts, svc.trusted_origins)
      svc.start_telemetry()
      httpd = Server((host, port), make_handler(svc))
+--- server.py
++++ server.py
+@@ -8370,4 +8370,7 @@
+         def _post(self):
+             if not self._authorized():
+                 return
++            if self.path == "/internal/pcc-cache":
++                from serve import chat_cache
++                return chat_cache.control(self)
+             path = self.path.split("?")[0].rstrip("/")   # issue #55: Claude Code posts /v1/messages?beta=true

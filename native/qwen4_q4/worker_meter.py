@@ -327,6 +327,9 @@ class PaidMeter(Meter):
             if response.get("reason") == "insufficient_cc":
                 raise InsufficientCredit()
             raise ValueError("Worker payment authorization was declined")
+        scope = response.get("cache_scope")
+        if isinstance(scope, str) and re.fullmatch("[a-f0-9]{64}", scope):
+            self.cache_scope = scope
         self.granted = True
 
     def retire(self):
