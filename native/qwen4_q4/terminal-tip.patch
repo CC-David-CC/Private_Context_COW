@@ -159,7 +159,7 @@
      httpd = Server((host, port), make_handler(svc))
 --- server.py
 +++ server.py
-@@ -8370,4 +8370,7 @@
+@@ -8370,6 +8370,9 @@
          def _post(self):
              if not self._authorized():
                  return
@@ -167,3 +167,5 @@
 +                from serve import chat_cache
 +                return chat_cache.control(self)
              path = self.path.split("?")[0].rstrip("/")   # issue #55: Claude Code posts /v1/messages?beta=true
+             path = V1_V1_ALIASES.get(path, path)         # an Anthropic client given ".../v1" as its base posts /v1/v1/messages
+             if (path.startswith("/v1/") or path == "/completion") and self._foreign_page():

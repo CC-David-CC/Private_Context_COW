@@ -311,3 +311,13 @@ profile. The option has its own execution identity and uses the existing
 checkpoint codec. The measured profile uses text without MTP. Use the pinned
 execution profile for strict PCC checkpoint restoration.
 [Decode measurements](QWEN4-35B-A3B-LOADING.md#recurrent-cuda-graphs)
+
+### Optional Q4 chat disk control, version 1
+
+On an opted-in metered worker, the authorization grant may carry a private
+per-thread cache scope. Completed ordinary turns replace a rolling disk copy
+under the native eviction budget. A saved tip retains its own content key.
+The internal signed control action reports existing copies and only removes a
+matching generation of the rolling copy. It never flushes shared engine RAM.
+A restart permits a disk restore on first use. The native token prefix check
+still determines how many tokens the worker actually reuses.
