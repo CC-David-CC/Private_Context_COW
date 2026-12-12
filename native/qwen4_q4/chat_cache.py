@@ -30,7 +30,9 @@ def inspect(folder, directory, scope, expected):
     """Only delete an exact automatic file under the engine's own eviction lock."""
     fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Slot readers can share a pool. Only save, eviction and clear mutate files.
+        lock = fcntl.LOCK_EX if expected else fcntl.LOCK_SH
+        fcntl.flock(fd, lock | fcntl.LOCK_NB)
         with closing(catalog(folder)) as db, db:
             rows = dict((kind, (content, tokens)) for kind, content, tokens in
                         db.execute("SELECT kind,content,tokens FROM copy WHERE scope=?", (scope,)))
