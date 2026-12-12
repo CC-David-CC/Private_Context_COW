@@ -97,3 +97,7 @@ A saved tip can first reach a GPU through a side question from another processor
 In a 96 GB Blackwell rehearsal, the first side question from a one-pass CPU tip evaluated the full 5,542-token log on the two-pass GPU. Earlier, the second question used just 4,553 leading tokens and evaluated the entire log again. With the parent boundary pinned, the second question used 11,173 resident tokens and evaluated 859 new input tokens, covering the whole log from resident state. The CPU and GPU kept their separate numerical profiles. A later restart of the GPU with no local slot file replayed the log successfully. The worker's signed reuse and evaluation counters measure how much input was processed on each turn.
 
 A 24 GB RTX 4090 repeated the CPU-origin experiment. The second GPU question used 11,189 resident tokens and evaluated 859 new tokens, with zero tokens of the saved log reread. In the opposite direction, the GPU declined to save to disk when the host was below its 8 GiB free-memory floor. The saved conversation still opened on the CPU. Its second question evaluated 38 new tokens and reused the entire log.
+
+## Experimental checkpoint sharing
+
+See the [two-pass CPU and GPU handoff lab](../native/qwen4_q4/checkpoint_sharing/README.md) for build instructions, synthetic benchmarks and measured compatibility. The lab runs separately from the serving path.

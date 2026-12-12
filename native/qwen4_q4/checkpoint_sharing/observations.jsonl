@@ -1,0 +1,71 @@
+{"dst": "A", "evaluated": 1, "generation_ms": 22.7, "match": true, "read_ms": 0.4, "restore_ms": 141.5, "reused": 8322, "saved": 8322, "src": "A-gpu", "test": "gpu_restore"}
+{"dst": "A", "evaluated": 26, "generation_ms": 20.3, "match": true, "read_ms": 165.8, "restore_ms": 141.5, "reused": 8322, "saved": 8322, "src": "A-gpu-replay", "test": "gpu_restore"}
+{"dst": "A", "evaluated": 21, "generation_ms": 20.0, "match": true, "read_ms": 76.2, "restore_ms": 313.4, "reused": 8327, "saved": 8327, "src": "A-cpu", "test": "gpu_restore"}
+{"dst": "A", "evaluated": 21, "generation_ms": 20.1, "match": true, "read_ms": 74.7, "restore_ms": 313.6, "reused": 8327, "saved": 8327, "src": "B-cpu", "test": "gpu_restore"}
+{"dst": "A", "evaluated": 21, "generation_ms": 20.1, "match": true, "read_ms": 75.2, "restore_ms": 314.2, "reused": 8327, "saved": 8327, "src": "C-cpu", "test": "gpu_restore"}
+{"dst": "A", "evaluated": 21, "generation_ms": 20.0, "match": true, "read_ms": 75.3, "restore_ms": 313.3, "reused": 8327, "saved": 8327, "src": "D-cpu", "test": "gpu_restore"}
+{"cpu_s": 9.585, "evaluated": 19, "first_s": 7.982, "gpu_match": true, "host": "A", "load_s": 2.809, "lookup": "Mercury", "peak_mib": 11164, "reused": 131072, "strict_format": false, "test": "long_cpu"}
+{"dst": "B", "header": "2e9bf3bcce597e3792a7c93dd6d54a58", "loop": "3159454b504f4f4c01f1dc32ee8314be", "reused": 0, "saved": 8322, "src": "self", "test": "gpu_save"}
+{"dst": "B", "evaluated": 1, "generation_ms": 38.9, "match": true, "read_ms": 0.4, "restore_ms": 400.1, "reused": 8322, "saved": 8322, "src": "self-gpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 1, "generation_ms": 37.6, "match": true, "read_ms": 0.4, "restore_ms": 392.3, "reused": 8322, "saved": 8322, "src": "A-gpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 26, "generation_ms": 29.7, "match": true, "read_ms": 160.5, "restore_ms": 387.2, "reused": 8322, "saved": 8322, "src": "A-gpu-replay", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 21, "generation_ms": 30.0, "match": true, "read_ms": 138.6, "restore_ms": 391.0, "reused": 8327, "saved": 8327, "src": "B-cpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 21, "generation_ms": 26.9, "match": true, "read_ms": 124.6, "restore_ms": 388.0, "reused": 8327, "saved": 8327, "src": "A-cpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 21, "generation_ms": 25.7, "match": true, "read_ms": 105.3, "restore_ms": 324.1, "reused": 8327, "saved": 8327, "src": "C-cpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 21, "generation_ms": 25.1, "match": true, "read_ms": 100.5, "restore_ms": 310.2, "reused": 8327, "saved": 8327, "src": "D-cpu", "test": "gpu_restore"}
+{"dst": "B", "evaluated": 21, "generation_ms": 35.1, "match": true, "read_ms": 104.4, "restore_ms": 279.7, "reused": 8327, "saved": 8327, "src": "local-cpu", "test": "gpu_restore"}
+{"cpu_s": 2.238, "host": "B", "profile": "cuda", "reused": 8322, "saved": 8327, "test": "local_cpu"}
+{"cpu_s": 17.883, "evaluated": 19, "first_s": 16.119, "gpu_match": true, "host": "B", "load_s": 2.975, "lookup": "Venus", "peak_mib": 10516, "reused": 131072, "strict_format": true, "test": "long_cpu"}
+{"dst": "C", "header": "2e9bf3bcce597e379f6f816df9290b05", "loop": "3159454b504f4f4c01f1dc32ee8314be", "reused": 0, "saved": 8322, "src": "self", "test": "gpu_save"}
+{"dst": "C", "evaluated": 1, "generation_ms": 105.6, "match": true, "read_ms": 0.7, "restore_ms": 357.1, "reused": 8322, "saved": 8322, "src": "self-gpu", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-gpu", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-gpu-replay", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "C-cpu", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "B-cpu", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-cpu", "test": "gpu_restore"}
+{"dst": "C", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "D-cpu", "test": "gpu_restore"}
+{"dst": "C", "evaluated": 21, "generation_ms": 97.7, "match": true, "read_ms": 262.5, "restore_ms": 393.7, "reused": 8327, "saved": 8327, "src": "local-cpu", "test": "gpu_restore"}
+{"cpu_s": 3.431, "host": "C", "profile": "hip", "reused": 8322, "saved": 8327, "test": "local_cpu"}
+{"cpu_s": 15.632, "evaluated": 19, "first_s": 13.433, "gpu_match": true, "host": "C", "load_s": 3.278, "lookup": "Mars", "peak_mib": 11571, "reused": 131072, "strict_format": true, "test": "long_cpu"}
+{"dst": "D", "header": "2e9bf3bcce597e379b7e294103e96845", "loop": "3159454b504f4f4c01f1dc32ee8314be", "reused": 0, "saved": 8322, "src": "self", "test": "gpu_save"}
+{"dst": "D", "evaluated": 1, "generation_ms": 369.9, "match": true, "read_ms": 1.0, "restore_ms": 2720.2, "reused": 8322, "saved": 8322, "src": "self-gpu", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-gpu", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-gpu-replay", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "D-cpu", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "B-cpu", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "A-cpu", "test": "gpu_restore"}
+{"dst": "D", "refused": "SERR invalid 0 session file: saved with another engine configuration (config fingerprint differs)", "src": "C-cpu", "test": "gpu_restore"}
+{"dst": "D", "evaluated": 21, "generation_ms": 344.3, "match": true, "read_ms": 935.2, "restore_ms": 1252.0, "reused": 8327, "saved": 8327, "src": "local-cpu", "test": "gpu_restore"}
+{"cpu_s": 5.192, "host": "D", "profile": "p4", "reused": 8322, "saved": 8327, "test": "local_cpu"}
+{"cpu_s": 25.113, "evaluated": 19, "first_s": 22.692, "gpu_match": true, "host": "D", "load_s": 10.777, "lookup": "Saturn", "peak_mib": 11527, "reused": 131072, "strict_format": true, "test": "long_cpu"}
+{"bytes": 331973308, "dst": "B", "mode": "full", "network_s": 2.835, "receive_s": 3.017, "src": "A", "test": "transfer"}
+{"bytes": 86991549, "dst": "B", "mode": "delta", "network_s": 0.744, "pack_s": 0.539, "receive_s": 1.724, "src": "A", "test": "transfer"}
+{"bytes": 331973308, "dst": "A", "mode": "full", "network_s": 2.828, "receive_s": 2.984, "src": "B", "test": "transfer"}
+{"bytes": 86989428, "dst": "A", "mode": "delta", "network_s": 0.743, "pack_s": 0.55, "receive_s": 1.662, "src": "B", "test": "transfer"}
+{"bytes": 86989428, "dst": "D", "mode": "delta", "network_s": 0.747, "pack_s": 0.55, "receive_s": 3.516, "src": "B", "test": "transfer"}
+{"bytes": 86989428, "dst": "C", "mode": "delta", "network_s": 0.75, "pack_s": 0.55, "receive_s": 1.741, "src": "B", "test": "transfer"}
+{"bytes": 331973308, "dst": "A", "mode": "full", "network_s": 2.828, "receive_s": 2.984, "src": "C", "test": "transfer"}
+{"bytes": 86989690, "dst": "A", "mode": "delta", "network_s": 0.744, "pack_s": 0.89, "receive_s": 1.635, "src": "C", "test": "transfer"}
+{"bytes": 86989690, "dst": "B", "mode": "delta", "network_s": 0.743, "pack_s": 0.89, "receive_s": 1.521, "src": "C", "test": "transfer"}
+{"bytes": 86989690, "dst": "D", "mode": "delta", "network_s": 0.749, "pack_s": 0.89, "receive_s": 4.02, "src": "C", "test": "transfer"}
+{"bytes": 331973308, "dst": "A", "mode": "full", "network_s": 2.836, "receive_s": 2.976, "src": "D", "test": "transfer"}
+{"bytes": 87057841, "dst": "A", "mode": "delta", "network_s": 0.745, "pack_s": 2.438, "receive_s": 1.646, "src": "D", "test": "transfer"}
+{"bytes": 87057841, "dst": "B", "mode": "delta", "network_s": 0.745, "pack_s": 2.438, "receive_s": 1.523, "src": "D", "test": "transfer"}
+{"bytes": 87057841, "dst": "C", "mode": "delta", "network_s": 0.746, "pack_s": 2.438, "receive_s": 1.724, "src": "D", "test": "transfer"}
+{"bytes": 86991549, "dst": "D", "mode": "delta", "network_s": 0.747, "pack_s": 0.539, "receive_s": 4.08, "src": "A", "test": "transfer"}
+{"bytes": 86991549, "dst": "C", "mode": "delta", "network_s": 0.744, "pack_s": 0.539, "receive_s": 1.745, "src": "A", "test": "transfer"}
+{"bytes": 2497184668, "dst": "B", "mode": "long", "network_s": 21.252, "receive_s": 22.555, "src": "A", "test": "transfer"}
+{"bytes": 2497184668, "dst": "C", "mode": "long", "network_s": 21.253, "receive_s": 22.698, "src": "A", "test": "transfer"}
+{"bytes": 2497184668, "dst": "D", "mode": "long", "network_s": 21.255, "receive_s": 28.114, "src": "B", "test": "transfer"}
+{"bytes": 92708940, "dst": "B", "mode": "stream", "network_s": 0.931, "plan_s": 0.05982, "receive_s": 1.332, "src": "A", "test": "transfer"}
+{"bytes": 93552660, "dst": "B", "mode": "stream-long", "network_s": 2.69, "plan_s": 0.0338, "receive_s": 4.282, "src": "A", "test": "transfer"}
+{"bytes": 2497184668, "read_ms": 12049.1, "save_ms": 1831.4, "saved": 131072, "src": "A", "test": "long_gpu"}
+{"control_evaluated": 46, "control_reused": 131072, "dst": "A", "evaluated": 21, "match": true, "reused": 131097, "src": "A-cpu", "test": "long_return"}
+{"bytes": 5829874588, "read_ms": 33055.2, "save_ms": 4158.8, "saved": 320000, "src": "A", "test": "xl_gpu", "vision": false}
+{"bytes": 5829874588, "dst": "D", "mode": "xl", "network_s": 57.296, "receive_s": 71.675, "src": "A", "test": "transfer"}
+{"cpu_s": 24.096, "dst": "D", "evaluated": 19, "load_s": 8.493, "lookup": "Mercury", "match": true, "reused": 320000, "test": "xl_cpu"}
+{"cpu_s": 39.691, "dst": "D", "evaluated": 19, "load_s": 8.471, "lookup": "Saturn", "match": true, "reused": 320000, "test": "xl_cpu"}
+{"dst": "D", "evaluated": 19, "generation_ms": 382.5, "lookup": "Venus", "match": true, "read_ms": 992.4, "restore_ms": 6711.9, "reused": 320000, "test": "xl_restore"}
+{"dst": "D", "evaluated": 19, "generation_ms": 475.9, "lookup": "Mars", "match": true, "read_ms": 935.9, "restore_ms": 6585.9, "reused": 320000, "test": "xl_restore"}
+{"dst": "D", "evaluated": 21, "match": true, "reused": 8327, "src": "A-cpu", "test": "vision_profile"}
+{"decoder": "D-gpu", "digits_correct": true, "encode_ms": 1917, "encoder": "D-cpu", "image_tokens": 276, "test": "image"}
