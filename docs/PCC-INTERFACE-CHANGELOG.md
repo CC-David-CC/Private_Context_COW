@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Experimental Nano long-context allocation
+
+The Nano factory accepts a `capacity` keyword. The token launcher and chat
+client accept `--capacity`. The default remains 32,768 positions. Only the
+tiled server accepts larger allocations up to 409,600 including generation.
+The HTTP request schema is unchanged. The execution identity includes the
+capacity and revised projection and prefill sources. Use a fresh store.
+
 ## Nano tiled execution profile
 
 The Nano library argument also accepts the literal `triton` to select tiled

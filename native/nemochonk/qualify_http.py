@@ -80,6 +80,7 @@ if __name__ == "__main__":
     p.add_argument("library", type=Path)
     p.add_argument("prompts", type=Path)
     p.add_argument("--mtp", action="store_true")
+    p.add_argument("--capacity", type=int, default=32768)
     p.add_argument(
         "--chat",
         action="store_true",
@@ -118,6 +119,8 @@ if __name__ == "__main__":
                 str(args.root),
                 str(port),
                 "forecast",
+                "--capacity",
+                str(args.capacity),
             ],
             input=json.dumps(payload),
             text=True,
@@ -141,7 +144,12 @@ if __name__ == "__main__":
         def factory(gpu):
             torch.cuda.set_device(gpu)
             return open_model(
-                args.root, args.library, Path(folder), draft=args.mtp, serving=True
+                args.root,
+                args.library,
+                Path(folder),
+                draft=args.mtp,
+                serving=True,
+                capacity=args.capacity,
             )
 
         check(service, Path(folder), factory, ids, tool_request if args.chat else None)

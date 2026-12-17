@@ -35,7 +35,7 @@ class Target:
         for t in self.cache[0]:
             t.zero_()
 
-    def forward(self, ids):
+    def forward(self, ids, *, need_logits=True):
         self.calls += 1
         hidden = []
         logits = []
@@ -58,7 +58,7 @@ class Target:
             hidden.append(self.embed.new_full((4,), v))
             logits.append(-(torch.arange(256).float() - v).abs())
         self.hidden = torch.stack(hidden)
-        return torch.stack(logits)
+        return torch.stack(logits) if need_logits else None
 
 
 class Drafter:
@@ -70,7 +70,7 @@ class Drafter:
             -1: (target.embed.new_zeros(140, 8), torch.zeros(140, 4, dtype=torch.uint8))
         }
 
-    def predict(self, ids, hidden):
+    def predict(self, ids, hidden, *, cache_only=False):
         assert len(ids) == len(hidden)
         for i, previous in zip(ids, hidden):
             kv, idx = self.cache[-1]
@@ -278,3 +278,26 @@ def test_failed_save_leaves_no_artifact(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         session().feed([1]).save(tmp_path / "bad")
     assert not list(tmp_path.iterdir())
+
+
+def test_skip_unused_prefill_outputs(monkeypatch):
+    s = session(True)
+    forwards = []
+    drafts = []
+    forward = s.model.forward
+    predict = s.draft.predict
+
+    def record_forward(ids, *, need_logits=True):
+        forwards.append((len(ids), need_logits))
+        return forward(ids, need_logits=need_logits)
+
+    def record_predict(ids, hidden, *, cache_only=False):
+        drafts.append((len(ids), cache_only))
+        return predict(ids, hidden, cache_only=cache_only)
+
+    monkeypatch.setattr(s.model, "forward", record_forward)
+    monkeypatch.setattr(s.draft, "predict", record_predict)
+    s.feed(list(range(10)))
+    assert forwards == [(4, False), (4, False), (2, True)]
+    assert drafts == [(3, True), (4, True), (2, True)]
+    assert s.model.position == 10 and s.draft.position == 9

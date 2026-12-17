@@ -54,7 +54,7 @@ def sweep(reference):
     def rand(*shape):
         return torch.randn(*shape, dtype=torch.bfloat16, device="cuda")
 
-    rows = rand(32768, 512)
+    rows = rand(409600, 512)
     for packed in (False, True):
         op = (
             reference.triton_sparse_mqa_fp8_fwd
@@ -100,6 +100,11 @@ def sweep(reference):
             2048,
             4096,
             32768,
+            65536,
+            131072,
+            262144,
+            400000,
+            409600,
         ):
             for count in (1, 4):
                 q = rand(count, 16, 256)

@@ -6,7 +6,7 @@ This opt-in component runs one greedy text sequence from the four original conso
 
 Pass the literal `triton` instead of the shared library path in any runner or server command below to select the tiled profile. This option requires no separately compiled library. A shared library path still selects the original CUDA arithmetic. The profiles share the checkpoint weights, use separate execution identities and may produce different tokens. Keep separate stores. Previous images remain bound to the build that created them.
 
-The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections accumulate the scaled pairs of MXFP4 products in FP64 before rounding to BF16 through FP32. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
+The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections use SM120 packed FP4 conversion, form four-product subtotals in FP32 within one scale group, then accumulate in FP64 before rounding to BF16 through FP32. Inactive rows skip expert work. Forced input writes the single draft block's KV and indexer cache and skips unused draft predictions. Only the last target window of a feed needs output logits. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
 ## Inspect the release
 
@@ -31,7 +31,7 @@ python -u bench.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" > "$OUT/be
 cat "$OUT/bench.log"
 ```
 
-The capacity is 32,768 tokens. Inputs in this suite are short. Both modes retain the draft weights and use the same fixed four-row arithmetic schedule for target decode. Ordinary decoding consumes one token per call. Verification consumes the confirmed token and up to three proposals. Inactive rows cannot append to convolution, recurrent or sparse histories. A rejection restores the appropriate convolution and recurrent states and truncates the valid attention and indexer prefix. Subsequent speculative rounds replace tentative draft rows with inputs from verified hidden states.
+The default capacity is 32,768 tokens. Inputs in this suite are short. Both modes retain the draft weights and use the same fixed four-row arithmetic schedule for target decode. Ordinary decoding consumes one token per call. Verification consumes the confirmed token and up to three proposals. Inactive rows cannot append to convolution, recurrent or sparse histories. A rejection restores the appropriate convolution and recurrent states and truncates the valid attention and indexer prefix. Subsequent speculative rounds replace tentative draft rows with inputs from verified hidden states.
 
 Check that each pair prints identical True and that all four forced rollback cases pass. Pool speeds by dividing total tokens after the first by total decode seconds per mode. Include verification, draft work and rejected tokens in elapsed time. Generation is a terminal benchmark helper. The final emitted token may remain unconsumed and the helper does not expose a publishable PCC snapshot.
 
@@ -79,6 +79,22 @@ do
 done
 ```
 
+## Long-context experiment
+
+The four-row arithmetic schedule is independent of the allocated sequence capacity. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. The ordinary timing omits checkpoint capture. It shares the prefill with MTP.
+
+This exercises state integrity and computation at length. It does not assess retrieval quality or equivalence to Mistral's full runtime. Serialized MTP checkpoints grow by 6,436 bytes per token after the first position. Reserve at least 9 GiB for this set of files plus workspace for weights and serialization. A 400,000-token prefix alone exceeds 2 GiB. Use a private, empty output directory.
+
+```bash
+mkdir -m 700 "$OUT/long"
+for action in write read
+do
+    python -u qualify_long.py "$action" "$MODEL" "$OUT/prompts.json" "$OUT/long" 65536 131072 262144 400000 409568 || exit 1
+done
+```
+
+Use `python -u qualify_experts.py "$MODEL"` to compare the optimized routed projection with the original pairwise FP64 kernel on target and draft weights.
+
 ## PCC integration
 
 The sibling experimental branching_context source tree supplies the existing BranchingModel, Store and coordinator. Run from this directory. The model is registered only on the requested instance. The branch store and all checkpoint files must be private. Keep the same launch settings on restart. Changing the execution profile invalidates retained numerical checkpoints.
@@ -108,7 +124,7 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
 
 ## Sparse attention and reference checks
 

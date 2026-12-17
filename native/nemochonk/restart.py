@@ -18,9 +18,10 @@ def run(args):
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
-    profile = execution_id(args.root, args.library, 32768)
+    capacity = max(32768, args.length + args.tokens)
+    profile = execution_id(args.root, args.library, capacity)
     print("execution", profile, flush=True)
-    model = Nano(args.root, args.library)
+    model = Nano(args.root, args.library, capacity)
     draft = Draft(model, args.root)
     prompt = json.loads(args.prompts.read_text())[2]["ids"]
     if (

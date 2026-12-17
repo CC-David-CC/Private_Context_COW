@@ -91,3 +91,24 @@ def test_full_geometry():
     assert torch.equal(
         s.model.hidden, torch.arange(3072, dtype=torch.bfloat16).unsqueeze(0)
     )
+
+
+def test_long_checkpoint_crosses_signed_32_bit_offset():
+    from continuation import _descriptors
+
+    with torch.device("meta"):
+        session = geometry(409600)
+    for n in (400000, 409568, 409600):
+        size = sum(
+            torch.Size(shape).numel() * dtype.itemsize
+            for _, shape, dtype in _descriptors(session, n)
+        )
+        assert (
+            size
+            == 32 * (3 * 16896 * 2 + 24 * 64 * 128 * 4)
+            + 5280 * n
+            + 1156 * (n - 1)
+            + 6144
+            + 262144 * 4
+        )
+        assert size > 2**31

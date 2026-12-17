@@ -214,8 +214,13 @@ class Backend:
             self.model = self.draft = None
 
 
-def open_model(root, library, directory, *, draft=False, serving=False):
+def open_model(root, library, directory, *, draft=False, serving=False, capacity=32768):
     """Opt-in registration scoped to this instance. No changes to default profiles."""
+    if type(capacity) is not int or not 1 <= capacity <= 409600:
+        raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
+    if capacity > 32768 and str(library) != "triton":
+        raise InvalidOperation("long contexts require the tiled Nano profile")
+
     import hashlib
 
     import torch
@@ -230,7 +235,7 @@ def open_model(root, library, directory, *, draft=False, serving=False):
         raise ValueError("expected boolean serving flag")
     if type(draft) is not bool:
         raise ValueError("expected boolean draft flag")
-    capacity = 32768
+
     if torch.cuda.get_device_capability() != (12, 0):
         raise InvalidOperation("Nano requires SM120")
     if (

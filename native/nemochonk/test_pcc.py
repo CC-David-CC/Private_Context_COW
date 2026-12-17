@@ -156,3 +156,18 @@ def test_resident_resume_and_cancel(tmp_path, mtp):
     assert prefix["tokens"] + resumed["tokens"] == full["tokens"]
     assert api.next_logits(resumed["snapshot"]) == frontier
     assert backend.stats["contexts_created"] == backend.stats["contexts_freed"]
+
+
+@pytest.mark.parametrize("capacity", [0, -1, None, False, 4.5, 409601])
+def test_reject_capacity_before_loading_weights(tmp_path, capacity):
+    from pcc_backend import open_model
+
+    with pytest.raises(InvalidOperation, match="capacity"):
+        open_model(tmp_path, "triton", tmp_path, capacity=capacity)
+
+
+def test_long_server_requires_tiled_profile(tmp_path):
+    from pcc_backend import open_model
+
+    with pytest.raises(InvalidOperation, match="tiled"):
+        open_model(tmp_path, tmp_path / "lib.so", tmp_path, capacity=400000)

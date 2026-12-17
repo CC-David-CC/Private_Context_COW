@@ -59,8 +59,8 @@ class Response:
         return ""
 
 
-def post(port, key, branch, path, **data):
-    conn = HTTPConnection("127.0.0.1", port, timeout=1200)
+def post(port, key, branch, path, *, timeout=1200, **data):
+    conn = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         payload = json.dumps(
             dict(
@@ -100,7 +100,10 @@ def main():
     p.add_argument("port", type=int)
     p.add_argument("branch")
     p.add_argument("--limit", type=int, default=256)
+    p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
+    if not 1 <= args.capacity <= 409600:
+        p.error("capacity must be between 1 and 409600 tokens")
     key = os.environ["PCC_API_KEY"]
     path = args.model / "tekken.json"
     if hashlib.sha256(path.read_bytes()).hexdigest() != TEKKEN_SHA256:
@@ -113,7 +116,7 @@ def main():
         p.error("expected text messages, optional tools and reasoning_effort")
     request = ChatCompletionRequest.model_validate(data)
     ids = tokenizer.encode_chat_completion(request).tokens
-    if not 1 <= args.limit <= 32768 - len(ids) or len(ids) < 2:
+    if not 1 <= args.limit <= args.capacity - len(ids) or len(ids) < 2:
         p.error("invalid generation budget")
     parser = Response(
         tokenizer.instruct_tokenizer.tokenizer.id_to_byte_piece,
@@ -123,7 +126,16 @@ def main():
     def emit(**event):
         print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
 
-    created = list(post(args.port, key, args.branch, "create", token_ids=ids[:-1]))[-1]
+    created = list(
+        post(
+            args.port,
+            key,
+            args.branch,
+            "create",
+            timeout=max(1200, len(ids) / 20),
+            token_ids=ids[:-1],
+        )
+    )[-1]
     tokens = []
     for event in post(
         args.port,

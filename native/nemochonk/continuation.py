@@ -295,7 +295,10 @@ class Session:
             # input. Each subwindow advances the live prefix by its actual length.
             for start in range(0, len(tokens), 4):
                 window = tokens[start : start + 4]
-                logits = self.model.forward(list(window))[-1]
+                last = start + len(window) == len(tokens)
+                outputs = self.model.forward(list(window), need_logits=last)
+                if last:
+                    logits = outputs[-1]
                 if self.draft is not None:
                     # Draft row i pairs target hidden i with the token at i+1.
                     context = self.model.hidden[:-1]
@@ -304,7 +307,7 @@ class Session:
                         context = torch.cat((prior[-1:], context))
                         shifted = window
                     if shifted:
-                        self.draft.predict(list(shifted), context)
+                        self.draft.predict(list(shifted), context, cache_only=True)
                 prior = self.model.hidden
             image = self._capture(ids, logits)
         except Exception:

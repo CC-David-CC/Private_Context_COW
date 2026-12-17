@@ -38,7 +38,10 @@ def main():
     p.add_argument("store", type=Path)
     p.add_argument("--mtp", action="store_true")
     p.add_argument("--port", type=int, default=0)
+    p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
+    if not 1 <= args.capacity <= 409600:
+        p.error("capacity must be between 1 and 409600 tokens")
     key = os.environ.get("PCC_API_KEY")
     if not key:
         p.error("set PCC_API_KEY")
@@ -49,7 +52,12 @@ def main():
     def worker(gpu):
         torch.cuda.set_device(gpu)
         return open_model(
-            args.root, args.library, args.store, draft=args.mtp, serving=True
+            args.root,
+            args.library,
+            args.store,
+            draft=args.mtp,
+            serving=True,
+            capacity=args.capacity,
         )
 
     with service(args.store, worker, args.port, key) as http:

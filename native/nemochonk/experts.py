@@ -100,6 +100,55 @@ def _project(
     tl.store(OUT + pick * N + row, tl.sum(acc, 0).to(tl.float32))
 
 
+@triton.jit
+def _quad_project(
+    X,
+    W,
+    S,
+    IDS,
+    OUT,
+    N: tl.constexpr,
+    K: tl.constexpr,
+    FIRST: tl.constexpr,
+    T: tl.constexpr,
+):
+    row = tl.program_id(0)
+    pick = tl.program_id(1)
+    expert = tl.load(IDS + pick).to(tl.int64)
+    if (expert < 0) | (expert >= 512):
+        tl.store(OUT + pick * N + row, float("nan"))
+        return
+    source = pick // 10 if FIRST else pick
+    base = expert * N + row
+    # Four E4M3 times E2M1 products share both 32-element scales.
+    # In units of 2**-10 their unscaled absolute sum is bounded by
+    # 4 * 448 * 6 * 1024 < 2**24, so this FP32 subtotal is exact.
+    acc = tl.full((T // 2,), 0.0, tl.float64)
+    for block in tl.static_range(0, K // 2, T):
+        cols = block + tl.arange(0, T)
+        packed = tl.load(W + base * (K // 2) + cols).to(tl.uint16)
+        scale = tl.load(
+            S + base * (K // 32) + (block // 2 + tl.arange(0, T // 2)) // 8
+        ).to(tl.int32)
+        factor = (scale << 23).to(tl.float32, bitcast=True)
+        pair = tl.inline_asm_elementwise(
+            "{ .reg .b8 lo,hi; mov.b16 {lo,hi}, $1; cvt.rn.bf16x2.e2m1x2 $0, lo; }",
+            constraints="=r,h",
+            args=[packed],
+            dtype=tl.uint32,
+            is_pure=True,
+            pack=1,
+        )
+        a = (pair << 16).to(tl.float32, bitcast=True)
+        b = (pair & 0xFFFF0000).to(tl.float32, bitcast=True)
+        x = tl.load(X + source * K + block * 2 + tl.arange(0, T * 2))
+        even, odd = tl.split(tl.reshape(x, (T, 2)))
+        p = even.to(tl.float32) * a + odd.to(tl.float32) * b
+        u, v = tl.split(tl.reshape(p, (T // 2, 2)))
+        acc += (u + v) * factor.to(tl.float64)
+    tl.store(OUT + pick * N + row, tl.sum(acc, 0).to(tl.float32))
+
+
 def project(x, packed, scales, ids, first, precise=False):
     n, k = (4096, 768) if first else (768, 4096)
     if (
@@ -119,6 +168,11 @@ def project(x, packed, scales, ids, first, precise=False):
         raise ValueError("incompatible Nano expert tensors")
     q = mxfp8(x).contiguous()
     y = x.new_empty((ids.numel(), n), dtype=torch.bfloat16)
+    if precise:
+        _quad_project[(n, ids.numel())](
+            q, packed, scales, ids.contiguous(), y, n, k, first, 64, num_warps=1
+        )
+        return y
     _project[(n, ids.numel())](
         q,
         packed,

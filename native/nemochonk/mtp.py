@@ -43,7 +43,7 @@ class Draft:
             if b.kind == "M"
         }
 
-    def predict(self, ids, hidden):
+    def predict(self, ids, hidden, *, cache_only=False):
         if self.position + len(ids) > self.target.capacity or len(ids) != len(hidden):
             raise ValueError("MTP history misaligned")
         self.active = len(ids)
@@ -54,6 +54,12 @@ class Draft:
         e = rms(self.target.embed.index_select(0, tokens), self.norm_e)
         x = F.linear(mxfp8(torch.cat((e, rms(hidden, self.norm_h)), -1)), self.proj)
         b = self.block
+        if cache_only:
+            # Only the input to the single draft attention block contributes
+            # to persistent state. No proposal is consumed for a known token.
+            b.sparse(rms(x, b.w["attention_norm.weight"]), self, cache_only=True)
+            self.position += len(ids)
+            return
         shortcut = rms(x, b.w["shortcut_moe_pre_norm.weight"])
         attn = b.sparse(rms(x, b.w["attention_norm.weight"]), self)
         residual = x + attn

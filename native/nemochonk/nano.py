@@ -178,11 +178,11 @@ class Block:
         y = rms(z, self.w["attention.o_norm.weight"].view(24, 64))
         return self.linear(y.flatten(1), "attention.wo")
 
-    def sparse(self, x, runtime):
+    def sparse(self, x, runtime, *, cache_only=False):
         cache, index = runtime.cache[self.layer]
         count = runtime.active
         pos, end = runtime.position, runtime.position + count
-        q, k, v = [self.linear(x, "attention.w" + s) for s in "qkv"]
+        k, v = [self.linear(x, "attention.w" + s) for s in "kv"]
         kv = torch.cat((k, v), -1)
         cache[pos:end] = kv[:count] if self.layer == -1 else pack_rows(kv)[:count]
         p = "attention.indexer."
@@ -198,6 +198,9 @@ class Block:
 
         keys = norm(self.linear(x, p + "wk"), "k_norm")
         index[pos:end] = pack_rows(keys, 1e-10)[:count]
+        if cache_only:
+            return
+        q = self.linear(x, "attention.wq")
         if end > 2048:
             iq = self.linear(norm(x, "q_input_norm"), p + "wq_b").reshape(-1, 128)
             iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
@@ -244,24 +247,29 @@ class Block:
         if shortcut is not None:
             logits = self.linear(shortcut.float(), "gate")
             latent = self.linear(shortcut, "routed_expert_down_proj")
+            # Preserve the dense projection schedule. Padded rows do not
+            # participate in routing or have any persistent state.
+            live = runtime.active if self.tiled else len(latent)
             mixed, ids, weights = routed(
-                latent,
+                latent[:live],
                 self.experts,
-                logits,
+                logits[:live],
                 self.w["router_biases"],
                 precise=self.tiled,
             )
             if runtime.trace is not None:
                 runtime.trace[self.layer] = (ids, weights)
             mixed = self.norm(mixed, self.w["routed_expert_norm.weight"])
+            if live < len(y):
+                mixed = F.pad(mixed, (0, 0, 0, len(y) - live))
             y = y.float() + self.linear(mixed, "routed_expert_up_proj").float()
         return y
 
 
 class Nano:
     def __init__(self, root, library, capacity=32768):
-        if not 0 < capacity <= 32768 or torch.cuda.get_device_capability() != (12, 0):
-            raise ValueError("Only SM120 and sequence lengths up to 32768 are enabled")
+        if not 0 < capacity <= 409600 or torch.cuda.get_device_capability() != (12, 0):
+            raise ValueError("Only SM120 and sequence lengths up to 409600 are enabled")
         self.capacity = capacity
         self.trace = None
         self.staging = None
@@ -307,7 +315,7 @@ class Nano:
         self.position = 0
 
     @torch.inference_mode()
-    def forward(self, ids):
+    def forward(self, ids, *, need_logits=True):
         if not ids or self.position + len(ids) > self.capacity:
             raise ValueError("Empty input or sequence capacity exceeded")
         if any(type(i) is not int or not 0 <= i < self.embed.size(0) for i in ids):
@@ -322,10 +330,10 @@ class Nano:
         for block in self.blocks:
             streams = block(streams, self)
         hidden = self.readout(streams)
-        logits = linear_rows(hidden, self.out, logits=True)
+        logits = linear_rows(hidden, self.out, logits=True) if need_logits else None
         self.hidden = hidden[: self.active]
         self.position += len(ids)
-        return logits[: self.active]
+        return logits[: self.active] if need_logits else None
 
     def readout(self, streams):
         if self.tiled:
