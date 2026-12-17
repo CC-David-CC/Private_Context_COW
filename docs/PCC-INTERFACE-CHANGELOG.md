@@ -1,5 +1,15 @@
 # PCC interface change record
 
+## Nano request-boundary capture
+
+The Nano worker captures on final request export and shares the result for
+explicit fork and checkpoint operations. No intermediate recovery images
+are created. Streamed token events stay provisional. Version 2 of the
+hybrid image binds each component's dimensions and page geometry without
+listing individual pages in the header digest. Keep version 1 stores with
+their original build. Standalone sessions now support deferred capture,
+explicit publication and abort. The HTTP request schema is unchanged.
+
 ## Nano ordinary CUDA Graph decode
 
 Pass `graph` as the Nano library argument for ordinary decode with CUDA

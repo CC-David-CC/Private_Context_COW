@@ -54,8 +54,12 @@ def run(args):
             session.restore(image, history)
             print("reload", name, time.perf_counter() - start, flush=True)
         start = time.perf_counter()
-        ids = session.generate(args.tokens)
-        dt = time.perf_counter() - start
+        ids = session.generate(args.tokens, defer=True)
+        torch.cuda.synchronize()
+        end = time.perf_counter()
+        dt = end - start
+        session.publish()
+        capture_ms = (time.perf_counter() - end) * 1000
         result = {
             "prefix": len(history),
             "tokens": ids,
@@ -66,7 +70,8 @@ def run(args):
                 dict(
                     mode=name,
                     action=args.action,
-                    seconds=dt,
+                    decode_seconds=dt,
+                    capture_ms=capture_ms,
                     tps=len(ids) / dt,
                     storage=storage_bytes(image, session.current),
                     serialized=state.stat().st_size,

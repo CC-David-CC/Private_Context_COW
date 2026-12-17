@@ -21,12 +21,11 @@ def checksum(image):
 
 def assert_same(actual, expected):
     if checksum(actual) != checksum(expected):
+        wanted = dict(expected._items())
         changed = [
             k
-            for k, v in actual._parts.items()
-            if not torch.equal(
-                v.view(torch.uint8), expected._parts[k].view(torch.uint8)
-            )
+            for k, v in actual._items()
+            if not torch.equal(v.view(torch.uint8), wanted[k].view(torch.uint8))
         ]
         raise AssertionError(
             (changed[:10], (actual.logits - expected.logits).abs().max().item())

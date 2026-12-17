@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from experts import activation, fused_mxfp8, mxfp8, routed
 from nano_gdp import wide_read, wide_write, window
-from nano_sparse import attend
+from nano_sparse import attend, unpack_index
 from weights import Release
 
 
@@ -206,7 +206,13 @@ class Block:
             iq = self.linear(norm(x, "q_input_norm"), p + "wq_b").reshape(-1, 128)
             iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
             coeff = self.linear(x, p + "weights_proj").float() * (512**-0.5)
-            scores = (iq @ unpack_rows(index[:end], 128).T).relu()
+            keys_fp32 = (
+                unpack_index(index[:end])
+                if self.tiled
+                else unpack_rows(index[:end], 128)
+            )
+            scores = (iq @ keys_fp32.T).relu()
+            del keys_fp32
             rank = (scores * coeff[..., None]).sum(1)
         width = min(2048, max(128, 1 << (end - 1).bit_length()))
         cols = torch.arange(width, device=q.device, dtype=torch.int32)

@@ -13,7 +13,7 @@ from types import MappingProxyType
 import torch
 
 PAGE = 64
-MAGIC = b"NanoCOW\x01"
+MAGIC = b"NanoCOW\x02"
 
 
 def _inputs(ids, model):
@@ -31,25 +31,31 @@ def _binding(ids):
     return hashlib.sha256(struct.pack(f"<{len(ids)}I", *ids)).hexdigest()
 
 
-def _descriptors(session, position):
-    """Order, shapes and types come from the trusted live model, never the file."""
+def _layout(session, position):
+    """Bind each cache's valid length and page geometry without listing every page."""
     model = session.model
-    yield "logits", (len(model.out),), torch.float32
-    yield "hidden", (1, model.embed.shape[1]), model.embed.dtype
+    yield "logits", (len(model.out),), torch.float32, False
+    yield "hidden", (1, model.embed.shape[1]), model.embed.dtype, False
     for name, tensor, rows in session.components(position):
         if rows is None:
-            yield name, tuple(tensor.shape), tensor.dtype
+            yield name, tuple(tensor.shape), tensor.dtype, False
         else:
-            for i in range(0, rows, PAGE):
-                yield (
-                    f"{name}/{i}",
-                    (min(PAGE, rows - i), *tensor.shape[1:]),
-                    tensor.dtype,
-                )
+            yield name, (rows, *tensor.shape[1:]), tensor.dtype, True
+
+
+def _descriptors(session, position):
+    for key, shape, dtype, paged in _layout(session, position):
+        if not paged:
+            yield key, shape, dtype
+        else:
+            for i in range(0, shape[0], PAGE):
+                yield f"{key}/{i}", (min(PAGE, shape[0] - i), *shape[1:]), dtype
 
 
 def _header(session, ids):
-    layout = [(k, shape, str(dt)) for k, shape, dt in _descriptors(session, len(ids))]
+    layout = [
+        (k, shape, str(dt), paged) for k, shape, dt, paged in _layout(session, len(ids))
+    ]
     fields = [
         session.profile,
         _binding(ids),
@@ -78,8 +84,16 @@ class Image:
         """PCC rechecks the live payload when validating a resident checkpoint."""
         return self.dumps()[-32:]
 
+    def _items(self):
+        for name, part in self._parts.items():
+            if isinstance(part, tuple):
+                for i, page in enumerate(part):
+                    yield f"{name}/{i * PAGE}", page
+            else:
+                yield name, part
+
     def __len__(self):
-        return len(self._header) + 32 + sum(t.nbytes for t in self._parts.values())
+        return len(self._header) + 32 + sum(t.nbytes for _, t in self._items())
 
     @property
     def logits(self):
@@ -115,7 +129,7 @@ class Image:
             + 64
             + sum(
                 torch.Size(shape).numel() * dtype.itemsize
-                for _, shape, dtype in _descriptors(session, len(ids))
+                for _, shape, dtype, _ in _layout(session, len(ids))
             )
         )
         with open(path, "rb") as file:
@@ -127,7 +141,7 @@ class Image:
         if sys.byteorder != "little":
             raise ValueError("only little endian checkpoint storage is supported")
         body = bytearray(self._header)
-        for tensor in self._parts.values():
+        for _, tensor in self._items():
             body.extend(memoryview(tensor.cpu().view(torch.uint8).numpy()).cast("B"))
         body.extend(hashlib.sha256(body).digest())
         return bytes(body)
@@ -145,22 +159,34 @@ class Image:
             raise ValueError(
                 "invalid checkpoint digest or incompatible prefix, layout or execution"
             )
-        sizes = []
-        for key, shape, dtype in _descriptors(session, len(ids)):
-            n = torch.Size(shape).numel() * dtype.itemsize
-            sizes.append((key, shape, dtype, n))
-        if len(data) != len(header) + sum(row[3] for row in sizes) + 32:
+        layout = list(_layout(session, len(ids)))
+        size = sum(
+            torch.Size(shape).numel() * dtype.itemsize for _, shape, dtype, _ in layout
+        )
+        if len(data) != len(header) + size + 32:
             raise ValueError("incorrect checkpoint length")
         offset = len(header)
         parts = {}
-        for key, shape, dtype, n in sizes:
+
+        def read_tensor(shape, dtype):
+            nonlocal offset
+            n = torch.Size(shape).numel() * dtype.itemsize
             buf = bytearray(memoryview(data)[offset : offset + n])
-            parts[key] = (
+            offset += n
+            return (
                 torch.frombuffer(buf, dtype=dtype)
                 .view(shape)
                 .to(session.model.embed.device)
             )
-            offset += n
+
+        for key, shape, dtype, paged in layout:
+            if paged:
+                parts[key] = tuple(
+                    read_tensor((min(PAGE, shape[0] - i), *shape[1:]), dtype)
+                    for i in range(0, shape[0], PAGE)
+                )
+            else:
+                parts[key] = read_tensor(shape, dtype)
         return cls(header, MappingProxyType(parts), len(ids))
 
 
@@ -168,7 +194,7 @@ def storage_bytes(*images):
     """Live tensor storage only. No allocator slack, model workspace or Python overhead."""
     refs = {}
     for image in images:
-        for tensor in image._parts.values():
+        for _, tensor in image._items():
             mem = tensor.untyped_storage()
             key = (tensor.device, mem.data_ptr(), mem.nbytes())
             refs[key] = refs.get(key, 0) + 1
@@ -193,6 +219,8 @@ class Session:
         self.model, self.draft, self.profile = model, draft, profile
         self.current = None
         self._ids = ()
+        self._pending = []
+        self._frontier = None
         self._reset()
 
     def _reset(self):
@@ -200,8 +228,30 @@ class Session:
         if self.draft is not None:
             self.draft.position = 0
 
+    @torch.inference_mode()
+    def abort(self):
+        self._pending.clear()
+        self._frontier = None
+        if self.current is None:
+            self._reset()
+        else:
+            self._materialize(self.current)
+
+    @torch.inference_mode()
+    def publish(self):
+        """Materialize the consumed frontier once when the controller saves it."""
+        if self._pending:
+            ids = self._ids + tuple(self._pending)
+            image = self._capture(ids, self._frontier)
+            self.current, self._ids = image, ids
+            self._pending.clear()
+            self._frontier = None
+        return self.current
+
     @property
     def logits(self):
+        if self._frontier is not None:
+            return self._frontier.clone()
         if self.current is None:
             raise ValueError("no consumed input")
         return self.current.logits
@@ -234,15 +284,28 @@ class Session:
             if rows is None:
                 parts[name] = t.contiguous().clone()
                 continue
-            for i in range(0, rows, PAGE):
-                key = f"{name}/{i}"
-                prior = old._parts.get(key) if old is not None else None
-                if prior is not None and len(prior) == PAGE:
-                    parts[key] = prior
-                else:
-                    parts[key] = t[i : min(rows, i + PAGE)].contiguous().clone()
-        for key, shape, dtype in _descriptors(self, pos):
-            if parts[key].shape != shape or parts[key].dtype != dtype:
+            # Every complete page in the parent is immutable and already
+            # validated. Only the partial tail and appended rows need copies.
+            prior = old._parts[name] if old is not None else ()
+            if prior and len(prior[-1]) < PAGE:
+                prior = prior[:-1]
+            start = len(prior) * PAGE
+            if start > rows or rows > len(t):
+                raise ValueError("invalid append boundary")
+            parts[name] = prior + tuple(
+                t[i : min(i + PAGE, rows)].contiguous().clone()
+                for i in range(start, rows, PAGE)
+            )
+        for key, shape, dtype, paged in _layout(self, pos):
+            item = parts[key]
+            if paged:
+                if len(item) != (shape[0] + PAGE - 1) // PAGE:
+                    raise ValueError(f"invalid page count for {key}")
+                if not item:
+                    continue
+                item = item[-1]
+                shape = ((shape[0] - 1) % PAGE + 1, *shape[1:])
+            if item.shape != shape or item.dtype != dtype:
                 raise ValueError(f"invalid checkpoint tensor {key}")
         if self.model.embed.is_cuda:
             torch.cuda.current_stream(self.model.embed.device).synchronize()
@@ -257,16 +320,14 @@ class Session:
             or image._header != _header(self, ids)
         ):
             raise ValueError("incompatible checkpoint")
-        previous = self.current
         try:
             self._materialize(image)
         except Exception:
-            if previous is not None:
-                self._materialize(previous)
-            else:
-                self._reset()
+            self.abort()
             raise
         self.current, self._ids = image, ids
+        self._pending.clear()
+        self._frontier = None
 
     def _materialize(self, image):
         parts = image._parts
@@ -274,8 +335,8 @@ class Session:
             if rows is None:
                 dest.copy_(parts[name])
             else:
-                for i in range(0, rows, PAGE):
-                    dest[i : min(i + PAGE, rows)].copy_(parts[f"{name}/{i}"])
+                for i, page in enumerate(parts[name]):
+                    dest[i * PAGE : min((i + 1) * PAGE, rows)].copy_(page)
         self.model.hidden = parts["hidden"].clone()
         self.model.position = image.position
         if self.draft is not None:
@@ -284,13 +345,12 @@ class Session:
             torch.cuda.current_stream(self.model.embed.device).synchronize()
 
     @torch.inference_mode()
-    def feed(self, inputs):
+    def feed(self, inputs, *, defer=False):
         tokens = _inputs(inputs, self.model)
-        ids = self._ids + tokens
-        if len(ids) > self.model.capacity:
+        if len(self._ids) + len(self._pending) + len(tokens) > self.model.capacity:
             raise ValueError("sequence capacity exceeded")
         try:
-            prior = self.model.hidden if self.current is not None else None
+            prior = self.model.hidden if self._ids or self._pending else None
             # Match the width used by the verified decoder, including for forced
             # input. Each subwindow advances the live prefix by its actual length.
             for start in range(0, len(tokens), 4):
@@ -309,27 +369,28 @@ class Session:
                     if shifted:
                         self.draft.predict(list(shifted), context, cache_only=True)
                 prior = self.model.hidden
-            image = self._capture(ids, logits)
+            self._pending.extend(tokens)
+            self._frontier = logits
+            return None if defer else self.publish()
         except Exception:
-            if self.current is not None:
-                self._materialize(self.current)
-            else:
-                self._reset()
+            self.abort()
             raise
-        self.current, self._ids = image, ids
-        return image
 
     @torch.inference_mode()
-    def generate(self, limit, *, one_window=False):
+    def generate(self, limit, *, one_window=False, defer=False):
         """Consume up to limit greedy tokens, atomically publishing the final boundary."""
-        if self.current is None or type(limit) is not int or limit < 1:
+        if (
+            (self.current is None and not self._pending)
+            or type(limit) is not int
+            or limit < 1
+        ):
             raise ValueError(
                 "generation requires a nonempty prefix and a positive limit"
             )
-        if len(self._ids) + limit > self.model.capacity:
+        if len(self._ids) + len(self._pending) + limit > self.model.capacity:
             raise ValueError("sequence capacity exceeded")
         emitted = []
-        logits = self.current._parts["logits"]
+        logits = self._frontier if self._pending else self.current._parts["logits"]
         pending = logits.argmax().item()
         target_rows = 0
         try:
@@ -368,12 +429,13 @@ class Session:
                 if one_window or emitted[-1] == 2:
                     break
                 pending = predictions[keep - 1]
-            ids = self._ids + tuple(emitted)
-            image = self._capture(ids, logits)
+            self._pending.extend(emitted)
+            self._frontier = logits
+            if not defer:
+                self.publish()
         except Exception:
-            self._materialize(self.current)
+            self.abort()
             raise
-        self.current, self._ids = image, ids
         self.last_target_rows = target_rows
         return emitted
 

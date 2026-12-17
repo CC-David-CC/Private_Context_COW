@@ -178,3 +178,46 @@ def test_graph_rejects_draft_before_loading(tmp_path):
 
     with pytest.raises(InvalidOperation, match="ordinary"):
         open_model(tmp_path, "graph", tmp_path, draft=True)
+
+
+@pytest.mark.parametrize("mtp", [False, True])
+def test_capture_on_request_end_only(monkeypatch, mtp):
+    from continuation import Session
+
+    s = session(mtp)
+    profile = {"execution_profile_id": s.profile, "execution": {"capacity": 140}}
+    backend = Backend(s.model, s.draft, profile, tuple(bytes([i]) for i in range(256)))
+    calls = []
+    original = Session._capture
+
+    def capture(self, ids, logits):
+        calls.append(len(ids))
+        return original(self, ids, logits)
+
+    monkeypatch.setattr(Session, "_capture", capture)
+    prefix = [1, 6, 7, 4, 8, 20]
+    with backend.lease() as lease:
+        backend.consume(lease, prefix)
+        root = backend.export(lease)
+        assert calls == [len(prefix)]
+        backend.consume(lease, [12])
+        with backend.generate_request(lease, 16) as tokens:
+            first = next(tokens)
+        assert calls == [len(prefix)]
+        assert backend.export(lease) is root
+        assert lease.model.position == len(prefix)
+        backend.consume(lease, [12])
+        with backend.generate_request(lease, 16) as tokens:
+            generated = list(tokens)
+        assert generated[0] == first and len(generated) > 4
+        assert calls == [len(prefix)]
+        child = backend.export(lease)
+        assert calls == [len(prefix), len(prefix) + 1 + len(generated)]
+        assert child.fork() is child
+        checkpoint = backend.serialize(lease, child)
+        assert calls == [len(prefix), child.position]
+    expected = session(mtp)
+    expected.feed(prefix)
+    expected.feed([12])
+    assert expected.generate(16) == generated
+    assert expected.current.dumps() == checkpoint

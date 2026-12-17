@@ -115,9 +115,12 @@ def main():
         for rep in range(a.repeats):
             session.restore(image, ids)
             start = time.perf_counter()
-            actual = session.generate(64)
+            actual = session.generate(64, defer=True)
             torch.cuda.synchronize()
             elapsed = time.perf_counter() - start
+            capture_start = time.perf_counter()
+            session.publish()
+            capture_ms = (time.perf_counter() - capture_start) * 1000
             if actual != trace["ids"] or digest(session.logits) != trace["logits"][-1]:
                 raise AssertionError("session generation mismatch")
             final = checksum(session.current)
@@ -133,7 +136,8 @@ def main():
                         "prefix": len(ids),
                         "rep": rep,
                         "count": len(actual),
-                        "seconds": elapsed,
+                        "decode_seconds": elapsed,
+                        "capture_ms": capture_ms,
                         "tps": len(actual) / elapsed,
                         "checked_logits": len(trace["logits"]),
                         "state": final,

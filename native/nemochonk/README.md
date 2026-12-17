@@ -14,7 +14,7 @@ Use the literal `graph` in place of the library argument for target-only service
 
 Nine captured sections run the recurrent blocks and feed-forward computations for a single active row with four physical projection rows. Each sparse attention operation uses the current absolute position and the valid prefix outside capture. Restoring keeps the graph's cache addresses stable. The final hidden row and logits are cloned before reuse. Multi-token feed runs outside capture. Both paths fuse per-group activation quantization and preserve the power-of-two scale rule, including the lower scale clamp. Allocate a fresh store for this profile.
 
-Run the three actions in separate processes. The baseline records a digest for every full logit vector, token IDs and the final live state. The writer checks the captured path against these records and saves a checkpoint per prefix. The reader verifies the same records and the writer's final image digest after a divergent branch. Timings include consuming the generated tokens and capturing the final state. They exclude setup, prefix processing, restore and per-step validation.
+Run the three actions in separate processes. The baseline records a digest for every full logit vector, token IDs and the final live state. The writer checks the captured path against these records and saves a checkpoint per prefix. The reader verifies the same records and the writer's final image digest after a divergent branch. Decode throughput includes consuming generated tokens. The timer stops after GPU synchronization and before final state capture, which is reported separately in milliseconds. Setup, prefix processing, restore and per-step validation are excluded.
 
 ```bash
 mkdir -m 700 "$OUT/graph-test"
@@ -97,9 +97,15 @@ do
 done
 ```
 
+## Capture policy
+
+The PCC worker retains a live workspace for the entire request. Token events are provisional. The final export publishes one immutable image. An explicit fork shares the image, and an explicit checkpoint can serialize it. Cancellation discards provisional work. There are no periodic captures. Standalone `Session.feed` and `Session.generate` treat each call as a request by default. Pass `defer=True` when composing a request, then call `publish()` once to capture its boundary or `abort()` to discard it. The `current` image stays at the last published boundary until then.
+
+Version 2 binds the dimensions and valid lengths of whole cache components and the 64-row page size in the header. It preserves component order, shares immutable full pages and copies only the appended rows and partial page tail. Reopen version 1 images with their original build and store.
+
 ## Long-context experiment
 
-The four-row arithmetic schedule is independent of the allocated sequence capacity. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. The ordinary timing omits checkpoint capture. It shares the prefill with MTP.
+The four-row arithmetic schedule is independent of the allocated sequence capacity. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. Decode timers omit capture and persistence. Use `--graph` on both actions for a target-only run. This mode replays ordinary decode from the same restored prefix without loading a draft model.
 
 This exercises state integrity and computation at length. It does not assess retrieval quality or equivalence to Mistral's full runtime. Serialized MTP checkpoints grow by 6,436 bytes per token after the first position. Reserve at least 9 GiB for this set of files plus workspace for weights and serialization. A 400,000-token prefix alone exceeds 2 GiB. Use a private, empty output directory.
 

@@ -1,4 +1,4 @@
-"""Prefill one long MTP sequence and verify saved branches in a new process."""
+"""Prefill one long sequence and verify saved branches in a new process."""
 
 import argparse
 import json
@@ -28,10 +28,25 @@ def extension(prompt, body, start, end):
     return prompt[:1] + (body * (1 + n // len(body)))[:n] + prompt[1:]
 
 
-def write(session, folder, prompts, lengths):
+def write(session, folder, prompts, lengths, resume_from=None):
     prompt = prompts[-1]["ids"]
     body = [i for p in prompts for i in p["ids"][p["ids"].index(3) + 1 : -1]]
     ids = []
+    if resume_from is not None:
+        path = folder / str(resume_from)
+        ids = json.loads((path / "history.json").read_text())
+        record = json.loads((path / "result.json").read_text())
+        if len(ids) != resume_from or record["prefix"] != resume_from:
+            raise ValueError("wrong restart prefix")
+        session.restore(Image.load(path / "prefix.state", session, ids), ids)
+        generated = session.generate(32)
+        if (
+            generated != record["tokens"]
+            or checksum(session.current) != record["sha256"]
+        ):
+            raise AssertionError("restart continuation diverged")
+        ids.extend(generated)
+        print("verified restart", resume_from, record["sha256"], flush=True)
     for length in lengths:
         path = folder / str(length)
         path.mkdir()
@@ -39,7 +54,7 @@ def write(session, folder, prompts, lengths):
         start = synced()
         for offset in range(0, len(more), 8192):
             segment = more[offset : offset + 8192]
-            image = session.feed(segment)
+            session.feed(segment, defer=True)
             ids.extend(segment)
             elapsed = synced() - start
             print(
@@ -50,17 +65,25 @@ def write(session, folder, prompts, lengths):
                 (offset + len(segment)) / elapsed,
                 flush=True,
             )
+        capture_start = synced()
+        image = session.publish()
+        prefix_capture_ms = (synced() - capture_start) * 1000
         image.save(path / "prefix.state")
         (path / "history.json").write_text(json.dumps(ids))
         start = synced()
-        generated = session.generate(32)
-        elapsed = synced() - start
+        generated = session.generate(32, defer=True)
+        end = synced()
+        elapsed = end - start
+        session.publish()
+        capture_ms = (synced() - end) * 1000
         ids.extend(generated)
         record = {
             "prefix": length,
             "tokens": generated,
             "sha256": checksum(session.current),
-            "seconds": elapsed,
+            "decode_seconds": elapsed,
+            "prefix_capture_ms": prefix_capture_ms,
+            "capture_ms": capture_ms,
             "tps": len(generated) / elapsed,
             "serialized": len(image),
             "storage": storage_bytes(image, session.current),
@@ -101,7 +124,7 @@ def read(session, folder, length):
             break
     elapsed = synced() - start
     if tokens != generated or not torch.equal(frontier, logits):
-        raise AssertionError("ordinary and speculative continuation diverged")
+        raise AssertionError("target and restored continuation diverged")
     print(
         "read",
         json.dumps(
@@ -126,22 +149,36 @@ def main():
     parser.add_argument("prompts", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("lengths", type=int, nargs="+")
+    parser.add_argument(
+        "--graph", action="store_true", help="ordinary decode only, no draft weights"
+    )
+    parser.add_argument(
+        "--resume-from",
+        type=int,
+        help="verify and continue a previously written prefix",
+    )
     args = parser.parse_args()
+    if args.resume_from is not None and (
+        args.action != "write" or not 0 < args.resume_from < args.lengths[0]
+    ):
+        parser.error("resume requires a smaller saved prefix in write mode")
     if not all(0 < n <= 409600 - 32 for n in args.lengths):
         parser.error("reserve 32 positions for decode")
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
-    profile = execution_id(args.root, "triton", 409600)
+    mode = "graph" if args.graph else "triton"
+    profile = execution_id(args.root, mode, 409600)
     print("execution", profile, flush=True)
-    model = Nano(args.root, "triton", 409600)
-    draft = Draft(model, args.root)
+    model = Nano(args.root, mode, 409600)
+    draft = None if args.graph else Draft(model, args.root)
     if args.action == "write":
         write(
             Session(model, draft, profile),
             args.folder,
             json.loads(args.prompts.read_text()),
             args.lengths,
+            args.resume_from,
         )
     else:
         for length in args.lengths:

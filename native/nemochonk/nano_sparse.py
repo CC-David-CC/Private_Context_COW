@@ -130,3 +130,38 @@ def attend(q, cache, indices):
     )
     _merge[(rows, 2)](temp, lse, out, n)
     return out
+
+
+@triton.jit
+def _unpack_index(X, Y, L, B: tl.constexpr):
+    row = tl.program_id(0) * B + tl.arange(0, B)
+    ptr = X + row * 132
+    scale = tl.load((ptr + 128).to(tl.pointer_type(tl.float32)), row < L, 0.0)
+    col = tl.arange(0, 128)
+    codes = tl.load(
+        (ptr[:, None] + col[None, :]).to(tl.pointer_type(tl.float8e4nv)),
+        row[:, None] < L,
+        0.0,
+    )
+    tl.store(
+        Y + row[:, None] * 128 + col[None, :],
+        codes.to(tl.float32) * scale[:, None],
+        row[:, None] < L,
+    )
+
+
+def unpack_index(rows):
+    """Decode four packed keys per block. Keep the existing FP32 rank GEMM."""
+    if (
+        rows.dtype != torch.uint8
+        or rows.ndim != 2
+        or rows.size(1) != 132
+        or not rows.is_cuda
+        or not rows.is_contiguous()
+        or rows.data_ptr() % 4
+        or not len(rows)
+    ):
+        raise ValueError("expected contiguous 132-byte index rows")
+    out = torch.empty((len(rows), 128), dtype=torch.float32, device=rows.device)
+    _unpack_index[(triton.cdiv(len(rows), 4),)](rows, out, len(rows), 4)
+    return out

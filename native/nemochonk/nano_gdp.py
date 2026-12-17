@@ -36,7 +36,9 @@ def _mix(X, W, H, M, Saved, count, stride, STAGE: tl.constexpr):
 @triton.jit(do_not_specialize=["count"])
 def _recur(M, S, G, B, O, Saved, count, STAGE: tl.constexpr):
     head = tl.program_id(0)
-    r = tl.program_id(1) * 32 + tl.arange(0, 32)
+    # Four value rows keep a single warp's reduction order without
+    # spilling the 32-row tile on the qualified SM120 build.
+    r = tl.program_id(1) * 4 + tl.arange(0, 4)
     c = tl.arange(0, 128)
     where = (head * 64 + r[:, None]) * 128 + c[None, :]
     state = tl.load(S + where)
@@ -75,7 +77,7 @@ def window(raw, conv, g, beta, h, state, gate, weight, count, slots=None):
     out = gate.new_zeros(len(gate), 1536)
     hs, ss = slots if slots is not None else (None, None)
     _mix[(66,)](raw, conv, h, mixed, hs, count, raw.stride(0), slots is not None)
-    _recur[(24, 2)](
+    _recur[(24, 16)](
         mixed,
         state,
         g.contiguous(),

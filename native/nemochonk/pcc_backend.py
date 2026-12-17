@@ -68,7 +68,7 @@ class Backend:
     def contract_fields(self):
         return {
             "attention": "causal-gdp-sparse-mqa-nope",
-            "state_kind": "nano-hybrid-v1",
+            "state_kind": "nano-hybrid-v2",
         }
 
     def new_cache(self):
@@ -110,7 +110,7 @@ class Backend:
         self._check(lease)
         ids = tuple(ids)
         try:
-            lease.feed(ids)
+            lease.feed(ids, defer=True)
         except ValueError as exc:
             raise InvalidOperation(str(exc)) from exc
         self.stats["consumed_tokens"] += len(ids)
@@ -133,14 +133,19 @@ class Backend:
     def generate_request(self, lease, limit):
         self._check(lease)
 
+        exhausted = False
+
         def steps():
+            nonlocal exhausted
             emitted = []
             chunks = []
             verified = 0
             while len(emitted) < limit:
                 self._check(lease)
                 start = lease.model.position
-                tokens = lease.generate(limit - len(emitted), one_window=True)
+                tokens = lease.generate(
+                    limit - len(emitted), one_window=True, defer=True
+                )
                 chunks.append([start, len(tokens)])
                 verified += lease.last_target_rows
                 self.rejected += lease.last_target_rows - len(tokens)
@@ -155,12 +160,15 @@ class Backend:
             self._record(lease, emitted, operator, 1)
             self.last_execution_receipt["chunks"] = chunks
             self.last_native_request = {"verified_target_tokens": verified}
+            exhausted = True
 
         iterator = steps()
         try:
             yield iterator
         finally:
             iterator.close()
+            if not exhausted:
+                lease.abort()
 
     def logits(self, lease):
         self._check(lease)
@@ -171,9 +179,10 @@ class Backend:
 
     def export(self, lease):
         self._check(lease)
-        if lease.current is None:
+        image = lease.publish()
+        if image is None:
             raise InvalidOperation("no consumed input")
-        return lease.current
+        return image
 
     def restore(self, lease, blob, *, history, frontier):
         self._check(lease)
@@ -262,7 +271,7 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
             "embedding_width": 3072,
             "eos_tokens": [2],
             "prefill_chunk": 4,
-            "state_format": "nano-hybrid-v1",
+            "state_format": "nano-hybrid-v2",
             "draft_state": draft,
             **(server_execution(draft) if serving else {}),
         },
