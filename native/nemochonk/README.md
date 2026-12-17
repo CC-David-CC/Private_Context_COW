@@ -8,6 +8,24 @@ Pass the literal `triton` instead of the shared library path in any runner or se
 
 The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections use SM120 packed FP4 conversion, form four-product subtotals in FP32 within one scale group, then accumulate in FP64 before rounding to BF16 through FP32. Inactive rows skip expert work. Forced input writes the single draft block's KV and indexer cache and skips unused draft predictions. Only the last target window of a feed needs output logits. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
+## Ordinary decode with CUDA Graphs
+
+Use the literal `graph` in place of the library argument for target-only service. This profile keeps packed experts on the GPU and omits all draft weights. It requires the original four shards. It cannot be combined with `--mtp` or the paired draft benchmark.
+
+Nine captured sections run the recurrent blocks and feed-forward computations for a single active row with four physical projection rows. Each sparse attention operation uses the current absolute position and the valid prefix outside capture. Restoring keeps the graph's cache addresses stable. The final hidden row and logits are cloned before reuse. Multi-token feed runs outside capture. Both paths fuse per-group activation quantization and preserve the power-of-two scale rule, including the lower scale clamp. Allocate a fresh store for this profile.
+
+Run the three actions in separate processes. The baseline records a digest for every full logit vector, token IDs and the final live state. The writer checks the captured path against these records and saves a checkpoint per prefix. The reader verifies the same records and the writer's final image digest after a divergent branch. Timings include consuming the generated tokens and capturing the final state. They exclude setup, prefix processing, restore and per-step validation.
+
+```bash
+mkdir -m 700 "$OUT/graph-test"
+for action in baseline write read
+do
+    python -u qualify_graph.py "$action" "$MODEL" "$OUT/prompts.json" "$OUT/graph-test" || exit 1
+done
+python -u qualify_http.py "$MODEL" graph "$OUT/prompts.json" --chat
+python -u server.py "$MODEL" graph "$OUT/graph-store" --port 8765
+```
+
 ## Inspect the release
 
 For mistralai/NemoChonk-Nano-95B-A7B-Preview at 9cd610c3f4de49ebdaed5ca745acee74757713d6, run the following from this directory with mistral-common 2.0.0rc1 and NumPy in the tokenizer environment. Use an unused output directory outside the repository.
@@ -124,7 +142,7 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton` or `graph` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
 
 ## Sparse attention and reference checks
 

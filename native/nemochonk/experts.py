@@ -16,6 +16,47 @@ def mxfp8(x):
 
 
 @triton.jit
+def _quant(X, Y, COUNT, T: tl.constexpr):
+    pos = tl.program_id(0) * T + tl.arange(0, T)
+    x = tl.load(X + pos, pos < COUNT, 0.0).to(tl.float32)
+    x = tl.reshape(x, (T // 32, 32))
+    peak = tl.max(tl.abs(x), 1)
+    # 448 = 1.75 * 2**8. Compare the significand directly to avoid
+    # rounding log2 on group boundaries. Clamp the scale at 2**-126.
+    bits = peak.to(tl.int32, bitcast=True)
+    biased = tl.maximum(
+        1, (bits >> 23) - 8 + ((bits & 0x7FFFFF) > 0x600000).to(tl.int32)
+    )
+    scale = (biased << 23).to(tl.float32, bitcast=True)[:, None]
+    # Explicit round-to-nearest instructions preserve BF16 subnormals.
+    scaled = tl.inline_asm_elementwise(
+        "div.rn.f32 $0, $1, $2;",
+        constraints="=f,f,f",
+        args=[x, scale],
+        dtype=tl.float32,
+        is_pure=True,
+        pack=1,
+    )
+    out = tl.inline_asm_elementwise(
+        "mul.rn.f32 $0, $1, $2;",
+        constraints="=f,f,f",
+        args=[scaled.to(tl.float8e4nv).to(tl.float32), scale],
+        dtype=tl.float32,
+        is_pure=True,
+        pack=1,
+    )
+    tl.store(Y + pos, tl.reshape(out, (T,)), pos < COUNT)
+
+
+def fused_mxfp8(x):
+    assert x.dtype == torch.bfloat16 and x.size(-1) % 32 == 0
+    x = x.contiguous()
+    y = torch.empty_like(x)
+    _quant[(triton.cdiv(x.numel(), 256),)](x, y, x.numel(), 256, enable_fp_fusion=False)
+    return y
+
+
+@triton.jit
 def _route(logits, bias, weights, ids):
     row = tl.program_id(0)
     cols = tl.arange(0, 512)
@@ -149,7 +190,7 @@ def _quad_project(
     tl.store(OUT + pick * N + row, tl.sum(acc, 0).to(tl.float32))
 
 
-def project(x, packed, scales, ids, first, precise=False):
+def project(x, packed, scales, ids, first, precise=False, quantize=mxfp8):
     n, k = (4096, 768) if first else (768, 4096)
     if (
         packed.shape != (512, n, k // 2)
@@ -166,7 +207,7 @@ def project(x, packed, scales, ids, first, precise=False):
         or not x.is_cuda
     ):
         raise ValueError("incompatible Nano expert tensors")
-    q = mxfp8(x).contiguous()
+    q = quantize(x).contiguous()
     y = x.new_empty((ids.numel(), n), dtype=torch.bfloat16)
     if precise:
         _quad_project[(n, ids.numel())](
@@ -188,9 +229,9 @@ def project(x, packed, scales, ids, first, precise=False):
     return y
 
 
-def routed(x, experts, logits, bias, *, precise=False):
+def routed(x, experts, logits, bias, *, precise=False, quantize=mxfp8):
     weights, ids = route(logits, bias)
-    up = project(x, *experts[0], ids, True, precise)
-    down = project(activation(up), *experts[1], ids, False, precise)
+    up = project(x, *experts[0], ids, True, precise, quantize)
+    down = project(activation(up), *experts[1], ids, False, precise, quantize)
     mixed = (down.view(-1, 10, 768).float() * weights.unsqueeze(-1)).sum(1)
     return mixed.bfloat16(), ids, weights

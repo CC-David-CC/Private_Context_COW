@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from experts import activation, mxfp8, routed
+from experts import activation, fused_mxfp8, mxfp8, routed
 from nano_gdp import wide_read, wide_write, window
 from nano_sparse import attend
 from weights import Release
@@ -50,7 +50,8 @@ def unpack_rows(rows, size):
 
 
 class Block:
-    def __init__(self, release, layer, kind, ffn, *, tiled=False):
+    def __init__(self, release, layer, kind, ffn, *, tiled=False, graph=False):
+        self.quantize = fused_mxfp8 if graph else mxfp8
         self.tiled = tiled
         self.norm = grouped_norm if tiled else rms
         self.layer, self.kind, self.ffn = layer, kind, ffn
@@ -103,7 +104,7 @@ class Block:
 
     def linear(self, x, name):
         key = name + ".weight"
-        return linear_rows(mxfp8(x) if key in self.mx else x, self.w[key])
+        return linear_rows(self.quantize(x) if key in self.mx else x, self.w[key])
 
     def read(self, streams, name):
         if name == "shortcut":
@@ -234,6 +235,9 @@ class Block:
         shortcut = self.read(streams, "shortcut") if self.ffn == "E" else None
         x = self.read(streams, "attention")
         y = self.gdp(x, runtime) if self.kind == "M" else self.sparse(x, runtime)
+        return self.finish(streams, shortcut, y, runtime)
+
+    def finish(self, streams, shortcut, y, runtime):
         streams = self.write(streams, "attention", y)
         if not self.ffn:
             return streams
@@ -256,6 +260,7 @@ class Block:
                 logits[:live],
                 self.w["router_biases"],
                 precise=self.tiled,
+                quantize=self.quantize,
             )
             if runtime.trace is not None:
                 runtime.trace[self.layer] = (ids, weights)
@@ -273,7 +278,8 @@ class Nano:
         self.capacity = capacity
         self.trace = None
         self.staging = None
-        self.tiled = str(library) == "triton"
+        graph = str(library) == "graph"
+        self.tiled = graph or str(library) == "triton"
         if not self.tiled:
             self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
             self.step.argtypes = [C.c_void_p] * 9
@@ -298,7 +304,12 @@ class Nano:
                 ffn = pattern[i + 1 : i + 2]
                 self.blocks.append(
                     Block(
-                        r, i, kind, ffn if ffn in ("E", "-") else None, tiled=self.tiled
+                        r,
+                        i,
+                        kind,
+                        ffn if ffn in ("E", "-") else None,
+                        tiled=self.tiled,
+                        graph=graph,
                     )
                 )
                 if kind == "M":
@@ -313,6 +324,11 @@ class Nano:
                     )
         self.work = self.embed.new_empty(16896)
         self.position = 0
+        self.decoder = None
+        if graph:
+            from nano_graph import DecodeGraphs
+
+            self.decoder = DecodeGraphs(self)
 
     @torch.inference_mode()
     def forward(self, ids, *, need_logits=True):
@@ -321,6 +337,14 @@ class Nano:
         if any(type(i) is not int or not 0 <= i < self.embed.size(0) for i in ids):
             raise ValueError("Invalid token ID")
         self.active = len(ids)
+        if (
+            self.decoder is not None
+            and self.active == 1
+            and need_logits
+            and self.staging is None
+            and self.trace is None
+        ):
+            return self.decoder.step(self, ids[0])
         # Keep the row-wise arithmetic schedule identical across verify windows.
         # Only consumed rows may touch history, recurrent state or sparse caches.
         tokens = torch.tensor(

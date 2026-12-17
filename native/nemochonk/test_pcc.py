@@ -171,3 +171,10 @@ def test_long_server_requires_tiled_profile(tmp_path):
 
     with pytest.raises(InvalidOperation, match="tiled"):
         open_model(tmp_path, tmp_path / "lib.so", tmp_path, capacity=400000)
+
+
+def test_graph_rejects_draft_before_loading(tmp_path):
+    from pcc_backend import open_model
+
+    with pytest.raises(InvalidOperation, match="ordinary"):
+        open_model(tmp_path, "graph", tmp_path, draft=True)

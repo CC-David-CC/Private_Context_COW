@@ -10,6 +10,8 @@ from weights import Release
 
 class Draft:
     def __init__(self, model, root):
+        if model.decoder is not None:
+            raise ValueError("graph profile requires ordinary decode")
         self.target = model
         with Release(root) as r:
             spec = r.config["mtp"]

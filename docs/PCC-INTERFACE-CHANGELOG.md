@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Nano ordinary CUDA Graph decode
+
+Pass `graph` as the Nano library argument for ordinary decode with CUDA
+Graphs and fused MXFP8 activation rounding on SM120. The worker rejects
+simultaneous draft requests. The execution identity binds the new graph
+source and numerical profile. Use separate stores and retain previous
+builds to reopen their checkpoints. The token API is unchanged.
+
 ## Experimental Nano long-context allocation
 
 The Nano factory accepts a `capacity` keyword. The token launcher and chat

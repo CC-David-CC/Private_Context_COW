@@ -218,7 +218,9 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
     """Opt-in registration scoped to this instance. No changes to default profiles."""
     if type(capacity) is not int or not 1 <= capacity <= 409600:
         raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
-    if capacity > 32768 and str(library) != "triton":
+    if draft and str(library) == "graph":
+        raise InvalidOperation("graph profile requires ordinary decode")
+    if capacity > 32768 and str(library) not in ("triton", "graph"):
         raise InvalidOperation("long contexts require the tiled Nano profile")
 
     import hashlib

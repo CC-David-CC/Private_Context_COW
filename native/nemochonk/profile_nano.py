@@ -38,10 +38,14 @@ def identities(root, library, capacity):
             "continuation.py",
         )
     ]
+    if str(library) == "graph":
+        files.append(folder / "nano_graph.py")
     gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
     contract = {
         "files": {f.name: digest(f) for f in files},
-        "cuda_module": "triton" if str(library) == "triton" else digest(library),
+        "cuda_module": str(library)
+        if str(library) in ("triton", "graph")
+        else digest(library),
         "device": [gpu.name, gpu.major, gpu.minor, gpu.multi_processor_count],
         "torch": torch.__version__,
         "triton": triton.__version__,
