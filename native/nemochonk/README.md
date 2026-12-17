@@ -1,0 +1,95 @@
+# Experimental Nano text runner
+
+This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch, Triton and a native CUDA Gated DeltaProduct kernel. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
+
+## Paired benchmark
+
+Run from this directory. Set MODEL to the directory containing params.json, tekken.json, the index and the four shards. TOKENIZER_PYTHON selects a Python environment with mistral-common 2.0.0rc1. The inference environment used Python 3.12, torch 2.14.0+cu132, Triton 3.8.0, safetensors and CUDA Toolkit 13.5. Use a separate writable results directory.
+
+```bash
+set -eu
+OUT="$(mktemp -d)"
+nvcc -std=c++17 -O3 -arch=sm_120 --shared -Xcompiler=-fPIC gdp.cu -o "$OUT/libnano_gdp.so"
+"$TOKENIZER_PYTHON" prompts.py "$MODEL" > "$OUT/prompts.json"
+python -u bench.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" > "$OUT/bench.log"
+cat "$OUT/bench.log"
+```
+
+The capacity is 32,768 tokens. Inputs in this suite are short. Both modes retain the draft weights and use the same fixed four-row arithmetic schedule for target decode. Ordinary decoding consumes one token per call. Verification consumes the confirmed token and up to three proposals. Inactive rows cannot append to convolution, recurrent or sparse histories. A rejection restores the appropriate convolution and recurrent states and truncates the valid attention and indexer prefix. Subsequent speculative rounds replace tentative draft rows with inputs from verified hidden states.
+
+Check that each pair prints identical True and that all four forced rollback cases pass. Pool speeds by dividing total tokens after the first by total decode seconds per mode. Include verification, draft work and rejected tokens in elapsed time. Generation is a terminal benchmark helper. The final emitted token may remain unconsumed and the helper does not expose a publishable PCC snapshot.
+
+## Boundaries
+
+This runner is under development. Its inference engine uses exact packed expert codes and their original scales. The scaled MXFP8 trunk values are expanded into BF16 for linear operations. Restart comparisons exercise sparse selection beyond 2,048 positions. Independent long-context numerical comparison, vision, stochastic speculation and full-model parity with the official runtime remain open.
+
+## Checkpointable transitions
+
+Use `Session` from `continuation.py` with exclusive ownership of the model and optional draft. Pass the execution digest from `profile_nano.execution_id` with the same immutable release, library and capacity used to construct the model. The digest reads the complete release. Keep the runtime settings and model files fixed throughout the session.
+
+```python
+profile = execution_id(root, library, 32768)
+model = Nano(root, library)
+session = Session(model, Draft(model, root), profile)
+prefix = session.feed(prompt_ids)
+left = session.generate(12)
+session.restore(prefix.fork(), prompt_ids)
+right = session.feed(other_ids)
+right.save(new_path)
+restored = Image.load(new_path, session, prompt_ids + other_ids)
+session.restore(restored, prompt_ids + other_ids)
+next_logits = session.logits
+```
+
+At each published boundary the target has consumed every recorded token, including EOS. The draft cache trails by one position because it pairs hidden state at position i with input i+1. The saved final hidden row closes that gap on the next call. A speculative window cannot be published. Only committed rows are serialized. Sparse top-k positions are derived from the query and cached indexer keys on each call. No speculative suffix rows are visible.
+
+Forking shares the immutable image. An append allocates new recurrent tensors and private partial tails, while full 64-row pages stay shared. Each execution leases a separate mutable workspace. Restoring copies the materialized tensors into that workspace without executing a model token. The image includes the frontier, excludes weights and binds to a caller-supplied input history. The file format validates the layout, prefix, execution identity, length and checksum. The calling PCC controller remains responsible for authoritative history, branch revisions, permissions and sampler state. Only single-sequence greedy text transitions are implemented here.
+
+Run `python -m pytest -q` from this folder for the CPU tests with torch, numpy and pytest. The test double and synthetic 32K layout exercise storage semantics only. For the separate GPU test use the same variables and artifacts as the paired benchmark.
+
+```bash
+python -u qualify.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
+```
+
+## Reproduce a process restart
+
+Run each action in a distinct process with the same environment and immutable files. The output directory must be new. The read step requires the input fixture and both state files. It verifies the continuation tokens and a digest of the complete final image against the uninterrupted process.
+
+```bash
+mkdir "$OUT/resume"
+for action in write read
+do
+    python -u restart.py "$action" "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" "$OUT/resume" --length 32736 --tokens 32
+done
+```
+
+## PCC integration
+
+The sibling experimental branching_context source tree supplies the existing BranchingModel, Store and coordinator. Run from this directory. The model is registered only on the requested instance. The branch store and all checkpoint files must be private. Keep the same launch settings on restart. Changing the execution profile invalidates retained numerical checkpoints.
+
+```bash
+python -u qualify_pcc.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
+python -u qualify_http.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
+python -u qualify_http.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" --mtp
+export TOKENIZER_PYTHON
+python -u qualify_http.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" --mtp --chat
+```
+
+The ordinary Python API uses `pcc_backend.open_model(root, library, directory, draft=False)`. Put the repository's experimental/branching_context/src on PYTHONPATH, set torch float32 matmul precision to highest and disable reduced-precision BF16 reductions before opening it. Its controller generates one token at a time. Passing draft=True retains aligned draft state. For the HTTP worker, serving=True also binds the direct execution schedule, which requires retained checkpoints. The HTTP worker records committed chunk boundaries, counts rejected target rows as work and streams only verified tokens.
+
+### Loopback token service
+
+Set PCC_API_KEY in the server and client environments. Select the first visible GPU. Run the server in a separate terminal, optionally with --mtp for three-token drafting. Use a separate store for each mode.
+
+```bash
+python server.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/store" --port 8765 --mtp
+```
+
+This launches the repository's existing authenticated PCC token transport. It accepts greedy requests at /cow/create and /cow/generate. Only a complete event confirms durable publication. The optional client renders a single request on a new branch using mistral-common. It accepts text messages, reasoning_effort and optional function tools. The client suppresses tagged reasoning, streams provisional content and returns tool calls as data only after EOS and durable completion. Callers must validate arguments against their tool schema before use. The underlying token history includes reasoning tokens.
+
+```bash
+echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort":"low"}' |
+    "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
+```
+
+The service uses one worker. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.

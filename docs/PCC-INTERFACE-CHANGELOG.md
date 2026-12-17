@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Experimental Nano preview on SM120
+
+The opt-in `nemochonk-sm120` Python backend reads the original Nano preview shards.
+It adds a single-sequence greedy token worker for the existing PCC HTTP transport,
+with optional three-token verification and a 32,768-token capacity. The worker
+retains hybrid state in a profile-specific format. Existing installation defaults,
+registries and request schemas are unchanged. [Build and tests](../native/nemochonk/README.md)
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams

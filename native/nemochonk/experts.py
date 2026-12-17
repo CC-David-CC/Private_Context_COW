@@ -1,0 +1,130 @@
+"""Single-sequence MXFP4 routed projections for the Nano release."""
+
+import torch
+import triton
+import triton.language as tl
+
+
+def mxfp8(x):
+    """Round a BF16 activation to E4M3 with a shared power-of-two scale per 32."""
+    grouped = x.float().unflatten(-1, (-1, 32))
+    peak = grouped.abs().amax(-1, keepdim=True)
+    exponent = torch.ceil(torch.log2(peak / 448)).clamp(-126, 127)
+    scale = torch.exp2(exponent)
+    codes = (grouped / scale).clamp(-448, 448).to(torch.float8_e4m3fn)
+    return (codes.float() * scale).flatten(-2).bfloat16()
+
+
+@triton.jit
+def _route(logits, bias, weights, ids):
+    row = tl.program_id(0)
+    cols = tl.arange(0, 512)
+    scores = tl.sigmoid(tl.load(logits + row * 512 + cols))
+    keys = scores + tl.load(bias + cols)
+    selected = tl.full((16,), 0, tl.int32)
+    offsets = tl.arange(0, 16)
+    for i in tl.static_range(10):
+        best = tl.argmax(keys, axis=0, tie_break_left=True)
+        selected = tl.where(offsets == i, best, selected)
+        keys = tl.where(cols == best, -float("inf"), keys)
+    values = tl.sigmoid(tl.load(logits + row * 512 + selected))
+    values = tl.where(offsets < 10, values, 0.0)
+    factors = values / tl.sum(values, 0) * 3.16
+    tl.store(ids + row * 10 + offsets, selected, offsets < 10)
+    tl.store(weights + row * 10 + offsets, factors, offsets < 10)
+
+
+def route(logits, bias):
+    if (
+        logits.ndim != 2
+        or logits.size(1) != 512
+        or bias.shape != (512,)
+        or not logits.is_cuda
+        or logits.device != bias.device
+        or logits.dtype != torch.float32
+        or bias.dtype != torch.float32
+    ):
+        raise ValueError("expected Nano FP32 gate and score biases")
+    shape = (len(logits), 10)
+    weights = logits.new_empty(shape)
+    ids = logits.new_empty(shape, dtype=torch.int64)
+    _route[(len(logits),)](logits.contiguous(), bias.contiguous(), weights, ids)
+    return weights, ids
+
+
+def activation(x):
+    return (16 * torch.tanh(x.float() / 16)).relu().square().bfloat16()
+
+
+@triton.jit
+def _e2m1(c):
+    mag = c & 7
+    # Magnitudes 0, .5, 1, 1.5, 2, 3, 4, 6 correspond to E2M1.
+    norm = (((mag >> 1) + 126) << 23) | ((mag & 1) << 22)
+    bits = tl.where(mag < 2, mag * 0x3F000000, norm)
+    return tl.where((c & 8) != 0, -1.0, 1.0) * bits.to(tl.float32, bitcast=True)
+
+
+@triton.jit
+def _project(
+    X,
+    W,
+    S,
+    IDS,
+    OUT,
+    N: tl.constexpr,
+    K: tl.constexpr,
+    FIRST: tl.constexpr,
+    TILE: tl.constexpr,
+):
+    row = tl.program_id(0)
+    pick = tl.program_id(1)
+    expert = tl.load(IDS + pick).to(tl.int64)
+    if (expert < 0) | (expert >= 512):
+        tl.store(OUT + pick * N + row, float("nan"))
+        return
+    source = pick // 10 if FIRST else pick
+    base = expert * N + row
+    acc = tl.full((TILE,), 0.0, tl.float32)
+    for block in tl.static_range(0, K // 2, TILE):
+        cols = block + tl.arange(0, TILE)
+        packed = tl.load(W + base * (K // 2) + cols).to(tl.int32)
+        scale = tl.load(S + base * (K // 32) + cols // 16).to(tl.int32)
+        factor = (scale << 23).to(tl.float32, bitcast=True)
+        even = tl.load(X + source * K + cols * 2).to(tl.float32)
+        odd = tl.load(X + source * K + cols * 2 + 1).to(tl.float32)
+        acc += (even * _e2m1(packed) + odd * _e2m1(packed >> 4)) * factor
+    tl.store(OUT + pick * N + row, tl.sum(acc, 0))
+
+
+def project(x, packed, scales, ids, first):
+    n, k = (4096, 768) if first else (768, 4096)
+    if (
+        packed.shape != (512, n, k // 2)
+        or scales.shape != (512, n, k // 32)
+        or packed.dtype != torch.uint8
+        or scales.dtype != torch.uint8
+        or not packed.is_contiguous()
+        or not scales.is_contiguous()
+        or ids.ndim != 2
+        or ids.size(1) != 10
+        or ids.dtype != torch.int64
+        or x.shape != (ids.size(0) if first else ids.numel(), k)
+        or not all(t.device == x.device for t in (packed, scales, ids))
+        or not x.is_cuda
+    ):
+        raise ValueError("incompatible Nano expert tensors")
+    q = mxfp8(x).contiguous()
+    y = x.new_empty((ids.numel(), n), dtype=torch.bfloat16)
+    _project[(n, ids.numel())](
+        q, packed, scales, ids.contiguous(), y, n, k, first, 128 if first else 512
+    )
+    return y
+
+
+def routed(x, experts, logits, bias):
+    weights, ids = route(logits, bias)
+    up = project(x, *experts[0], ids, True)
+    down = project(activation(up), *experts[1], ids, False)
+    mixed = (down.view(-1, 10, 768).float() * weights.unsqueeze(-1)).sum(1)
+    return mixed.bfloat16(), ids, weights

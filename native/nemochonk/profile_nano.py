@@ -1,0 +1,67 @@
+"""Bind numerical checkpoints to the exact release files and execution environment."""
+
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import torch
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def identities(root, library, capacity):
+    import triton
+
+    folder = Path(__file__).parent
+    files = [
+        Path(root) / f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)
+    ]
+    files += [
+        Path(root) / n
+        for n in ("params.json", "tekken.json", "consolidated.safetensors.index.json")
+    ]
+    release_names = [f.name for f in files]
+    files += [
+        folder / n
+        for n in ("nano.py", "experts.py", "mtp.py", "weights.py", "continuation.py")
+    ]
+    gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
+    contract = {
+        "files": {f.name: digest(f) for f in files},
+        "cuda_module": digest(library),
+        "device": [gpu.name, gpu.major, gpu.minor, gpu.multi_processor_count],
+        "torch": torch.__version__,
+        "triton": triton.__version__,
+        "cuda": torch.version.cuda,
+        "driver": subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            text=True,
+        ).splitlines(),
+        "capacity": capacity,
+        "matmul": torch.get_float32_matmul_precision(),
+        "reduced_bf16": torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+        "deterministic": torch.are_deterministic_algorithms_enabled(),
+        "env": {
+            name: os.getenv(name)
+            for name in (
+                "CUBLAS_WORKSPACE_CONFIG",
+                "NVIDIA_TF32_OVERRIDE",
+                "CUDA_VISIBLE_DEVICES",
+            )
+        },
+    }
+
+    def fingerprint(obj):
+        return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
+
+    release = {name: contract["files"][name] for name in release_names}
+    return fingerprint(release), fingerprint(contract)
+
+
+def execution_id(root, library, capacity):
+    return identities(root, library, capacity)[1]

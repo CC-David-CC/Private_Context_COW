@@ -1,0 +1,64 @@
+"""Local single-worker launcher for the existing PCC token API."""
+
+import argparse
+import os
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+import torch
+
+repo = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(repo), str(repo / "experimental/branching_context/src")]
+from context_time_travel.coordinator import ContextCoordinator
+from context_time_travel.pools import PoolConfig
+from serve.cow_adapter import CowAdapter
+from serve.cow_http import make_server
+
+from pcc_backend import open_model
+
+
+@contextmanager
+def service(store, factory, port, key):
+    config = PoolConfig(ram_bytes=512 << 20, disk_bytes=4 << 30)
+    coordinator = ContextCoordinator(store, config, factory)
+    try:
+        coordinator.ready()
+        with make_server(CowAdapter(coordinator), port=port, api_key=key) as http:
+            http.daemon_threads = False
+            yield http
+    finally:
+        coordinator.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root", type=Path)
+    p.add_argument("library", type=Path)
+    p.add_argument("store", type=Path)
+    p.add_argument("--mtp", action="store_true")
+    p.add_argument("--port", type=int, default=0)
+    args = p.parse_args()
+    key = os.environ.get("PCC_API_KEY")
+    if not key:
+        p.error("set PCC_API_KEY")
+    torch.set_num_threads(4)
+    torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
+    torch.set_float32_matmul_precision("highest")
+
+    def worker(gpu):
+        torch.cuda.set_device(gpu)
+        return open_model(
+            args.root, args.library, args.store, draft=args.mtp, serving=True
+        )
+
+    with service(args.store, worker, args.port, key) as http:
+        print("PCC ready", http.server_address, flush=True)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

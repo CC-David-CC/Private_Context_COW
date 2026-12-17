@@ -1,0 +1,296 @@
+"""Opt-in single-sequence Nano text path. No external model server."""
+
+import ctypes as C
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+from experts import activation, mxfp8, routed
+from weights import Release
+
+
+def linear_rows(x, weight, *, logits=False):
+    # Use a fixed GEMM shape for both single-token and multi-token verification.
+    # CUDA GEMV and GEMM otherwise accumulate in different orders.
+    n = x.size(0)
+    if n < 4:
+        x = F.pad(x, (0, 0, 0, 4 - n))
+    if logits:
+        return torch.mm(x, weight.T, out_dtype=torch.float32)[:n]
+    return F.linear(x, weight)[:n]
+
+
+def rms(x, weight):
+    z = x.float()
+    return (
+        z * torch.rsqrt(z.square().mean(-1, keepdim=True) + 1e-5) * weight.float()
+    ).bfloat16()
+
+
+def pack_rows(x, floor=0.0):
+    groups = x.float().unflatten(-1, (-1, 128))
+    peak = groups.abs().amax(-1).clamp_min(floor)
+    s = torch.exp2(torch.ceil(torch.log2(peak / 448)))
+    codes = torch.where(s[..., None] > 0, groups / s[..., None], 0.0)
+    data = codes.to(torch.float8_e4m3fn).flatten(-2).view(torch.uint8)
+    return torch.cat((data, s.contiguous().view(torch.uint8)), -1)
+
+
+def unpack_rows(rows, size):
+    data = rows[:, :size].view(torch.float8_e4m3fn).float()
+    scale = rows[:, size:].view(torch.float32)
+    return (data.unflatten(1, (-1, 128)) * scale[..., None]).flatten(1)
+
+
+class Block:
+    def __init__(self, release, layer, kind, ffn):
+        self.layer, self.kind, self.ffn = layer, kind, ffn
+        self.w = {}
+        self.mx = set()
+        for i in [layer, layer + 1] if ffn == "-" else [layer]:
+            prefix = "mtp_layers.0." if i == -1 else f"layers.{i}."
+            for name in release.files:
+                if not name.startswith(prefix) or ".experts." in name:
+                    continue
+                key = name[len(prefix) :]
+                if key.endswith(".qscale_weight"):
+                    continue
+                value = release.read(name).cuda()
+                scale_name = name.removesuffix(".weight") + ".qscale_weight"
+                if scale_name in release.files:
+                    scale = release.read(scale_name).cuda()
+                    if scale.shape != (len(value), value.size(1) // 32):
+                        raise ValueError(f"Invalid MXFP8 layout for {name}")
+                    raw = value.float().unflatten(1, (-1, 32)) / scale.unsqueeze(-1)
+                    codes = raw.clamp(-448, 448).to(torch.float8_e4m3fn)
+                    # BF16 can represent each scaled release code exactly.
+                    value = (codes.float() * scale.unsqueeze(-1)).flatten(1).bfloat16()
+                    self.mx.add(key)
+                self.w[key] = value
+        if ffn == "E":
+            self.experts = release.experts(layer)
+            self.w["gate.weight"] = self.w["gate.weight"].float()
+        if kind == "M":
+            self.conv = torch.cat(
+                [self.w[f"attention.{q}_conv1d.weight"] for q in "qkv"]
+            )
+            self.qkvg = torch.cat(
+                [
+                    self.w.pop("attention.w" + q + ".weight")
+                    for q in ("q", "k", "v", "o_gate")
+                ]
+            )
+            self.db = torch.cat(
+                [self.w.pop("attention.w_" + q + ".weight") for q in ("decay", "beta")]
+            )
+        for key in list(self.w):
+            if key.endswith("read_logit"):
+                self.w[key] = self.w[key].float().sigmoid().bfloat16()
+            elif key.endswith("write_logit"):
+                self.w[key] = 2 * self.w[key].float().sigmoid()
+            elif key.endswith("retention_logit"):
+                self.w[key] = 1 - 0.1 * (-self.w[key].float()).sigmoid()
+
+    def linear(self, x, name):
+        key = name + ".weight"
+        return linear_rows(mxfp8(x) if key in self.mx else x, self.w[key])
+
+    def read(self, streams, name):
+        if name == "shortcut":
+            key, norm = "shortcut_moe_reader.read_logit", "shortcut_moe_pre_norm.weight"
+        else:
+            key, norm = name + "_connection.reader.read_logit", name + "_norm.weight"
+        mix = (streams.float() * self.w[key].float()[:, None]).sum(1).bfloat16()
+        return rms(mix, self.w[norm])
+
+    def write(self, streams, name, update):
+        key = name + "_connection.writer."
+        retention = self.w[key + "discount.retention_logit"]
+        write = self.w[key + "write_logit"]
+        return torch.addcmul(
+            streams.float() * retention[:, None],
+            update.float()[:, None],
+            write[:, None],
+        ).bfloat16()
+
+    def gdp(self, x, runtime):
+        history, state = runtime.cache[self.layer]
+        mixed, gate = linear_rows(x, self.qkvg).split([16896, 1536], -1)
+        decay, beta = linear_rows(x, self.db).split([24, 72], -1)
+        g = -self.w["attention.decay.A_log"].float().exp() * F.softplus(
+            decay.float() + self.w["attention.decay.dt_bias"]
+        )
+        b = beta.float().sigmoid()
+        out = torch.zeros_like(gate)
+        stream = torch.cuda.current_stream().cuda_stream
+        for i in range(runtime.active):
+            args = (
+                mixed[i],
+                self.conv,
+                g[i],
+                b[i],
+                history,
+                state,
+                runtime.work,
+                out[i],
+            )
+            err = runtime.step(*(a.data_ptr() for a in args), stream)
+            if runtime.staging is not None:
+                runtime.staging[self.layer][0][i].copy_(history)
+                runtime.staging[self.layer][1][i].copy_(state)
+            if err:
+                raise RuntimeError(f"Nano GDP launch error {err}")
+        z = (out.float() * F.silu(gate.float())).view(-1, 24, 64)
+        y = rms(z, self.w["attention.o_norm.weight"].view(24, 64))
+        return self.linear(y.flatten(1), "attention.wo")
+
+    def sparse(self, x, runtime):
+        cache, index = runtime.cache[self.layer]
+        count = runtime.active
+        pos, end = runtime.position, runtime.position + count
+        q, k, v = [self.linear(x, "attention.w" + s) for s in "qkv"]
+        kv = torch.cat((k, v), -1)
+        cache[pos:end] = kv[:count] if self.layer == -1 else pack_rows(kv)[:count]
+        p = "attention.indexer."
+
+        def norm(z, name):
+            return F.layer_norm(
+                z,
+                (z.size(-1),),
+                self.w[p + name + ".weight"],
+                self.w[p + name + ".bias"],
+                1e-6,
+            )
+
+        keys = norm(self.linear(x, p + "wk"), "k_norm")
+        index[pos:end] = pack_rows(keys, 1e-10)[:count]
+        if end > 2048:
+            iq = self.linear(norm(x, "q_input_norm"), p + "wq_b").reshape(-1, 128)
+            iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
+            coeff = self.linear(x, p + "weights_proj").float() * (512**-0.5)
+            scores = (iq @ unpack_rows(index[:end], 128).T).relu()
+            rank = (scores * coeff[..., None]).sum(1)
+        results = []
+        for j, query in enumerate(q[:count].view(-1, 16, 256)):
+            length = pos + j + 1
+            if length > 2048:
+                ids = rank[j, :length].argsort(descending=True, stable=True)[:2048]
+                rows = cache.index_select(0, ids)
+            else:
+                rows = cache[:length]
+            key, value = (
+                rows.float() if self.layer == -1 else unpack_rows(rows, 512)
+            ).chunk(2, -1)
+            scores = (query.float() @ key.T) / 16
+            results.append((scores.softmax(-1) @ value).bfloat16().flatten())
+        return self.linear(
+            F.pad(torch.stack(results), (0, 0, 0, len(x) - count)), "attention.wo"
+        )
+
+    def __call__(self, streams, runtime):
+        shortcut = self.read(streams, "shortcut") if self.ffn == "E" else None
+        x = self.read(streams, "attention")
+        y = self.gdp(x, runtime) if self.kind == "M" else self.sparse(x, runtime)
+        streams = self.write(streams, "attention", y)
+        if not self.ffn:
+            return streams
+        x = self.read(streams, "ffn")
+        y = self.ffn_output(x, shortcut, runtime)
+        return self.write(streams, "ffn", y)
+
+    def ffn_output(self, x, shortcut, runtime):
+        prefix = "shared_experts" if shortcut is not None else "ffn.ffn"
+        y = self.linear(activation(self.linear(x, prefix + ".w1")), prefix + ".w2")
+        if shortcut is not None:
+            logits = self.linear(shortcut.float(), "gate")
+            latent = self.linear(shortcut, "routed_expert_down_proj")
+            mixed, ids, weights = routed(
+                latent, self.experts, logits, self.w["router_biases"]
+            )
+            if runtime.trace is not None:
+                runtime.trace[self.layer] = (ids, weights)
+            mixed = rms(mixed, self.w["routed_expert_norm.weight"])
+            y = y.float() + self.linear(mixed, "routed_expert_up_proj").float()
+        return y
+
+
+class Nano:
+    def __init__(self, root, library, capacity=32768):
+        if not 0 < capacity <= 32768 or torch.cuda.get_device_capability() != (12, 0):
+            raise ValueError("Only SM120 and sequence lengths up to 32768 are enabled")
+        self.capacity = capacity
+        self.trace = None
+        self.staging = None
+        self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
+        self.step.argtypes = [C.c_void_p] * 9
+        self.step.restype = C.c_int
+        self.blocks = []
+        self.cache = {}
+        with Release(root) as r:
+            pattern = r.config["hybrid_layer_pattern"]
+            if (
+                pattern
+                != "M-M-M*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEM-M-"
+            ):
+                raise ValueError("Unsupported hybrid layer pattern")
+            self.embed = r.read("tok_embeddings.weight").cuda()
+            self.out = r.read("output.weight").cuda()
+            self.final = r.read("norm.weight").cuda()
+            self.factors = (
+                r.read("wide_residual_readout.read_logit")
+                .cuda()
+                .float()
+                .sigmoid()
+                .bfloat16()
+            )
+            for i, kind in enumerate(pattern):
+                if kind not in "M*":
+                    continue
+                ffn = pattern[i + 1 : i + 2]
+                self.blocks.append(
+                    Block(r, i, kind, ffn if ffn in ("E", "-") else None)
+                )
+                if kind == "M":
+                    self.cache[i] = (
+                        self.embed.new_zeros(3, 16896),
+                        self.embed.new_zeros(24, 64, 128, dtype=torch.float32),
+                    )
+                else:
+                    self.cache[i] = tuple(
+                        self.embed.new_empty(capacity, d, dtype=torch.uint8)
+                        for d in (528, 132)
+                    )
+        self.work = self.embed.new_empty(16896)
+        self.position = 0
+
+    @torch.inference_mode()
+    def forward(self, ids):
+        if not ids or self.position + len(ids) > self.capacity:
+            raise ValueError("Empty input or sequence capacity exceeded")
+        if any(type(i) is not int or not 0 <= i < self.embed.size(0) for i in ids):
+            raise ValueError("Invalid token ID")
+        self.active = len(ids)
+        # Keep the row-wise arithmetic schedule identical across verify windows.
+        # Only consumed rows may touch history, recurrent state or sparse caches.
+        tokens = torch.tensor(
+            ids + [0] * max(0, 4 - len(ids)), device=self.embed.device
+        )
+        streams = self.embed.index_select(0, tokens)[:, None].expand(-1, 3, -1)
+        for block in self.blocks:
+            streams = block(streams, self)
+        mix = (streams.float() * self.factors.float()[:, None]).sum(1).bfloat16()
+        hidden = rms(mix, self.final)
+        logits = linear_rows(hidden, self.out, logits=True)
+        self.hidden = hidden[: self.active]
+        self.position += len(ids)
+        return logits[: self.active]
+
+    def reset(self):
+        self.position = 0
+        self.staging = None
+        self.hidden = None
+        for block in self.blocks:
+            if block.kind == "M":
+                for tensor in self.cache[block.layer]:
+                    tensor.zero_()
