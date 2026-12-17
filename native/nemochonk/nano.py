@@ -7,6 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from experts import activation, mxfp8, routed
+from nano_sparse import attend
 from weights import Release
 
 
@@ -171,21 +172,27 @@ class Block:
             coeff = self.linear(x, p + "weights_proj").float() * (512**-0.5)
             scores = (iq @ unpack_rows(index[:end], 128).T).relu()
             rank = (scores * coeff[..., None]).sum(1)
-        results = []
-        for j, query in enumerate(q[:count].view(-1, 16, 256)):
-            length = pos + j + 1
-            if length > 2048:
-                ids = rank[j, :length].argsort(descending=True, stable=True)[:2048]
-                rows = cache.index_select(0, ids)
-            else:
-                rows = cache[:length]
-            key, value = (
-                rows.float() if self.layer == -1 else unpack_rows(rows, 512)
-            ).chunk(2, -1)
-            scores = (query.float() @ key.T) / 16
-            results.append((scores.softmax(-1) @ value).bfloat16().flatten())
+        width = min(2048, max(128, 1 << (end - 1).bit_length()))
+        cols = torch.arange(width, device=q.device, dtype=torch.int32)
+        if end <= 2048:
+            lengths = pos + 1 + torch.arange(count, device=q.device)
+            ids = torch.where(cols[None, :] < lengths[:, None], cols, -1)
+        else:
+            selected = []
+            for j in range(count):
+                length = pos + j + 1
+                if length <= 2048:
+                    selected.append(torch.where(cols < length, cols, -1))
+                else:
+                    selected.append(
+                        rank[j, :length]
+                        .argsort(descending=True, stable=True)[:2048]
+                        .int()
+                    )
+            ids = torch.stack(selected)
+        result = attend(q[:count].view(count, 16, 256).contiguous(), cache[:end], ids)
         return self.linear(
-            F.pad(torch.stack(results), (0, 0, 0, len(x) - count)), "attention.wo"
+            F.pad(result.flatten(1), (0, 0, 0, len(x) - count)), "attention.wo"
         )
 
     def __call__(self, streams, runtime):

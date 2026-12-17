@@ -28,7 +28,14 @@ def identities(root, library, capacity):
     release_names = [f.name for f in files]
     files += [
         folder / n
-        for n in ("nano.py", "experts.py", "mtp.py", "weights.py", "continuation.py")
+        for n in (
+            "nano.py",
+            "nano_sparse.py",
+            "experts.py",
+            "mtp.py",
+            "weights.py",
+            "continuation.py",
+        )
     ]
     gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
     contract = {

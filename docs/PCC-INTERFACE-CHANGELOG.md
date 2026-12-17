@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Nano sparse MQA execution identity
+
+Nano now rounds the tiled sparse attention probabilities before multiplying by
+values. This affects both the target and draft, and can change generated tokens.
+The execution identity includes the sparse kernel source. Use a fresh store for
+the new build. Keep the original build and store together to restore older
+checkpoints. The HTTP request schema and the model's semantic ID are unchanged.
+
 ## Experimental Nano preview on SM120
 
 The opt-in `nemochonk-sm120` Python backend reads the original Nano preview shards.

@@ -2,6 +2,16 @@
 
 This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch, Triton and a native CUDA Gated DeltaProduct kernel. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
 
+## Inspect the release
+
+For mistralai/NemoChonk-Nano-95B-A7B-Preview at 9cd610c3f4de49ebdaed5ca745acee74757713d6, run the following from this directory with mistral-common 2.0.0rc1 and NumPy in the tokenizer environment. Use an unused output directory outside the repository.
+
+```bash
+"$TOKENIZER_PYTHON" inventory.py "$MODEL" "$OUT/inventory"
+```
+
+The inventory checks contiguous byte offsets, tensor types and dimensions against the shard index and computes the loader's layout digest. It records every scale tensor with its paired projection, exponent range and content digest, reconstructs the block order and runs tokenizer round trips. The release has 60,861 tensors and 29,808 scale tensors across 40 blocks and the draft. The checks do not authenticate weight values. Verify the downloaded files against the release separately.
+
 ## Paired benchmark
 
 Run from this directory. Set MODEL to the directory containing params.json, tekken.json, the index and the four shards. TOKENIZER_PYTHON selects a Python environment with mistral-common 2.0.0rc1. The inference environment used Python 3.12, torch 2.14.0+cu132, Triton 3.8.0, safetensors and CUDA Toolkit 13.5. Use a separate writable results directory.
@@ -93,3 +103,21 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
 ```
 
 The service uses one worker. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+
+## Sparse attention and reference checks
+
+This revision uses Triton for target FP8 and draft BF16 sparse MQA. A partition covers 128 selected positions in two tiles. The kernel rounds unnormalized probabilities to BF16 before the value product and combines partition outputs using log-sum-exp weights. This changes floating-point results relative to the earlier FP32 softmax implementation. The execution digest includes nano_sparse.py. Keep a separate store for this build and recreate any required prefixes from authoritative inputs.
+
+Set MISTRAL to a trusted checkout of mistral/Mistral5-NemoChonk-Preview at 16916ca8d880553d3fa46e40715654c1b6d2f2c3. The comparison scripts check the source hashes before loading the reference functions. They supply standalone imports to run those functions without starting the vLLM server.
+
+```bash
+KERNELS="$MISTRAL/vllm/models/mistral/mistral_large5/nvidia"
+FLA="$MISTRAL/vllm/third_party/flash_linear_attention/ops"
+python -u qualify_sparse.py "$KERNELS"
+python -u qualify_chunks.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
+python -u qualify_reference.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/reference"
+```
+
+The sparse comparison supplies the same indices to both kernels and requires identical outputs on the test cases. It does not test the ranking algorithm. The chunk test compares full state digests after feeding the same suffix in groups of 1, 2, 3, 4, 7 and 13 tokens, including a crossing of the 2,048-position selection threshold. It also checks divergent siblings and greedy decoding in both modes.
+
+The full-depth diagnostic uses Mistral's FLA recurrent operator, routing, FP8 KV writer and sparse Triton fallback. It independently unpacks routed weights and computes expert projections with FP64 accumulation. The two paths share loaded trunk weights, residual factors, layer layout and short-prefix causal ordering. Each layer is compared with the same inputs and again with errors propagated through the stack. The diagnostic checks its native logits against Nano.forward, reports reference differences, and saves local measurements including the first window's residuals, recurrent or KV state and available routing decisions for layers 0, 5, 7 and 70. It does not enforce numerical parity. Its incremental fixture uses one four-token prefix and four single-token teacher-forced calls. Keep all output fixtures private.
