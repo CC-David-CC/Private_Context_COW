@@ -7,8 +7,13 @@ import torch
 import torch.nn.functional as F
 
 from experts import activation, mxfp8, routed
+from nano_gdp import wide_read, wide_write, window
 from nano_sparse import attend
 from weights import Release
+
+
+def grouped_norm(x, weight):
+    return F.rms_norm(x.float(), (x.size(-1),), weight.float(), 1e-5).bfloat16()
 
 
 def linear_rows(x, weight, *, logits=False):
@@ -45,7 +50,9 @@ def unpack_rows(rows, size):
 
 
 class Block:
-    def __init__(self, release, layer, kind, ffn):
+    def __init__(self, release, layer, kind, ffn, *, tiled=False):
+        self.tiled = tiled
+        self.norm = grouped_norm if tiled else rms
         self.layer, self.kind, self.ffn = layer, kind, ffn
         self.w = {}
         self.mx = set()
@@ -85,6 +92,7 @@ class Block:
             self.db = torch.cat(
                 [self.w.pop("attention.w_" + q + ".weight") for q in ("decay", "beta")]
             )
+        self.raw = {k: v.float() for k, v in self.w.items() if k.endswith("_logit")}
         for key in list(self.w):
             if key.endswith("read_logit"):
                 self.w[key] = self.w[key].float().sigmoid().bfloat16()
@@ -102,11 +110,20 @@ class Block:
             key, norm = "shortcut_moe_reader.read_logit", "shortcut_moe_pre_norm.weight"
         else:
             key, norm = name + "_connection.reader.read_logit", name + "_norm.weight"
+        if self.tiled:
+            return wide_read(streams, self.raw[key], self.w[norm])
         mix = (streams.float() * self.w[key].float()[:, None]).sum(1).bfloat16()
         return rms(mix, self.w[norm])
 
     def write(self, streams, name, update):
         key = name + "_connection.writer."
+        if self.tiled:
+            return wide_write(
+                streams,
+                update,
+                self.raw[key + "write_logit"],
+                self.raw[key + "discount.retention_logit"],
+            )
         retention = self.w[key + "discount.retention_logit"]
         write = self.w[key + "write_logit"]
         return torch.addcmul(
@@ -123,6 +140,21 @@ class Block:
             decay.float() + self.w["attention.decay.dt_bias"]
         )
         b = beta.float().sigmoid()
+        if self.tiled:
+            saved = runtime.staging[self.layer] if runtime.staging is not None else None
+            y = window(
+                mixed,
+                self.conv,
+                g,
+                b,
+                history,
+                state,
+                gate,
+                self.w["attention.o_norm.weight"],
+                runtime.active,
+                saved,
+            )
+            return self.linear(y, "attention.wo")
         out = torch.zeros_like(gate)
         stream = torch.cuda.current_stream().cuda_stream
         for i in range(runtime.active):
@@ -213,11 +245,15 @@ class Block:
             logits = self.linear(shortcut.float(), "gate")
             latent = self.linear(shortcut, "routed_expert_down_proj")
             mixed, ids, weights = routed(
-                latent, self.experts, logits, self.w["router_biases"]
+                latent,
+                self.experts,
+                logits,
+                self.w["router_biases"],
+                precise=self.tiled,
             )
             if runtime.trace is not None:
                 runtime.trace[self.layer] = (ids, weights)
-            mixed = rms(mixed, self.w["routed_expert_norm.weight"])
+            mixed = self.norm(mixed, self.w["routed_expert_norm.weight"])
             y = y.float() + self.linear(mixed, "routed_expert_up_proj").float()
         return y
 
@@ -229,9 +265,11 @@ class Nano:
         self.capacity = capacity
         self.trace = None
         self.staging = None
-        self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
-        self.step.argtypes = [C.c_void_p] * 9
-        self.step.restype = C.c_int
+        self.tiled = str(library) == "triton"
+        if not self.tiled:
+            self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
+            self.step.argtypes = [C.c_void_p] * 9
+            self.step.restype = C.c_int
         self.blocks = []
         self.cache = {}
         with Release(root) as r:
@@ -244,19 +282,16 @@ class Nano:
             self.embed = r.read("tok_embeddings.weight").cuda()
             self.out = r.read("output.weight").cuda()
             self.final = r.read("norm.weight").cuda()
-            self.factors = (
-                r.read("wide_residual_readout.read_logit")
-                .cuda()
-                .float()
-                .sigmoid()
-                .bfloat16()
-            )
+            self.final_logit = r.read("wide_residual_readout.read_logit").cuda().float()
+            self.factors = self.final_logit.sigmoid().bfloat16()
             for i, kind in enumerate(pattern):
                 if kind not in "M*":
                     continue
                 ffn = pattern[i + 1 : i + 2]
                 self.blocks.append(
-                    Block(r, i, kind, ffn if ffn in ("E", "-") else None)
+                    Block(
+                        r, i, kind, ffn if ffn in ("E", "-") else None, tiled=self.tiled
+                    )
                 )
                 if kind == "M":
                     self.cache[i] = (
@@ -286,12 +321,17 @@ class Nano:
         streams = self.embed.index_select(0, tokens)[:, None].expand(-1, 3, -1)
         for block in self.blocks:
             streams = block(streams, self)
-        mix = (streams.float() * self.factors.float()[:, None]).sum(1).bfloat16()
-        hidden = rms(mix, self.final)
+        hidden = self.readout(streams)
         logits = linear_rows(hidden, self.out, logits=True)
         self.hidden = hidden[: self.active]
         self.position += len(ids)
         return logits[: self.active]
+
+    def readout(self, streams):
+        if self.tiled:
+            return wide_read(streams, self.final_logit, self.final)
+        mix = (streams.float() * self.factors.float()[:, None]).sum(1).bfloat16()
+        return rms(mix, self.final)
 
     def reset(self):
         self.position = 0

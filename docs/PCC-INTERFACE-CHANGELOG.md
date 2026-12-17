@@ -1,5 +1,14 @@
 # PCC interface change record
 
+## Nano tiled execution profile
+
+The Nano library argument also accepts the literal `triton` to select tiled
+Gated DeltaProduct, fused residual operations and wider expert accumulation.
+This applies to the Python factory, token service and standalone runners.
+Using a shared library still selects CUDA GDP. The execution digest binds
+the profile and kernel sources. Separate stores are needed for different
+builds or profiles. The HTTP request schema is unchanged.
+
 ## Nano sparse MQA execution identity
 
 Nano now rounds the tiled sparse attention probabilities before multiplying by

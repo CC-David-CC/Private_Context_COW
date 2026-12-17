@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 
 from experts import mxfp8
-from nano import Block, rms
+from nano import Block
 from weights import Release
 
 
@@ -20,7 +20,7 @@ class Draft:
                 spec["dsa"]["fp8_kv_cache"],
             ) != (1, 3, "megatron", False):
                 raise ValueError("Unexpected draft configuration")
-            self.block = Block(r, -1, "*", "E")
+            self.block = Block(r, -1, "*", "E", tiled=model.tiled)
             self.norm, self.norm_e, self.norm_h = [
                 r.read(f"mtp_norm{x}.weight").cuda() for x in ("", "_e", "_h")
             ]
@@ -50,6 +50,7 @@ class Draft:
         padding = max(0, 4 - self.active)
         tokens = torch.tensor(ids + [0] * padding, device=hidden.device)
         hidden = F.pad(hidden, (0, 0, 0, padding))
+        rms = self.block.norm
         e = rms(self.target.embed.index_select(0, tokens), self.norm_e)
         x = F.linear(mxfp8(torch.cat((e, rms(hidden, self.norm_h)), -1)), self.proj)
         b = self.block

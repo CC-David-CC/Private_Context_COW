@@ -1,6 +1,12 @@
 # Experimental Nano text runner
 
-This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch, Triton and a native CUDA Gated DeltaProduct kernel. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
+This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch and Triton with a choice of native CUDA or Triton Gated DeltaProduct kernels. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
+
+## Choosing an execution profile
+
+Pass the literal `triton` instead of the shared library path in any runner or server command below to select the tiled profile. This option requires no separately compiled library. A shared library path still selects the original CUDA arithmetic. The profiles share the checkpoint weights, use separate execution identities and may produce different tokens. Keep separate stores. Previous images remain bound to the build that created them.
+
+The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections accumulate the scaled pairs of MXFP4 products in FP64 before rounding to BF16 through FP32. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
 ## Inspect the release
 
@@ -120,4 +126,11 @@ python -u qualify_reference.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json
 
 The sparse comparison supplies the same indices to both kernels and requires identical outputs on the test cases. It does not test the ranking algorithm. The chunk test compares full state digests after feeding the same suffix in groups of 1, 2, 3, 4, 7 and 13 tokens, including a crossing of the 2,048-position selection threshold. It also checks divergent siblings and greedy decoding in both modes.
 
-The full-depth diagnostic uses Mistral's FLA recurrent operator, routing, FP8 KV writer and sparse Triton fallback. It independently unpacks routed weights and computes expert projections with FP64 accumulation. The two paths share loaded trunk weights, residual factors, layer layout and short-prefix causal ordering. Each layer is compared with the same inputs and again with errors propagated through the stack. The diagnostic checks its native logits against Nano.forward, reports reference differences, and saves local measurements including the first window's residuals, recurrent or KV state and available routing decisions for layers 0, 5, 7 and 70. It does not enforce numerical parity. Its incremental fixture uses one four-token prefix and four single-token teacher-forced calls. Keep all output fixtures private.
+The full-depth diagnostic uses Mistral's causal convolution, FLA recurrent operator, gated RMS normalization, wide residual kernels, routing, FP8 KV writer and sparse Triton fallback. It independently unpacks routed weights and computes expert projections with FP64 accumulation. The two paths share loaded trunk weights, layer layout, PyTorch RMS normalization for the routed output and short-prefix causal ordering. Each layer is compared with the same inputs and again with errors propagated through the stack. The diagnostic checks its native logits against Nano.forward, reports reference differences, and saves local measurements including the first window's residuals, recurrent or KV state and available routing decisions for layers 0, 5, 7 and 70. By default it reports errors. The fixed-width comparison matches the physical projection batch size to the native four-row schedule. A separate unpadded control uses natural projection sizes, including GEMV for single rows. The control is reported separately because changing the reduction order can affect routing. Its incremental fixture uses one four-token prefix and four single-token teacher-forced calls. Keep all output fixtures private.
+
+
+For the tiled profile, the following command compares all three prompts and enforces a local regression bound on matched schedules. The bound requires identical block streams, recurrence, convolution history, sparse KV, routing IDs and weights, final hidden rows and top tokens, with a maximum absolute logit difference of 0.0001. The reference output projection uses FP32 inputs while the native projection uses BF16 inputs with FP32 output. These checks cover the named fixtures and omit long-context ranking, draft logits and independent weight loading.
+
+```bash
+python -u qualify_reference.py "$MODEL" triton "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/tiled-reference" --suite --check
+```

@@ -76,6 +76,7 @@ def _project(
     K: tl.constexpr,
     FIRST: tl.constexpr,
     TILE: tl.constexpr,
+    PRECISE: tl.constexpr,
 ):
     row = tl.program_id(0)
     pick = tl.program_id(1)
@@ -85,7 +86,7 @@ def _project(
         return
     source = pick // 10 if FIRST else pick
     base = expert * N + row
-    acc = tl.full((TILE,), 0.0, tl.float32)
+    acc = tl.full((TILE,), 0.0, tl.float64 if PRECISE else tl.float32)
     for block in tl.static_range(0, K // 2, TILE):
         cols = block + tl.arange(0, TILE)
         packed = tl.load(W + base * (K // 2) + cols).to(tl.int32)
@@ -93,11 +94,13 @@ def _project(
         factor = (scale << 23).to(tl.float32, bitcast=True)
         even = tl.load(X + source * K + cols * 2).to(tl.float32)
         odd = tl.load(X + source * K + cols * 2 + 1).to(tl.float32)
+        if PRECISE:
+            factor = factor.to(tl.float64)
         acc += (even * _e2m1(packed) + odd * _e2m1(packed >> 4)) * factor
-    tl.store(OUT + pick * N + row, tl.sum(acc, 0))
+    tl.store(OUT + pick * N + row, tl.sum(acc, 0).to(tl.float32))
 
 
-def project(x, packed, scales, ids, first):
+def project(x, packed, scales, ids, first, precise=False):
     n, k = (4096, 768) if first else (768, 4096)
     if (
         packed.shape != (512, n, k // 2)
@@ -117,14 +120,23 @@ def project(x, packed, scales, ids, first):
     q = mxfp8(x).contiguous()
     y = x.new_empty((ids.numel(), n), dtype=torch.bfloat16)
     _project[(n, ids.numel())](
-        q, packed, scales, ids.contiguous(), y, n, k, first, 128 if first else 512
+        q,
+        packed,
+        scales,
+        ids.contiguous(),
+        y,
+        n,
+        k,
+        first,
+        128 if first else 512,
+        precise,
     )
     return y
 
 
-def routed(x, experts, logits, bias):
+def routed(x, experts, logits, bias, *, precise=False):
     weights, ids = route(logits, bias)
-    up = project(x, *experts[0], ids, True)
-    down = project(activation(up), *experts[1], ids, False)
+    up = project(x, *experts[0], ids, True, precise)
+    down = project(activation(up), *experts[1], ids, False, precise)
     mixed = (down.view(-1, 10, 768).float() * weights.unsqueeze(-1)).sum(1)
     return mixed.bfloat16(), ids, weights

@@ -31,6 +31,7 @@ def identities(root, library, capacity):
         for n in (
             "nano.py",
             "nano_sparse.py",
+            "nano_gdp.py",
             "experts.py",
             "mtp.py",
             "weights.py",
@@ -40,7 +41,7 @@ def identities(root, library, capacity):
     gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
     contract = {
         "files": {f.name: digest(f) for f in files},
-        "cuda_module": digest(library),
+        "cuda_module": "triton" if str(library) == "triton" else digest(library),
         "device": [gpu.name, gpu.major, gpu.minor, gpu.multi_processor_count],
         "torch": torch.__version__,
         "triton": triton.__version__,

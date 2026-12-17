@@ -40,6 +40,18 @@ def reference(folder, fla, tmp):
         fla / "fused_recurrent.py",
         "0e9da0158383f5c15526e42e752e9b1f2d1c7e3a0d06cfd73bfa070936d1a9e2",
     )
+    prep_src = source(
+        folder / "gdp_decode_prep.py",
+        "6207b13ba60af30d79994c12d1421cf186708fe38e83c0240914dd4c64ad9ffe",
+    )
+    norm_src = source(
+        fla / "layernorm_guard.py",
+        "b543cfbe6d281342587179e26419888ee99ef08b0be382b5d792ca42aaa152d6",
+    )
+    wide_src = source(
+        folder / "wide_residual.py",
+        "205ecdd61cec3f3367ffc29d70ae45471ff813d023942a2a001a738d3cf8faea",
+    )
     # Include the generic FLA forward path only. The packed entry points
     # use separate platform-specific launch heuristics.
     nodes = ast.parse(recurrent).body
@@ -54,6 +66,26 @@ def reference(folder, fla, tmp):
         "from typing import Literal",
         "from torch.nn import functional as F",
         "exp, log = tl.exp, tl.log",
+        "from triton.language.extra.cuda import libdevice as tldevice",
+        prep_src[
+            prep_src.index("@triton.jit\ndef _conv") : prep_src.index(
+                "@triton.jit\ndef _out_offsets"
+            )
+        ],
+        norm_src[
+            norm_src.index("@triton.heuristics") : norm_src.index(
+                "def calc_rows_per_block"
+            )
+        ],
+        wide_src[
+            wide_src.index("@triton.jit\ndef _rms_norm_store") : wide_src.index(
+                "_Outputs ="
+            )
+        ],
+        """@triton.jit
+def _one(X,H,W,slot):
+    _conv(X,16896,H,50688,1,16896,W,slot,1,slot,slot,-1,0,tl.program_id(0),X,X,1,1,16896,256,False,False,True,False,24,128,24,64,3)
+""",
     ]
     for node in nodes:
         if getattr(node, "name", None) in functions:
@@ -85,14 +117,18 @@ def reference(folder, fla, tmp):
 
 
 def prep(x, hist, conv):
-    window = torch.cat([hist, x])
-    y = F.silu((window.unfold(0, 4, 1).float() * conv.float()).sum(-1)).bfloat16()
+    # One real slot, three rows of causal history, no padding or speculative inputs.
+    y = x.contiguous().clone()
+    history = hist.clone()
+    slot = torch.zeros(1, dtype=torch.int32, device=x.device)
+    for row in y:
+        ref_ops._one[(66,)](row, history, conv, slot)
     q, k, v = y.split([3072, 9216, 4608], -1)
     return (
         q.reshape(-1, 24, 128),
         k.reshape(-1, 24, 3, 128),
         v.reshape(-1, 24, 3, 64),
-    ), window[-3:].clone()
+    ), history
 
 
 def decode(packed, ex):
@@ -117,18 +153,26 @@ def norm(x, w):
     return F.rms_norm(z, (z.size(-1),), w.float(), 1e-5).bfloat16()
 
 
+def projection(x, w):
+    # The reference can run the physical four-row schedule or the conventional
+    # one-row GEMV. Only real positions enter the recurrence and the KV cache.
+    if ref_ops.fixed_width and len(x) < 4:
+        return F.linear(F.pad(x, (0, 0, 0, 4 - len(x))), w)[: len(x)]
+    return F.linear(x, w)
+
+
 def linear(b, x, n):
     key = n + ".weight"
     if key in b.mx:
         x = quant(x).bfloat16()
-    return F.linear(x, b.w[key])
+    return projection(x, b.w[key])
 
 
 def gdp(b, x, st):
     w = b.w
     n = len(x)
-    raw, gate = F.linear(x, b.qkvg).split([16896, 1536], -1)
-    d, beta = F.linear(x, b.db).split([24, 72], -1)
+    raw, gate = projection(x, b.qkvg).split([16896, 1536], -1)
+    d, beta = projection(x, b.db).split([24, 72], -1)
     g = ref_ops.compute_log_decay(
         w["attention.decay.A_log"], d, w["attention.decay.dt_bias"], None
     )
@@ -144,11 +188,31 @@ def gdp(b, x, st):
                 *(a[i : i + 1] for a in (q, k, v, g, beta)), state, slot, offsets
             )
         )
-    h = torch.cat(y).reshape(n, -1).float() * F.silu(gate.float())
-    h = h.view(n, 24, 64)
-    y = (
-        F.rms_norm(h, (64,), eps=1e-5) * w["attention.o_norm.weight"].view(24, 64)
-    ).bfloat16()
+    z = torch.cat(y).reshape(n, 1536)
+    y = torch.empty_like(z)
+    r = torch.empty(n * 24, device=z.device)
+    ref_ops.layer_norm_fwd_kernel[(n, 24)](
+        z,
+        y,
+        w["attention.o_norm.weight"],
+        None,
+        gate,
+        None,
+        r,
+        z.stride(0),
+        y.stride(0),
+        gate.stride(0),
+        64,
+        n,
+        64,
+        1e-5,
+        BLOCK_N=64,
+        ROWS_PER_BLOCK=1,
+        NORM_BEFORE_GATE=False,
+        IS_RMS_NORM=True,
+        ACTIVATION="silu",
+        num_warps=1,
+    )
     return linear(b, y.flatten(1), "attention.wo"), (history, state[1].clone())
 
 
@@ -175,7 +239,7 @@ def sparse(b, x, st):
 
 def moe(b, x):
     w = b.w
-    scores = F.linear(x.float(), w["gate.weight"])
+    scores = projection(x.float(), w["gate.weight"])
     weights, ids = ref_ops.sigmoid_bias_topk(
         scores, w["router_biases"], 10, 3.16, "score"
     )
@@ -206,19 +270,71 @@ def act(x):
     return (torch.relu(16 * torch.tanh(x.float() / 16)) ** 2).bfloat16()
 
 
+def wide(s, logit, w, update=None, write=None, retention=None):
+    s = s.contiguous()
+    n = len(s)
+    out = s.new_empty(n, 3072)
+    v = torch.empty_like(s)
+    u = update if update is not None else out
+    ref_ops._fused_wide_read_rms_norm_kernel[(n,)](
+        s,
+        logit,
+        w,
+        out,
+        out,
+        out,
+        logit,
+        w,
+        out,
+        out,
+        out,
+        u,
+        u,
+        write if write is not None else logit,
+        retention if retention is not None else logit,
+        v,
+        n,
+        s.stride(0),
+        3072,
+        3072,
+        u.stride(0),
+        0,
+        1e-5,
+        1e-5,
+        0.1,
+        3,
+        3072,
+        4096,
+        True,
+        False,
+        False,
+        False,
+        False,
+        update is not None,
+        False,
+        False,
+        num_warps=16,
+        enable_fp_fusion=False,
+    )
+    return v, out
+
+
 def block(b, s, st):
     w = b.w
 
     def read(prefix, n):
-        mix = torch.einsum("d,ndh->nh", w[prefix + ".read_logit"].float(), s.float())
-        return norm(mix.bfloat16(), w[n + ".weight"])
+        return wide(s, b.raw[prefix + ".read_logit"], w[n + ".weight"])[1]
 
     def update(tag, out):
         base = tag + "_connection.writer."
-        return (
-            s.float() * w[base + "discount.retention_logit"][None, :, None]
-            + out.float()[:, None] * w[base + "write_logit"][None, :, None]
-        ).bfloat16()
+        return wide(
+            s,
+            b.raw["attention_connection.reader.read_logit"],
+            w["attention_norm.weight"],
+            out,
+            b.raw[base + "write_logit"],
+            b.raw[base + "discount.retention_logit"],
+        )[0]
 
     shortcut = (
         read("shortcut_moe_reader", "shortcut_moe_pre_norm") if b.ffn == "E" else None
@@ -281,6 +397,9 @@ def compare(model, sequence, windows, filename):
                 "n": n,
                 "isolated": diff(actual[:n], synced),
                 "propagated": diff(actual[:n], ref),
+                "propagated_state": [
+                    diff(a, c) for a, c in zip(current, prior[l], strict=True)
+                ],
                 "state": [diff(a, c) for a, c in zip(current, correct, strict=True)],
             }
             if route:
@@ -288,6 +407,7 @@ def compare(model, sequence, windows, filename):
                 row.update(
                     ids=int((ids[:n] != route[0]).sum()),
                     weight=diff(weights[:n], route[1]),
+                    propagated_weights=diff(weights[:n], r[1]),
                     propagated_ids=int((ids[:n] != r[0]).sum()),
                 )
             # Retain small, complete operator examples alongside error summaries.
@@ -306,15 +426,13 @@ def compare(model, sequence, windows, filename):
                     "reference_routing": snapshot(r) if route else (),
                 }
             rows.append(row)
-        mix = torch.einsum("d,ndh->nh", model.factors.float(), ref.float()).bfloat16()
-        oracle = F.linear(norm(mix, model.final).float(), model.out.float())
-        h = nano.rms(
-            (actual.float() * model.factors.float()[:, None]).sum(1).bfloat16(),
-            model.final,
-        )
+        final = wide(ref, model.final_logit, model.final)[1]
+        oracle = F.linear(final.float(), model.out.float())
+        h = model.readout(actual)
         target = nano.linear_rows(h, model.out, logits=True)[:n]
         result = {
             "pos": pos,
+            "readout": diff(h[:n], final),
             "logits": diff(target, oracle),
             "actual": target.argmax(-1).tolist(),
             "reference": oracle.argmax(-1).tolist(),
@@ -338,14 +456,39 @@ def compare(model, sequence, windows, filename):
     matches = sum(
         x == y for r in logs for x, y in zip(r["actual"], r["reference"], strict=True)
     )
-    print(
-        "verified native positions",
-        pos,
-        "reference top-1 matches",
-        matches,
-        "max absolute error",
-        max(r["logits"]["max"] for r in logs),
-    )
+    layers_checked = [r for r in rows if "l" in r]
+    metrics = {
+        "positions": pos,
+        "matches": matches,
+        "stream_mismatches": sum(r["propagated"]["mismatch"] for r in layers_checked),
+        "state_mismatches": sum(
+            t["mismatch"] for r in layers_checked for t in r["propagated_state"]
+        ),
+        "routing_id_mismatches": sum(
+            r.get("propagated_ids", 0) for r in layers_checked
+        ),
+        "routing_weight_mismatches": sum(
+            r["propagated_weights"]["mismatch"]
+            for r in layers_checked
+            if "propagated_weights" in r
+        ),
+        "readout_mismatches": sum(r["readout"]["mismatch"] for r in logs),
+        "max_logit_error": max(r["logits"]["max"] for r in logs),
+        "mean_logit_error": sum(r["logits"]["mean"] * len(r["actual"]) for r in logs)
+        / pos,
+    }
+    print(Path(filename).name, json.dumps(metrics), flush=True)
+    return metrics
+
+
+def check_fixture(metrics):
+    for key, value in metrics.items():
+        if key.endswith("_mismatches") and value:
+            raise AssertionError(f"{key} = {value}")
+    if metrics["matches"] != metrics["positions"]:
+        raise AssertionError("reference top token differs")
+    if metrics["max_logit_error"] > 1e-4:
+        raise AssertionError("fixture logit error exceeds 1e-4")
 
 
 if __name__ == "__main__":
@@ -356,6 +499,12 @@ if __name__ == "__main__":
     p.add_argument("source", type=Path)
     p.add_argument("fla", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument(
+        "--suite", action="store_true", help="Also compare the two other short prompts"
+    )
+    p.add_argument(
+        "--check", action="store_true", help="Check the fixed-width regression fixtures"
+    )
     args = p.parse_args()
     args.output.mkdir(mode=0o700)
     torch.set_num_threads(4)
@@ -363,9 +512,24 @@ if __name__ == "__main__":
     torch.set_float32_matmul_precision("highest")
     with tempfile.TemporaryDirectory() as tmp:
         ref_ops = reference(args.source, args.fla, Path(tmp))
+        ref_ops.fixed_width = True
         model = nano.Nano(args.root, args.library)
         ids = json.loads(args.prompts.read_text())[0]["ids"]
         if len(ids) != 27:
             p.error("expected the 27-token benchmark prompt")
-        compare(model, ids, [4] * 6 + [3], str(args.output / "prefill"))
-        compare(model, ids, [4] + [1] * 4, str(args.output / "incremental"))
+        results = [
+            compare(model, ids, [4] * 6 + [3], str(args.output / "prefill")),
+            compare(model, ids, [4] + [1] * 4, str(args.output / "incremental")),
+        ]
+        if args.suite:
+            for i, row in enumerate(json.loads(args.prompts.read_text())[1:], 1):
+                seq = row["ids"]
+                widths = [min(4, len(seq) - j) for j in range(0, len(seq), 4)]
+                results.append(
+                    compare(model, seq, widths, str(args.output / f"extra-{i}"))
+                )
+        ref_ops.fixed_width = False
+        compare(model, ids, [4] + [1] * 4, str(args.output / "unpadded"))
+        if args.check:
+            for result in results:
+                check_fixture(result)
