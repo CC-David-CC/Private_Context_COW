@@ -54,9 +54,15 @@ Tensor project(const Tensor& x, const Tensor& packed, const Tensor& scales, cons
                 uintptr_t(x.const_data_ptr()) % 8 == 0 && uintptr_t(packed.const_data_ptr()) % 2 == 0,
                 "invalid Nano expert extent or alignment");
     auto y = at::empty({ids.numel(), n}, x.options());
+    // The grouped path amortizes scheduling over wide prefill only.
+    Tensor queue;
+    if (ids.size(0) >= 64)
+        queue = at::zeros({1 + ids.numel() * strata::nano::job_words}, ids.options().dtype(at::kInt));
     strata::nano::project(x.const_data_ptr(), packed.const_data_ptr<uint8_t>(),
                           scales.const_data_ptr<uint8_t>(), ids.const_data_ptr<int64_t>(),
-                          y.mutable_data_ptr(), ids.numel(), first, c10::cuda::getCurrentCUDAStream());
+                          y.mutable_data_ptr(), ids.numel(), first,
+                          queue.defined() ? queue.mutable_data_ptr<int>() : nullptr,
+                          c10::cuda::getCurrentCUDAStream());
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return y;
 }

@@ -1,5 +1,11 @@
 # PCC interface change record
 
+## Nano Strata grouped prefill
+
+Rebuild the SM120 extension to enable grouped expert projections at 64 or
+more active rows. The new binary requires a fresh execution identity and
+store. Retain the old binary for prior images. No HTTP changes are needed.
+
 ## Nano Strata sparse attention
 
 Rebuild the opt-in SM120 extension for CUDA sparse MQA, KV cache packing

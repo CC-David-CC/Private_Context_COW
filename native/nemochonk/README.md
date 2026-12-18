@@ -73,6 +73,8 @@ The `strata` profile uses a 256-token prefill window. Its C++ extension launches
 
 `qualify_ops.py` compares the native operators with the PyTorch and Triton arithmetic used by `wide`. It checks every finite BF16 pattern in grouped inputs, routing ties, all expert IDs on a target layer and the draft, both projections and combined routed outputs. Invalid expert IDs produce NaN rows and malformed tensor layouts raise errors. `qualify_window.py` compares the live recurrence, history, readout and every verifier slot against the Triton window. Both scripts report CUDA Graph replay times in microseconds. These operator tests complement the complete state comparison and process restart.
 
+At 64 or more active rows the native expert projections group up to four assignments per expert. The GPU builds a fresh queue for each projection and writes each result to its original token and routing slot. Only live slots participate. The grouped and single-assignment kernels use the same per-lane products and reduction order. `qualify_ops.py` replays captured graphs across concentrated, distributed and invalid assignments and compares the output bytes against calls below the grouping threshold.
+
 The compiled extension is part of the execution fingerprint. Keep the exact binary with the build for restore, and use a fresh store if the identity changes. Stop the worker before rebuilding.
 
 ## Inspect the release

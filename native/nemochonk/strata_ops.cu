@@ -78,12 +78,107 @@ __global__ void route_kernel(const float* logits, const float* bias, float* weig
     }
 }
 
-__device__ float pair_dot(unsigned short code, unsigned x) {
+__device__ unsigned decode(unsigned short code) {
     unsigned w;
     asm("{ .reg .b8 lo,hi; mov.b16 {lo,hi}, %1; cvt.rn.bf16x2.e2m1x2 %0, lo; }"
         : "=r"(w) : "h"(code));
+    return w;
+}
+
+__device__ float dot2(unsigned w, unsigned x) {
     return __uint_as_float(x << 16) * __uint_as_float(w << 16) +
            __uint_as_float(x & 0xffff0000u) * __uint_as_float(w & 0xffff0000u);
+}
+
+// One warp scans each expert. Compact its picks in token order, then
+// emit chunks to a queue. Each chunk owns distinct output rows.
+template<int G>
+struct Job {
+    int expert, count, picks[G];
+};
+
+template<int G>
+__global__ void schedule(const int64_t* ids, int count, Job<G>* jobs, int* size) {
+    __shared__ int picks[2560];
+    const int lane = threadIdx.x;
+    const int expert = blockIdx.x;
+    int n = 0;
+    for (int i = lane; i < ((count + 31) & ~31); i += 32) {
+        const int64_t raw = i < count ? ids[i] : -1;
+        const bool hit = i < count && (expert == 512 ? (raw < 0 || raw >= 512) : raw == expert);
+        const unsigned members = __ballot_sync(mask, hit);
+        if (hit) picks[n + __popc(members & ((1u << lane) - 1))] = i;
+        n += __popc(members);
+    }
+    if (!n) return;
+    __syncwarp();
+    const int groups = (n + G - 1) / G;
+    // Queue order can vary. Each projection scatters to the original pick
+    // and keeps the single-token reduction order, including repeated IDs.
+    const int offset = lane ? 0 : atomicAdd(size, groups);
+    const int start = __shfl_sync(mask, offset, 0);
+    for (int j = lane; j < groups; j += 32) {
+        Job<G> job;
+        job.expert = expert;
+        job.count = min(G, n - j * G);
+        #pragma unroll
+        for (int i = 0; i < G; ++i)
+            job.picks[i] = picks[j * G + min(i, job.count - 1)];
+        jobs[start + j] = job;
+    }
+}
+
+template<bool First, int G, int W, int Active>
+__device__ __forceinline__ void body(const uint2* x, const uint16_t* packed, const uint8_t* scales,
+                        const Job<G>* jobs, bf16* out) {
+    constexpr int n = First ? 4096 : 768;
+    constexpr int k = First ? 768 : 4096;
+    const int lane = threadIdx.x % 32;
+    const int row = blockIdx.x * W + threadIdx.x / 32;
+    Job<G> job = jobs[blockIdx.y];
+    if (job.expert == 512) {
+        if (!lane) for (int j = 0; j < job.count; ++j)
+            out[job.picks[j] * n + row] = __float2bfloat16(CUDART_NAN_F);
+        return;
+    }
+    const int base = job.expert * n + row;
+    packed += base * (k / 4);
+    scales += base * (k / 32);
+    double acc[Active] = {};
+    #pragma unroll 4
+    for (int i = 0; i < k / 4; i += 32) {
+        const int col = i + lane;
+        const uint16_t codes = packed[col];
+        const unsigned lo = decode(codes), hi = decode(codes >> 8);
+        const float scale = __uint_as_float(unsigned(scales[col / 8]) << 23);
+        #pragma unroll
+        for (int j = 0; j < Active; ++j) {
+            int pick = job.picks[j];
+            const uint2 a = x[(First ? pick / 10 : pick) * (k / 4) + col];
+            const float subtotal = dot2(lo, a.x) + dot2(hi, a.y);
+            acc[j] += double(subtotal) * double(scale);
+        }
+    }
+    #pragma unroll
+    for (int i = 16; i; i >>= 1) {
+        #pragma unroll
+        for (int j = 0; j < Active; ++j) acc[j] += __shfl_xor_sync(mask, acc[j], i);
+    }
+    #pragma unroll
+    for (int j = 0; j < Active; ++j)
+        if (!lane && j < job.count) out[job.picks[j] * n + row] = __float2bfloat16_rn(__double2float_rn(acc[j]));
+}
+
+template<bool First, int G, int W>
+__global__ void grouped(const uint2* x, const uint16_t* packed, const uint8_t* scales,
+                        const Job<G>* jobs, const int* size, bf16* out) {
+    if (blockIdx.y >= *size) return;
+    static_assert(G == 4);
+    const int active = jobs[blockIdx.y].count;
+    if (active == 1) return body<First, G, W, 1>(x, packed, scales, jobs, out);
+    if (active == 2) return body<First, G, W, 2>(x, packed, scales, jobs, out);
+    if (active == 3) return body<First, G, W, 3>(x, packed, scales, jobs, out);
+    return body<First, G, W, G>(x, packed, scales, jobs, out);
 }
 
 // The source expert is picked entirely on device, including CUDA graph replay.
@@ -114,7 +209,7 @@ __global__ void projection_kernel(const uint2* x, const uint16_t* packed,
         const uint16_t codes = packed[col];
         const uint2 a = x[col];
         const float scale = __uint_as_float(unsigned(scales[col / 8]) << 23);
-        const float subtotal = pair_dot(codes, a.x) + pair_dot(codes >> 8, a.y);
+        const float subtotal = dot2(decode(codes), a.x) + dot2(decode(codes >> 8), a.y);
         acc += double(subtotal) * double(scale);
     }
     #pragma unroll
@@ -134,7 +229,25 @@ void route(const float* logits, const float* bias, float* weights, int64_t* ids,
 }
 
 void project(const void* x, const uint8_t* packed, const uint8_t* scales, const int64_t* ids,
-             void* out, int picks, bool first, cudaStream_t stream) {
+             void* out, int picks, bool first, int* queue, cudaStream_t stream) {
+    if (queue) {
+        constexpr int G = 4, W = 8;
+        static_assert(sizeof(Job<G>) == job_words * sizeof(int));
+        auto* jobs = reinterpret_cast<Job<G>*>(queue + 1);
+        schedule<G><<<513, 32, 0, stream>>>(ids, picks, jobs, queue);
+        // At most G-1 unused slots per expert plus the invalid-ID bucket.
+        const int limit = min(picks, (picks + 513 * (G - 1)) / G);
+        const dim3 groups((first ? 4096 : 768) / W, limit);
+        if (first)
+            grouped<true, G, W><<<groups, W * 32, 0, stream>>>(
+                static_cast<const uint2*>(x), reinterpret_cast<const uint16_t*>(packed),
+                scales, jobs, queue, static_cast<bf16*>(out));
+        else
+            grouped<false, G, W><<<groups, W * 32, 0, stream>>>(
+                static_cast<const uint2*>(x), reinterpret_cast<const uint16_t*>(packed),
+                scales, jobs, queue, static_cast<bf16*>(out));
+        return;
+    }
     constexpr int warps = 4;
     const dim3 grid((first ? 4096 : 768) / warps, picks);
     if (first)

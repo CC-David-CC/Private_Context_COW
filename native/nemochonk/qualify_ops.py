@@ -119,6 +119,43 @@ def check_routed(layer, tensors):
             raise AssertionError("malformed input accepted")
 
 
+def check_groups(tensors):
+    # Replay a captured queue after changing every expert assignment.
+    # Chunking into at most 63 rows forces the scalar projection for comparison.
+    for first, (packed, scale) in zip((True, False), tensors, strict=True):
+        for n in (64, 65, 256):
+            x = native.quantize(
+                torch.randn(
+                    (n if first else n * 10, packed.size(-1) * 2),
+                    dtype=torch.bfloat16,
+                    device="cuda",
+                )
+            )
+            ids = torch.zeros((n, 10), device="cuda", dtype=torch.long)
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                actual = native.project(x, packed, scale, ids, first)
+            for pattern in ("same", "spread", "invalid"):
+                if pattern == "spread":
+                    ids.copy_(torch.arange(n * 10, device="cuda").view(n, 10) % 512)
+                elif pattern == "invalid":
+                    ids[:, ::3] = -1
+                    ids[-1, -1] = 512
+                expected = torch.cat(
+                    [
+                        native.project(part, packed, scale, picks, first)
+                        for part, picks in zip(
+                            x.split(63 if first else 630), ids.split(63), strict=True
+                        )
+                    ]
+                )
+                for repeat in range(2):
+                    actual.zero_()
+                    graph.replay()
+                    same(("group", first, n, pattern, repeat), actual, expected)
+    print("36 grouped graph replays matched scalar projections", flush=True)
+
+
 def check_projections(layer, tensors):
     cases = 0
     for first, (packed, scale) in zip((True, False), tensors, strict=True):
@@ -160,6 +197,8 @@ def check_projections(layer, tensors):
                     )
                 cases += 1
     check_routed(layer, tensors)
+    if layer == 5:
+        check_groups(tensors)
     print("layer", layer, cases, "projections and 6 routed cases matched", flush=True)
 
 
