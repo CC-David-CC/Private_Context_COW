@@ -69,7 +69,7 @@ class Response:
         return ""
 
 
-def post(port, key, branch, path, *, timeout=1200, **data):
+def post(port, key, branch, path, *, timeout=1200, visual=None, **data):
     conn = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         payload = json.dumps(
@@ -84,7 +84,11 @@ def post(port, key, branch, path, *, timeout=1200, **data):
             "POST",
             "/cow/" + path,
             payload,
-            {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+            {
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                **({"X-Nano-Visual": visual} if visual is not None else {}),
+            },
         )
         response = conn.getresponse()
         if response.status != 200:
@@ -114,6 +118,19 @@ def main():
         type=Path,
         help="read token IDs from the worker’s local image bundle",
     )
+    p.add_argument(
+        "--upload",
+        action="store_true",
+        help="send the visual prompt to a multi-prompt worker",
+    )
+    p.add_argument(
+        "--image",
+        action="append",
+        type=Path,
+        help="upload a local image, repeat in prompt order",
+    )
+    p.add_argument("--question")
+    p.add_argument("--effort", choices=("low", "high", "max"))
     p.add_argument("--limit", type=int, default=256)
     p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
@@ -124,7 +141,32 @@ def main():
     if hashlib.sha256(path.read_bytes()).hexdigest() != TEKKEN_SHA256:
         p.error("expected the Nano preview tokenizer")
     tokenizer = MistralTokenizer.from_file(str(path))
-    if args.visual_prompt:
+    visual = None
+    if args.image:
+        if args.visual_prompt or not args.question:
+            p.error(
+                "--image requires --question and cannot be combined with --visual-prompt"
+            )
+        from tempfile import TemporaryDirectory
+
+        from vision_prompt import prepare
+        from visual_wire import encode, upload
+
+        with TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "input.npz"
+            prepare(args.model, args.image, args.question, args.effort or "low", bundle)
+            ids, payload = encode(bundle)
+        tools = set()
+    elif args.question is not None or args.effort is not None:
+        p.error("--question and --effort require --image")
+    elif args.upload:
+        if not args.visual_prompt:
+            p.error("--upload requires --visual-prompt")
+        from visual_wire import encode, upload
+
+        ids, payload = encode(args.visual_prompt)
+        tools = set()
+    elif args.visual_prompt:
         import numpy as np
 
         source, key = visual_request(args.visual_prompt, key)
@@ -142,6 +184,8 @@ def main():
         tools = {t.function.name for t in request.tools or []}
     if not 1 <= args.limit <= args.capacity - len(ids) or len(ids) < 2:
         p.error("invalid generation budget")
+    if args.upload or args.image:
+        visual = upload(args.port, key, payload)
     parser = Response(
         tokenizer.instruct_tokenizer.tokenizer.id_to_byte_piece,
         tools,
@@ -158,6 +202,7 @@ def main():
             "create",
             timeout=max(1200, len(ids) / 20),
             token_ids=ids[:-1],
+            visual=visual,
         )
     )[-1]
     tokens = []
@@ -168,6 +213,7 @@ def main():
         "generate",
         revision=created["receipt"]["branch"]["revision"],
         rendered_token_ids=ids,
+        visual=visual,
         max_tokens=args.limit,
     ):
         if event["event"] == "token":
@@ -185,6 +231,7 @@ def main():
             emit(
                 event="complete",
                 branch=event["receipt"]["branch"],
+                **({"visual": visual} if visual else {}),
                 finish="eos" if done else "length",
                 tool_calls=parser.calls if done else [],
             )

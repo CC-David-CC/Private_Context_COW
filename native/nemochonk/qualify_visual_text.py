@@ -19,7 +19,19 @@ def main():
     p.add_argument("root", type=Path)
     p.add_argument("prompts", type=Path, nargs="+")
     p.add_argument("--limit", type=int, default=128)
+    p.add_argument(
+        "--split-last",
+        action="store_true",
+        help="consume the final prompt token separately as in the PCC client",
+    )
     args = p.parse_args()
+
+    def feed(session, ids):
+        if args.split_last:
+            session.feed(ids[:-1])
+            return session.feed(ids[-1:])
+        return session.feed(ids)
+
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
@@ -30,11 +42,11 @@ def main():
         model.visual = VisualPrefix.load(args.root, path, model.capacity)
         ids = model.visual.ids
         baseline = Session(model, None, profile)
-        baseline.feed(ids)
+        feed(baseline, ids)
         expected = baseline.generate(args.limit)
         logits = baseline.logits
         speculative = Session(model, draft, profile)
-        parent = speculative.feed(ids)
+        parent = feed(speculative, ids)
         tokens = speculative.generate(args.limit)
         if tokens != expected or not torch.equal(logits, speculative.logits):
             raise AssertionError("vision target and MTP diverged")

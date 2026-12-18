@@ -1,5 +1,20 @@
 # PCC interface change record
 
+## Nano visual prompt uploads
+
+The Nano Strata loopback launcher accepts `--visual-uploads COUNT` in a
+dedicated store. Its authenticated `POST /nano/visual` accepts an
+uncompressed `application/x-nano-visual-v1` body. The layout is ASCII
+`NVP1`, two little-endian uint32 counts for tokens and images, int32
+token IDs, then each image as uint32 height and width and float32 RGB
+planes, all little-endian. The limit is 32 images and 64 MiB total.
+The response field `visual` contains the lowercase SHA-256 of the body.
+Send this value in `X-Nano-Visual` on every PCC request to that worker.
+The prompt ID selects a private store with its own execution identity.
+All stores share the same authenticated user. The new client accepts
+repeated `--image` with `--question`, or `--visual-prompt` with
+`--upload`. Existing text and fixed-bundle launch modes are unchanged.
+
 ## Nano Strata dense text projections
 
 Rebuild the SM120 extension for the new `dense` entry point. The target

@@ -18,14 +18,17 @@ from serve.cow_http import make_server
 from pcc_backend import open_model
 
 
-@contextmanager
-def service(store, factory, port, key, *, long_pool=False):
-    config = (
+def pool_config(long_pool):
+    return (
         PoolConfig(ram_bytes=26 << 30, disk_bytes=14 << 30)
         if long_pool
         else PoolConfig(ram_bytes=512 << 20, disk_bytes=4 << 30)
     )
-    coordinator = ContextCoordinator(store, config, factory)
+
+
+@contextmanager
+def service(store, factory, port, key, *, long_pool=False):
+    coordinator = ContextCoordinator(store, pool_config(long_pool), factory)
     try:
         coordinator.ready()
         with make_server(CowAdapter(coordinator), port=port, api_key=key) as http:
@@ -42,6 +45,12 @@ def main():
     p.add_argument("store", type=Path)
     p.add_argument(
         "--visual-prompt", type=Path, help="local image bundle bound to this store"
+    )
+    p.add_argument(
+        "--visual-uploads",
+        type=int,
+        metavar="COUNT",
+        help="serve up to COUNT stored visual prompts on one Strata worker",
     )
     p.add_argument("--mtp", action="store_true")
     p.add_argument(
@@ -81,7 +90,21 @@ def main():
             visual_prompt=source,
         )
 
-    with service(args.store, worker, args.port, key, long_pool=args.long_pool) as http:
+    if args.visual_uploads is not None:
+        if (
+            args.visual_prompt
+            or str(args.library) != "strata"
+            or args.visual_uploads < 1
+        ):
+            p.error(
+                "use --visual-uploads with a positive count, strata and no fixed prompt"
+            )
+        from visual_service import visual_service
+
+        manager = visual_service(args, pool_config(args.long_pool), key)
+    else:
+        manager = service(args.store, worker, args.port, key, long_pool=args.long_pool)
+    with manager as http:
         print("PCC ready", http.server_address, flush=True)
         try:
             http.serve_forever()

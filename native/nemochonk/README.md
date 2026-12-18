@@ -211,6 +211,12 @@ The service uses one worker. The factory accepts a keyword argument `capacity`. 
 
 ### Image input with text output
 
+Choose either a fixed local bundle or a dedicated upload worker. Both
+support image input with text output. The client uses the same tokenizer
+and image dependencies in either mode.
+
+#### One fixed local prompt
+
 Use a trusted local bundle for one fixed visual prompt per Strata worker.
 Prepare it once using the pinned Tekken tokenizer, mistral-common 2.0.0rc1
 with image support, Pillow, NumPy and headless OpenCV. The question and
@@ -266,6 +272,53 @@ for action in write read; do
         "$OUT/vision-store" "$OUT/vision-record" --profile strata \
         --visual-prompt "$OUT/fixtures/circles.npz"
 done
+```
+
+#### Multiple prompts on a resident GPU worker
+
+Use a new private store and set the same PCC_API_KEY in the server and
+client terminals. The count limits distinct prompts retained on disk.
+The server loads the target, optional MTP draft and 276 vision tensors
+once. Switching prompts closes the previous PCC coordinator, encodes the
+selected images and reopens their branch store. Only one prompt runs at
+a time. A switch can require a checkpoint reload from disk.
+
+```bash
+python server.py "$MODEL" strata "$OUT/uploads" --visual-uploads 8 --port 8765 --mtp
+# In the client terminal
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 first --image "$OUT/object.png" \
+    --question "What color is the object?" --effort low
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 second --image "$OUT/left.png" \
+    --image "$OUT/right.png" --question "How do the two images differ?"
+# Or upload a prepared bundle
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 third --visual-prompt "$OUT/input.npz" --upload
+```
+
+The client decodes local images and uploads normalized pixels and IDs.
+The server accepts at most 32 images and 64 MiB per prompt. Repeating an
+identical upload returns its existing SHA-256 identifier. Every PCC
+request to this worker requires the identifier in `X-Nano-Visual`.
+The client includes it as `visual` in the completion event. Keep it
+with the branch name. Identical branch names under different prompts
+refer to independent histories. A new question creates a distinct
+prompt. Store the entire directory privately, including the normalized
+pixels. The configured disk budget applies separately to each store.
+The prompt count persists across restarts. This single-user loopback
+service serializes requests. All clients with the API key share access.
+
+To test with the fixtures above, export TOKENIZER_PYTHON and choose an
+unused directory. The test launches two successive server processes,
+switches between red and blue inputs with identical token IDs, checks
+the circles client and compares the fork's tokens and checkpoint
+payload digest after restart. Omit --mtp for ordinary decode.
+The client creates the parent with all but the last prompt token and
+consumes that token on generation. Use `--split-last` in the standalone
+comparison to reproduce these two calls. Different prefill boundaries
+can change intermediate values and token choices.
+
+```bash
+python qualify_uploads.py "$MODEL" "$OUT/fixtures" "$OUT/verify-uploads" --mtp --chat
+python qualify_visual_text.py "$MODEL" "$OUT/fixtures/"*.npz --split-last
 ```
 
 ## Standalone full-length check
