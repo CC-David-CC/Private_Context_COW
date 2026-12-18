@@ -1186,7 +1186,14 @@ class ContextCoordinator:
             if typed_delta and receipt is None:
                 from .vision_artifacts import ImageArtifacts
                 images=[span for span in ids.spans if span['kind']=='image']
-                if len(images)>8:raise InvalidOperation('A request supports at most eight new images')
+                # A model may encode one picture as several spans separated by
+                # real language tokens. Every worker must validate that layout.
+                for worker in self._workers.values():
+                    count_images=getattr(worker['model'].backend,'input_image_count',None)
+                    count=len(images) if count_images is None else count_images(ids)
+                    if type(count) is not int or not 0<=count<=len(images) or bool(count)!=bool(images):
+                        raise InvalidOperation('Invalid image placement count')
+                    if count>8:raise InvalidOperation('A request supports at most eight new images')
                 if images and (type(artifacts) is not ImageArtifacts
                         or artifacts.store.root.resolve()!=self.store.root.resolve()
                         or artifacts.ram is not self.pool or artifacts.disk is not self.disk):

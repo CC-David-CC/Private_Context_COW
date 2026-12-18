@@ -92,7 +92,9 @@ def post(port, key, branch, path, *, timeout=1200, visual=None, **data):
         )
         response = conn.getresponse()
         if response.status != 200:
-            raise RuntimeError(f"PCC request failed with HTTP {response.status}")
+            raise RuntimeError(
+                f"PCC request failed with HTTP {response.status} {response.read(1024)!r}"
+            )
         for line in response:
             event = json.loads(line)
             if event["event"] == "error":
@@ -131,12 +133,65 @@ def main():
     )
     p.add_argument("--question")
     p.add_argument("--effort", choices=("low", "high", "max"))
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--conversation", action="store_true")
+    p.add_argument(
+        "--revision", type=int, help="append to this existing branch revision"
+    )
     p.add_argument("--limit", type=int, default=256)
     p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
     if not 1 <= args.capacity <= 409600:
         p.error("capacity must be between 1 and 409600 tokens")
     key = os.environ["PCC_API_KEY"]
+    if args.resume and (
+        not args.conversation or args.revision is None or args.image or args.question
+    ):
+        p.error("use --resume with --conversation and --revision only")
+    if args.conversation:
+        if (
+            (not args.question and not args.resume)
+            or args.upload
+            or args.visual_prompt
+            or args.effort
+            or args.limit < 1
+        ):
+            p.error(
+                "use --conversation with --question, optional --image and --revision"
+            )
+        from turn_client import turn
+
+        for event in turn(
+            args.port,
+            key,
+            args.branch,
+            args.revision,
+            args.question,
+            args.image or [],
+            args.limit,
+        ):
+            if event["event"] == "text":
+                print(
+                    json.dumps({"event": "provisional", "content": event["text"]}),
+                    flush=True,
+                )
+            elif event["event"] == "complete":
+                print(
+                    json.dumps(
+                        {
+                            "event": "complete",
+                            "branch": event["receipt"]["branch"],
+                            "text": event["answer"]["text"],
+                            "finish": "eos"
+                            if event["answer"]["tokens"][-1] == 2
+                            else "length",
+                        }
+                    ),
+                    flush=True,
+                )
+        return
+    if args.revision is not None:
+        p.error("--revision requires --conversation")
     path = args.model / "tekken.json"
     if hashlib.sha256(path.read_bytes()).hexdigest() != TEKKEN_SHA256:
         p.error("expected the Nano preview tokenizer")

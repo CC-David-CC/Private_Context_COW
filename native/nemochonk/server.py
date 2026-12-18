@@ -52,6 +52,16 @@ def main():
         metavar="COUNT",
         help="serve up to COUNT stored visual prompts on one Strata worker",
     )
+    p.add_argument(
+        "--conversation",
+        action="store_true",
+        help="allow text and images on successive turns",
+    )
+    p.add_argument(
+        "--effort",
+        choices=("low", "high", "max"),
+        help="initial reasoning effort for new conversations",
+    )
     p.add_argument("--mtp", action="store_true")
     p.add_argument(
         "--long-pool",
@@ -61,6 +71,8 @@ def main():
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
+    if args.effort and not args.conversation:
+        p.error("--effort requires --conversation")
     if not 1 <= args.capacity <= 409600:
         p.error("capacity must be between 1 and 409600 tokens")
     key = os.environ.get("PCC_API_KEY")
@@ -90,7 +102,17 @@ def main():
             visual_prompt=source,
         )
 
-    if args.visual_uploads is not None:
+    if args.conversation:
+        if (
+            args.visual_prompt
+            or args.visual_uploads is not None
+            or str(args.library) != "strata"
+        ):
+            p.error("use --conversation with strata and no other image mode")
+        from conversation import conversations
+
+        manager = conversations(args, pool_config(args.long_pool), key)
+    elif args.visual_uploads is not None:
         if (
             args.visual_prompt
             or str(args.library) != "strata"

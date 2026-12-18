@@ -18,7 +18,7 @@ from visual_wire import HEADER, encode, upload
 
 
 @contextmanager
-def launch(args, key):
+def launch(args, key, *, conversation=False):
     command = [
         sys.executable,
         "-u",
@@ -26,8 +26,7 @@ def launch(args, key):
         args.model,
         "strata",
         args.store,
-        "--visual-uploads",
-        "3",
+        *(["--conversation"] if conversation else ["--visual-uploads", "3"]),
     ]
     if args.mtp:
         command.append("--mtp")

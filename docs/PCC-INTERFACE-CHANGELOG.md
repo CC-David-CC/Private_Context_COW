@@ -1,5 +1,24 @@
 # PCC interface change record
 
+## Nano mixed conversation branches
+
+The Nano Strata launcher and client accept `--conversation` with a new
+private store. Create the BOS root with `/cow/create` and token IDs [1].
+Use the upload namespace returned by `/cow/namespace` with title
+`Nano images` and operation ID `nano-images`. Upload PNG or JPEG bytes
+with `/cow/images`. Append ordered text and image ID parts through
+`/cow/text/ask` or `/cow/text/append-user` using the current revision.
+Use `/cow/text/resume` for an unfinished greedy answer. Fork and rewind
+continue to use the existing PCC endpoints. This single-owner profile
+does not enable presentation, sampling or training routes.
+
+The Nano profile uses schema 4 with `nano-absolute-cells-v1` positions.
+The schema's cursor field records consumed absolute cells. Tekken grid
+rows use contiguous SVE1 spans with separate row separator tokens.
+Receipts bind each operator to its canonical mixed prefix, including
+content and embedding hashes. Do not reuse a text or isolated-prompt
+store in conversation mode. Existing Qwen and Wen profiles are unchanged.
+
 ## Nano visual prompt uploads
 
 The Nano Strata loopback launcher accepts `--visual-uploads COUNT` in a

@@ -211,9 +211,60 @@ The service uses one worker. The factory accepts a keyword argument `capacity`. 
 
 ### Image input with text output
 
-Choose either a fixed local bundle or a dedicated upload worker. Both
-support image input with text output. The client uses the same tokenizer
-and image dependencies in either mode.
+Use **conversation mode** to add an image at any turn, including after a
+text-only exchange. It supports image input with text output. The fixed
+bundle and per-prompt workers below remain available for older stores.
+
+#### Text and images in the same branch
+
+Set the same PCC_API_KEY in both terminals. The server environment needs
+mistral-common with Tekken v15 image support, Pillow, NumPy and OpenCV.
+Use a new private store. Keep the checkpoint, code, settings and store
+unchanged across restarts. The server selects reasoning effort at startup
+with `--effort` (low by default). Choose ordinary decode or add `--mtp`.
+
+```bash
+python server.py "$MODEL" strata "$OUT/conversations" --port 8765 --conversation --mtp
+# Client terminal
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 inspection --conversation \
+    --question "We will compare two figures. Say ready."
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 inspection --conversation --revision 2 \
+    --image "$OUT/first.png" --question "What does the chart measure?"
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 inspection --conversation --revision 3 \
+    --image "$OUT/second.jpg" --question "How does this compare with the first chart?"
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 inspection --conversation --revision 4 \
+    --question "Summarize the differences."
+```
+
+Omit `--revision` on creation. Use the revision from each committed
+branch receipt on the next turn. The example assumes completed answers
+and no intervening writes. A fork has its own revision. If the answer
+ends at the token limit, use `--conversation --resume --revision N`
+without a question or images to continue it before adding new input.
+Repeat `--image` to send up to eight still PNG or JPEG images on a turn,
+each at most 16 MiB and 16 million decoded pixels. The original image
+budget is 512 MiB per conversation store. Keep the entire store private.
+
+The client creates one canonical BOS root, then submits only new input on
+each turn. It uploads original bytes to `/cow/images` and sends ordered
+image IDs and text to `/cow/text/ask`. The dedicated single-owner worker
+uses a shared upload namespace and supports greedy generation. It retains
+PCC image artifacts, image and text spans, decoder state, a numerical
+checkpoint and operator receipts. Each projected grid row occupies a
+separate SVE1 span. Tekken row breaks and end markers consume their own
+positions. The language model uses absolute cell positions. Both target
+and draft consume only the new rows after restoring the parent checkpoint.
+The full branch and image identities bind the stored numerical state.
+
+Test with the fixtures generated below. Each invocation requires a new
+directory. It checks a text opening, a red image, independent blue and
+green continuations, text-only recall, a server restart and a partial
+visual answer resumed across a generation boundary.
+
+```bash
+python qualify_conversation.py "$MODEL" "$OUT/fixtures" "$OUT/turns"
+python qualify_conversation.py "$MODEL" "$OUT/fixtures" "$OUT/turns-mtp" --mtp
+```
 
 #### One fixed local prompt
 
