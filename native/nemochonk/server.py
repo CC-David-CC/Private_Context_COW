@@ -9,7 +9,12 @@ from pathlib import Path
 import torch
 
 repo = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(repo), str(repo / "experimental/branching_context/src")]
+# Resolve Nano's chat.py before the unrelated CLI at the repository root.
+sys.path[:0] = [
+    str(Path(__file__).resolve().parent),
+    str(repo),
+    str(repo / "experimental/branching_context/src"),
+]
 from context_time_travel.coordinator import ContextCoordinator
 from context_time_travel.pools import PoolConfig
 from serve.cow_adapter import CowAdapter

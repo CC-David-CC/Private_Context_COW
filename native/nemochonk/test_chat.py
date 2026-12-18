@@ -34,3 +34,26 @@ def test_reasoning_and_tools():
 def test_invalid(ids):
     with pytest.raises(ValueError):
         list(map(response().add, ids))
+
+
+def test_server_resolves_nano_chat_in_clean_interpreter():
+    # Other tests already import chat, masking a collision with the root CLI.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import server, conversation, chat\n"
+                "from pathlib import Path\n"
+                "assert Path(chat.__file__).resolve() == Path('chat.py').resolve()\n"
+                "assert conversation.Response is chat.Response\n"
+                "assert callable(chat.visual_request)"
+            ),
+        ],
+        cwd=Path(__file__).resolve().parent,
+        check=True,
+    )

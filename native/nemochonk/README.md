@@ -285,6 +285,19 @@ and payload. This tests replay and isolation. It does not score recall
 of the first image. Allow space for multiple checkpoints plus the PCC
 pool reserve.
 
+After both runs finish, compare their closed stores at the same length.
+Pass the ordinary store first. This check reads all three final branches
+from each store. It verifies the image and PCC payload checksums, compares
+token histories and original and projected image hashes, and checks the
+FP32 frontier against the saved logits. It compares all serialized target
+tensor bytes across modes. The execution header differs by mode and the
+draft cache exists only with MTP. The separate replay test above checks
+the complete payload within each mode, including the draft.
+
+```bash
+python compare_mixed.py "$OUT/verify-mixed-ordinary" "$OUT/verify-mixed-long"
+```
+
 #### One fixed local prompt
 
 Use a trusted local bundle for one fixed visual prompt per Strata worker.
