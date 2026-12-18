@@ -49,12 +49,14 @@ do
 done
 ```
 
-## Opt-in Strata GPU weight loading
+## Opt-in Strata GPU loading and CUDA forward operators
 
-On Linux with SM120, build the extension in this directory with the Python interpreter used for inference. Set `CUDA_HOME` to the toolkit directory. The build uses the Python development headers and the pybind11 and DLPack headers shipped with torch. The optional test runs on CUDA with a tiny generated fixture. It checks both checkpoint range formats, including rejection of missing or misaligned scales, overlapping ranges and mismatched format versions.
+On Linux with SM120, build the extension in this directory with the Python interpreter used for inference. Set `CUDA_HOME` to the toolkit directory. The build uses the Python development headers, torch C++ and CUDA libraries, and the pybind11 and DLPack headers shipped with torch. The packed FP4 conversion instruction requires the architecture-specific `compute_120a` target. Build and run with the same torch installation. The optional test runs on CUDA with a tiny generated fixture. It checks both checkpoint range formats, including rejection of missing or misaligned scales, overlapping ranges and mismatched format versions.
 
 ```sh
 PYTHON=$(command -v python) ./build_strata.sh --test
+python -u qualify_ops.py "$MODEL"
+python -u qualify_window.py
 python -u qualify_strata.py readback "$MODEL"
 python -u qualify_strata.py wide "$MODEL" "$HISTORY" "$OUT/comparison.json"
 python -u qualify_strata.py strata "$MODEL" "$HISTORY" "$OUT/comparison.json"
@@ -66,7 +68,11 @@ Use an existing private output directory with unused record and store paths. `HI
 
 Pass `strata` as the library argument to `server.py` or `bench.py`. For `qualify_long.py`, combine `--strata --wide` with `--graph` or `--graph-mtp`. The Python adapter validates the pinned release layout and absolute ranges. Strata's C++ checkpoint loader reads each shard in source order and places the packed experts and their scales in numeric expert order. DLPack views retain the device arena after the loader context exits. The target skips vision and MTP weights. Constructing a draft loads a separate arena. The runner retains the original trunk matrices alongside derived projection buffers, so budget for both. The long benchmark adds Strata arena bytes to the torch allocation and reservation counters. These counters exclude other CUDA overhead.
 
-This path uses the same PyTorch and Triton forward operations and 256-token prefill schedule as `wide`. Standalone C++ model execution and vision inference remain open. The compiled extension is part of the execution fingerprint. Keep the exact binary with the build for restore, and use a fresh store if the identity changes. Stop the worker before rebuilding.
+The `strata` profile uses a 256-token prefill window. Its C++ extension launches the MXFP8 activation rounding, feed-forward activation, biased top-10 selection, packed routed projections, weighted expert reduction and Gated DeltaProduct window on the current CUDA stream. The recurrent kernel writes per-token rollback slots only during verification. The Python runner still schedules blocks, dense projections, residual streams, sparse attention and speculative decisions. Standalone C++ model execution and vision inference remain open.
+
+`qualify_ops.py` compares the native operators with the PyTorch and Triton arithmetic used by `wide`. It checks every finite BF16 pattern in grouped inputs, routing ties, all expert IDs on a target layer and the draft, both projections and combined routed outputs. Invalid expert IDs produce NaN rows and malformed tensor layouts raise errors. `qualify_window.py` compares the live recurrence, history, readout and every verifier slot against the Triton window. Both scripts report CUDA Graph replay times in microseconds. These operator tests complement the complete state comparison and process restart.
+
+The compiled extension is part of the execution fingerprint. Keep the exact binary with the build for restore, and use a fresh store if the identity changes. Stop the worker before rebuilding.
 
 ## Inspect the release
 
@@ -238,4 +244,6 @@ For the tiled profile, the following command compares all three prompts and enfo
 
 ```bash
 python -u qualify_reference.py "$MODEL" triton "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/tiled-reference" --suite --check
+python -u qualify_reference.py "$MODEL" strata "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/strata-reference" --suite --check
+python -u qualify_draft.py "$MODEL" "$OUT/prompts.json" "$KERNELS" "$FLA" --profile strata
 ```

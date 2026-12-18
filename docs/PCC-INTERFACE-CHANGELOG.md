@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Nano Strata forward operators
+
+The opt-in `strata` profile now requires a rebuilt SM120 extension with
+CUDA kernels for routing, expert projections, activation, quantization
+and recurrent windows. The execution identity includes the binary. Use a
+fresh store. Keep the original runtime and binary to restore old images.
+HTTP requests, response formats and checkpoint layouts are unchanged.
+
 ## Nano Strata checkpoint loading
 
 The Nano launcher accepts the opt-in `strata` library argument on Linux SM120.

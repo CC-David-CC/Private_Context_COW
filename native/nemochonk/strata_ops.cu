@@ -1,0 +1,183 @@
+// SM120 Nano forward operators. No host readback or stream synchronization.
+#include "strata_ops.hpp"
+
+#include <cuda_bf16.h>
+#include <cuda_fp8.h>
+#include <math_constants.h>
+
+namespace strata::nano {
+namespace {
+using bf16 = __nv_bfloat16;
+constexpr unsigned mask = 0xffffffffu;
+
+// MXFP8 activations. Each warp shares a power-of-two scale across 32 values.
+__global__ void quant_kernel(const bf16* x, bf16* y, int count) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return; // count is a multiple of 32
+    const float value = __bfloat162float(x[i]);
+    const int bits = __reduce_max_sync(mask, __float_as_int(fabsf(value)));
+    // 448 = 1.75 * 2^8. Compare the significand directly at exact powers.
+    const int biased = max(1, (bits >> 23) - 8 + ((bits & 0x7fffff) > 0x600000));
+    const float scale = __int_as_float(biased << 23);
+    const auto code = __nv_fp8_e4m3(__fdiv_rn(value, scale));
+    y[i] = __float2bfloat16_rn(__fmul_rn(float(code), scale));
+}
+
+__device__ float divide(float a, float b) {
+    float result;
+    asm("div.full.f32 %0, %1, %2;" : "=f"(result) : "f"(a), "f"(b));
+    return result;
+}
+
+__device__ float sigmoid(float x) {
+    float exponent;
+    asm("ex2.approx.f32 %0, %1;" : "=f"(exponent) : "f"(__fmul_rn(x, -1.4426950408889634f)));
+    return divide(1.0f, __fadd_rn(exponent, 1.0f));
+}
+
+// The bias affects selection only. Break ties on the lowest original ID.
+// Keep 16 candidates in registers per lane, one warp per token.
+__global__ void route_kernel(const float* logits, const float* bias, float* weights, int64_t* ids) {
+    const int row = blockIdx.x;
+    const int lane = threadIdx.x;
+    logits += row * 512;
+    float keys[16];
+    #pragma unroll
+    for (int j = 0; j < 16; ++j) {
+        const int i = lane + j * 32;
+        keys[j] = sigmoid(logits[i]) + bias[i];
+    }
+    int selected = 0;
+    for (int step = 0; step < 10; ++step) {
+        float best = -CUDART_INF_F;
+        int id = 512;
+        #pragma unroll
+        for (int j = 0; j < 16; ++j) {
+            if (keys[j] > best) {
+                best = keys[j];
+                id = lane + j * 32;
+            }
+        }
+        // Signed integer ordering of finite floats. Both zeros compare equal.
+        const int bits = __float_as_int(best == 0 ? 0.0f : best);
+        const int key = bits ^ ((bits >> 31) & 0x7fffffff);
+        const int highest = __reduce_max_sync(mask, key);
+        const int winner = __reduce_min_sync(mask, key == highest ? id : 512);
+        if (lane == step) selected = winner;
+        #pragma unroll
+        for (int j = 0; j < 16; ++j)
+            if (lane + j * 32 == winner) keys[j] = -CUDART_INF_F;
+    }
+    const float value = lane < 10 && selected < 512 ? sigmoid(logits[selected]) : 0.0f;
+    float total = value;
+    #pragma unroll
+    for (int i = 8; i; i >>= 1) total += __shfl_xor_sync(mask, total, i);
+    if (lane < 10) {
+        ids[row * 10 + lane] = selected;
+        weights[row * 10 + lane] = divide(value, total) * 3.16f;
+    }
+}
+
+__device__ float pair_dot(unsigned short code, unsigned x) {
+    unsigned w;
+    asm("{ .reg .b8 lo,hi; mov.b16 {lo,hi}, %1; cvt.rn.bf16x2.e2m1x2 %0, lo; }"
+        : "=r"(w) : "h"(code));
+    return __uint_as_float(x << 16) * __uint_as_float(w << 16) +
+           __uint_as_float(x & 0xffff0000u) * __uint_as_float(w & 0xffff0000u);
+}
+
+// The source expert is picked entirely on device, including CUDA graph replay.
+// Four products per lane share an E8M0 exponent. Preserve the grouped FP32
+// subtotal, FP64 lane accumulation and butterfly tree of the wide profile.
+template<bool First>
+__global__ void projection_kernel(const uint2* x, const uint16_t* packed,
+                                  const uint8_t* scales, const int64_t* ids, bf16* out) {
+    constexpr int n = First ? 4096 : 768;
+    constexpr int k = First ? 768 : 4096;
+    const int lane = threadIdx.x % 32;
+    const int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    const int pick = blockIdx.y;
+    const int64_t expert = ids[pick];
+    auto* result = out + pick * n + row;
+    if (expert < 0 || expert >= 512) {
+        if (!lane) *result = __float2bfloat16(CUDART_NAN_F);
+        return;
+    }
+    const int base = int(expert) * n + row;
+    x += (First ? pick / 10 : pick) * (k / 4);
+    packed += base * (k / 4);
+    scales += base * (k / 32);
+    double acc = 0;
+    #pragma unroll
+    for (int i = 0; i < k / 4; i += 32) {
+        const int col = i + lane;
+        const uint16_t codes = packed[col];
+        const uint2 a = x[col];
+        const float scale = __uint_as_float(unsigned(scales[col / 8]) << 23);
+        const float subtotal = pair_dot(codes, a.x) + pair_dot(codes >> 8, a.y);
+        acc += double(subtotal) * double(scale);
+    }
+    #pragma unroll
+    for (int i = 16; i; i >>= 1) acc += __shfl_xor_sync(mask, acc, i);
+    if (!lane) *result = __float2bfloat16_rn(__double2float_rn(acc));
+}
+} // namespace
+
+void quantize(const void* input, void* output, int count, cudaStream_t stream) {
+    quant_kernel<<<(count + 255) / 256, 256, 0, stream>>>(
+        static_cast<const bf16*>(input), static_cast<bf16*>(output), count);
+}
+
+void route(const float* logits, const float* bias, float* weights, int64_t* ids, int rows,
+           cudaStream_t stream) {
+    route_kernel<<<rows, 32, 0, stream>>>(logits, bias, weights, ids);
+}
+
+void project(const void* x, const uint8_t* packed, const uint8_t* scales, const int64_t* ids,
+             void* out, int picks, bool first, cudaStream_t stream) {
+    constexpr int warps = 4;
+    const dim3 grid((first ? 4096 : 768) / warps, picks);
+    if (first)
+        projection_kernel<true><<<grid, warps * 32, 0, stream>>>(
+            static_cast<const uint2*>(x), reinterpret_cast<const uint16_t*>(packed),
+            scales, ids, static_cast<bf16*>(out));
+    else
+        projection_kernel<false><<<grid, warps * 32, 0, stream>>>(
+            static_cast<const uint2*>(x), reinterpret_cast<const uint16_t*>(packed),
+            scales, ids, static_cast<bf16*>(out));
+}
+namespace {
+__global__ void activation_kernel(const bf16* x, bf16* out, int count) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count) {
+        const float t = 16.0f * tanhf(__bfloat162float(x[i]) / 16.0f);
+        out[i] = __float2bfloat16_rn(t > 0 ? __fmul_rn(t, t) : 0.0f);
+    }
+}
+
+__global__ void combine_kernel(const bf16* down, const float* weights, bf16* out) {
+    const int col = blockIdx.x * blockDim.x + threadIdx.x;
+    const int row = blockIdx.y;
+    // FP32 product materialization and four independent partials match
+    // the contiguous torch reduction over the ten selected experts.
+    float sums[4] = {};
+    #pragma unroll
+    for (int i = 0; i < 10; ++i) {
+        const int pick = row * 10 + i;
+        sums[i % 4] = __fadd_rn(sums[i % 4], __fmul_rn(__bfloat162float(down[pick * 768 + col]), weights[pick]));
+    }
+    const float sum = ((sums[0] + sums[1]) + sums[2]) + sums[3];
+    out[row * 768 + col] = __float2bfloat16_rn(sum);
+}
+} // namespace
+
+void activate(const void* x, void* out, int count, cudaStream_t stream) {
+    activation_kernel<<<(count + 255) / 256, 256, 0, stream>>>(
+        static_cast<const bf16*>(x), static_cast<bf16*>(out), count);
+}
+
+void combine(const void* down, const float* weights, void* out, int rows, cudaStream_t stream) {
+    combine_kernel<<<dim3(6, rows), 128, 0, stream>>>(
+        static_cast<const bf16*>(down), weights, static_cast<bf16*>(out));
+}
+} // namespace strata::nano

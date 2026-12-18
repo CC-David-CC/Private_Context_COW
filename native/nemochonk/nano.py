@@ -79,7 +79,11 @@ def ranked_prefix(iq, coeff, keys, pos, count):
 
 class Block:
     def __init__(self, release, layer, kind, ffn, *, tiled=False, graph=False):
-        self.quantize = fused_mxfp8 if graph else mxfp8
+        self.ops = getattr(release, "ops", None)
+        self.quantize = (
+            self.ops.quantize if self.ops else fused_mxfp8 if graph else mxfp8
+        )
+        self.activate = self.ops.activate if self.ops else activation
         self.tiled = tiled
         self.norm = grouped_norm if tiled else rms
         self.layer, self.kind, self.ffn = layer, kind, ffn
@@ -171,11 +175,12 @@ class Block:
         b = beta.float().sigmoid()
         if self.tiled:
             saved = runtime.staging[self.layer] if runtime.staging is not None else None
-            y = window(
+            recurrent = self.ops.window if self.ops else window
+            y = recurrent(
                 mixed,
                 self.conv,
-                g,
-                b,
+                g.contiguous(),
+                b.contiguous(),
                 history,
                 state,
                 gate,
@@ -293,21 +298,30 @@ class Block:
 
     def ffn_output(self, x, shortcut, runtime):
         prefix = "shared_experts" if shortcut is not None else "ffn.ffn"
-        y = self.linear(activation(self.linear(x, prefix + ".w1")), prefix + ".w2")
+        y = self.linear(self.activate(self.linear(x, prefix + ".w1")), prefix + ".w2")
         if shortcut is not None:
             logits = self.linear(shortcut.float(), "gate")
             latent = self.linear(shortcut, "routed_expert_down_proj")
             # Preserve the dense projection schedule. Padded rows do not
             # participate in routing or have any persistent state.
             live = runtime.active if self.tiled else len(latent)
-            mixed, ids, weights = routed(
-                latent[:live],
-                self.experts,
-                logits[:live],
-                self.w["router_biases"],
-                precise=self.tiled,
-                quantize=self.quantize,
-            )
+            if self.ops:
+                mixed, ids, weights = self.ops.routed(
+                    latent[:live],
+                    logits[:live],
+                    self.w["router_biases"],
+                    *self.experts[0],
+                    *self.experts[1],
+                )
+            else:
+                mixed, ids, weights = routed(
+                    latent[:live],
+                    self.experts,
+                    logits[:live],
+                    self.w["router_biases"],
+                    precise=self.tiled,
+                    quantize=self.quantize,
+                )
             if runtime.trace is not None:
                 runtime.trace[self.layer] = (ids, weights)
             mixed = self.norm(mixed, self.w["routed_expert_norm.weight"])

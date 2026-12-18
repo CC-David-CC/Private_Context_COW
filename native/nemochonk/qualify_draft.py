@@ -176,6 +176,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "prompts", "source", "fla"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--profile", choices=("wide", "strata"), default="wide")
     args = parser.parse_args()
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
@@ -185,7 +186,7 @@ def main():
         ref.ref_ops = ref.reference(args.source, args.fla, Path(work))
         ref.ref_ops.fixed_width = True
         attention = official(args.source, Path(work)).triton_sparse_mqa_fwd
-        model = Nano(args.root, "wide")
+        model = Nano(args.root, args.profile)
         draft = Draft(model, args.root)
         for item in json.loads(args.prompts.read_text()):
             ids = item["ids"]

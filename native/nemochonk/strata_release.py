@@ -103,6 +103,7 @@ class StrataRelease:
         )
 
         self.arena_bytes = self.owner.arena_bytes
+        self.ops = _nano_strata
 
     def __enter__(self):
         return self

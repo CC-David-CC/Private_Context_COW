@@ -61,7 +61,10 @@ struct Weights {
 };
 } // namespace
 
+void bind_nano_ops(py::module_&);
+
 PYBIND11_MODULE(_nano_strata, module) {
+    bind_nano_ops(module);
     py::class_<Weights>(module, "Weights")
         .def(py::init<const std::string&, const std::string&, int>())
         .def("view", &Weights::view)
