@@ -173,7 +173,21 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph` or `wide` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph` or `wide` and a fresh store. The PCC service maximum is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+
+## Standalone full-length check
+
+The standalone wide profile accepts the original checkpoint limit of 1,048,576 positions. Keep the same capacity on both actions. Allow at least 16 GiB for the following checkpoint set and additional host memory for serialization. The final prefix leaves 32 slots for generation. The reader checks the uninterrupted MTP state digest, disturbs a sibling and compares target-only generation from the same saved prefix.
+
+```bash
+mkdir -m 700 "$OUT/million"
+for action in write read
+do
+    python -u qualify_long.py "$action" "$MODEL" "$OUT/prompts.json" "$OUT/million" 4096 32768 131072 262144 400000 524288 1048544 --capacity 1048576 --graph-mtp --wide || exit 1
+done
+```
+
+Prefill time covers each input segment through its first greedy prediction. It excludes weight loading, capture and saving. The resident fork timer covers sharing the immutable image in the same process. The HTTP fork also performs authorization and durable bookkeeping. The resident restore timer includes copying the prefix back into the live workspace after advancing a different branch. GPU allocation and reservation peaks are cumulative PyTorch counters.
 
 ## Sparse attention and reference checks
 
@@ -185,12 +199,16 @@ Set MISTRAL to a trusted checkout of mistral/Mistral5-NemoChonk-Preview at 16916
 KERNELS="$MISTRAL/vllm/models/mistral/mistral_large5/nvidia"
 FLA="$MISTRAL/vllm/third_party/flash_linear_attention/ops"
 python -u qualify_sparse.py "$KERNELS"
+python -u qualify_index.py "$MODEL" "$MISTRAL" "$OUT/million/1048544" --capacity 1048576
+python -u qualify_index.py "$MODEL" "$MISTRAL" "$OUT/restart-store" --record "$OUT/restart.json"
 python -u qualify_draft.py "$MODEL" "$OUT/prompts.json" "$KERNELS" "$FLA"
 python -u qualify_chunks.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
 python -u qualify_reference.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/reference"
 ```
 
 The sparse comparison supplies the same indices to both kernels and requires identical outputs on the test cases. It does not test the ranking algorithm. The chunk test compares full state digests after feeding the same suffix in groups of 1, 2, 3, 4, 7 and 13 tokens, including a crossing of the 2,048-position selection threshold. It also checks divergent siblings and greedy decoding in both modes.
+
+The two index checks use the standalone and PCC stores from the corresponding examples. Run each against the build that wrote its store. They reuse saved prefix keys and live model projections. Mistral's pinned query and key kernels, PyTorch scoring reference and Triton attention fallback independently check the new cache bytes, 2,048 selected positions per query, causality and attention outputs. The comparison uses Nano's stable tie order and 16 reduction groups. The default Mistral group count is measured separately and can change the attention results. This diagnostic does not exercise DeepGEMM or validate retrieval quality.
 
 The draft check extracts the pinned MTP model and decoder layer forward methods. It supplies the target hidden rows and loaded weights, substitutes standalone projection and normalization operations, applies the official BF16 sparse attention fallback and router, and evaluates experts with separately decoded weights. It compares all three sequential proposals at short prefixes, including KV and index rows, hidden rows, expert choices and routing weights. The local gate requires matching token IDs and maximum absolute logit error at most 0.001. This check excludes long-prefix index selection, the official loader and the complete vLLM runtime.
 

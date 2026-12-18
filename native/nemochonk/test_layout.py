@@ -97,8 +97,8 @@ def test_long_checkpoint_crosses_signed_32_bit_offset():
     from continuation import _descriptors
 
     with torch.device("meta"):
-        session = geometry(409600)
-    for n in (400000, 409568, 409600):
+        session = geometry(1048576)
+    for n in (400000, 409568, 409600, 524288, 1048544, 1048576):
         size = sum(
             torch.Size(shape).numel() * dtype.itemsize
             for _, shape, dtype in _descriptors(session, n)

@@ -65,15 +65,27 @@ def write(session, folder, prompts, lengths, resume_from=None):
                 (offset + len(segment)) / elapsed,
                 flush=True,
             )
+        first_token = session.logits.argmax().item()
+        ttft = synced() - start
         capture_start = synced()
         image = session.publish()
         prefix_capture_ms = (synced() - capture_start) * 1000
+        fork_start = time.perf_counter_ns()
+        child = image.fork()
+        fork_ns = time.perf_counter_ns() - fork_start
+        if child is not image:
+            raise AssertionError("fork copied the immutable prefix")
+        del child
+        save_start = synced()
         image.save(path / "prefix.state")
+        save_seconds = synced() - save_start
         (path / "history.json").write_text(json.dumps(ids))
         start = synced()
         generated = session.generate(32, defer=True)
         end = synced()
         elapsed = end - start
+        if generated[0] != first_token:
+            raise AssertionError("frontier prediction changed")
         session.publish()
         capture_ms = (synced() - end) * 1000
         ids.extend(generated)
@@ -82,6 +94,13 @@ def write(session, folder, prompts, lengths, resume_from=None):
             "tokens": generated,
             "sha256": checksum(session.current),
             "decode_seconds": elapsed,
+            "input_count": len(more),
+            "prefill_seconds": ttft,
+            "input_tps": len(more) / ttft,
+            "resident_fork_ns": fork_ns,
+            "save_seconds": save_seconds,
+            "verified_rows": session.last_target_rows,
+            "reserved_gpu": torch.cuda.max_memory_reserved(),
             "prefix_capture_ms": prefix_capture_ms,
             "capture_ms": capture_ms,
             "tps": len(generated) / elapsed,
@@ -110,7 +129,9 @@ def read(session, folder, length):
     frontier = session.logits
     session.restore(image, ids)
     session.feed([7, 11, 23])
+    start = synced()
     session.restore(image, ids)
+    resident_restore_seconds = synced() - start
     # Independently step the target alone from the same saved target prefix.
     model = session.model
     logits = image.logits
@@ -131,6 +152,7 @@ def read(session, folder, length):
             {
                 "prefix": length,
                 "reload": reload_seconds,
+                "resident_restore": resident_restore_seconds,
                 "tokens": tokens,
                 "target_tps": len(tokens) / elapsed,
                 "sha256": record["sha256"],
@@ -167,7 +189,15 @@ def main():
         action="store_true",
         help="use 256-row graph prefill with --graph or --graph-mtp",
     )
+    parser.add_argument("--capacity", type=int, default=409600)
     args = parser.parse_args()
+    limit = 1048576 if args.wide else 409600
+    if not 1 <= args.capacity <= limit:
+        parser.error(f"capacity must be in [1, {limit}]")
+    if len(set(args.lengths)) != len(args.lengths) or args.lengths != sorted(
+        args.lengths
+    ):
+        parser.error("supply strictly increasing prefix lengths")
     if args.wide and not (args.graph or args.graph_mtp):
         parser.error("--wide requires --graph or --graph-mtp")
     if args.graph and args.graph_mtp:
@@ -176,7 +206,7 @@ def main():
         args.action != "write" or not 0 < args.resume_from < args.lengths[0]
     ):
         parser.error("resume requires a smaller saved prefix in write mode")
-    if not all(0 < n <= 409600 - 32 for n in args.lengths):
+    if not all(0 < n <= args.capacity - 32 for n in args.lengths):
         parser.error("reserve 32 positions for decode")
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
@@ -184,9 +214,9 @@ def main():
     mode = "graph" if args.graph or args.graph_mtp else "triton"
     if args.wide:
         mode = "wide"
-    profile = execution_id(args.root, mode, 409600)
+    profile = execution_id(args.root, mode, args.capacity)
     print("execution", profile, flush=True)
-    model = Nano(args.root, mode, 409600)
+    model = Nano(args.root, mode, args.capacity)
     draft = None if args.graph else Draft(model, args.root)
     if args.action == "write":
         write(

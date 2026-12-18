@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from experts import activation, fused_mxfp8, mxfp8, routed
 from nano_gdp import wide_read, wide_write, window
-from nano_sparse import attend, unpack_index
+from nano_sparse import attend, unpack_index, write_index
 from weights import Release
 
 
@@ -225,8 +225,16 @@ class Block:
                 1e-6,
             )
 
-        keys = norm(self.linear(x, p + "wk"), "k_norm")
-        index[pos:end] = pack_rows(keys, 1e-10)[:count]
+        keys = self.linear(x, p + "wk")[:count]
+        if self.tiled:
+            write_index(
+                keys,
+                self.w[p + "k_norm.weight"],
+                self.w[p + "k_norm.bias"],
+                index[pos:end],
+            )
+        else:
+            index[pos:end] = pack_rows(norm(keys, "k_norm"), 1e-10)
         if cache_only:
             return
         q = self.linear(x, "attention.wq")
@@ -311,8 +319,11 @@ class Block:
 
 class Nano:
     def __init__(self, root, library, capacity=32768):
-        if not 0 < capacity <= 409600 or torch.cuda.get_device_capability() != (12, 0):
-            raise ValueError("Only SM120 and sequence lengths up to 409600 are enabled")
+        if torch.cuda.get_device_capability() != (12, 0):
+            raise ValueError("Nano requires SM120")
+        limit = 1048576 if str(library) == "wide" else 409600
+        if type(capacity) is not int or not 1 <= capacity <= limit:
+            raise ValueError(f"expected sequence capacity from 1 to {limit}")
         self.capacity = capacity
         self.trace = None
         self.staging = None
@@ -326,6 +337,8 @@ class Nano:
         self.blocks = []
         self.cache = {}
         with Release(root) as r:
+            if capacity > r.config["max_position_embeddings"]:
+                raise ValueError("sequence capacity exceeds the checkpoint limit")
             pattern = r.config["hybrid_layer_pattern"]
             if (
                 pattern

@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Nano sparse index and standalone capacity
+
+Tiled Nano profiles now normalize and quantize index keys in one GPU
+operation. Use a new store for the resulting execution identity.
+The standalone wide runner supports up to 1,048,576 positions and the
+long-context checker accepts `--capacity`. The PCC HTTP limit remains
+409,600 positions.
+
 ## Nano bulk checkpoint transfers
 
 Nano groups complete cache pages for transfer while keeping partial tails

@@ -165,3 +165,46 @@ def unpack_index(rows):
     out = torch.empty((len(rows), 128), dtype=torch.float32, device=rows.device)
     _unpack_index[(triton.cdiv(len(rows), 4),)](rows, out, len(rows), 4)
     return out
+
+
+@triton.jit
+def _index_keys(K, W, B, OUT, stride, eps, floor):
+    row = tl.program_id(0)
+    col = tl.arange(0, 128)
+    x = tl.load(K + row * stride + col).to(tl.float32)
+    w = tl.load(W + col).to(tl.float32)
+    b = tl.load(B + col).to(tl.float32)
+    centered = x - tl.sum(x, 0) / 128
+    inv = tl.rsqrt(tl.sum(centered * centered, 0) / 128 + eps)
+    # Match the one-warp normalization and BF16 rounding point used by
+    # Mistral's index cache writer before choosing the power-of-two scale.
+    key = (centered * inv * w + b).to(tl.bfloat16).to(tl.float32)
+    ratio = tl.maximum(tl.max(tl.abs(key), 0), floor) / 448.0
+    exponent = (ratio.to(tl.uint32, bitcast=True) + 0x7FFFFF) & 0x7F800000
+    scale = exponent.to(tl.float32, bitcast=True)
+    codes = tl.clamp(key * (1.0 / scale), -448.0, 448.0).to(tl.float8e4nv)
+    dst = OUT + row * 132
+    tl.store(dst + col, codes.to(tl.uint8, bitcast=True))
+    tl.store((dst + 128).to(tl.pointer_type(tl.float32)), scale)
+
+
+def write_index(keys, weight, bias, out):
+    """Store normalized index keys directly into the live 132-byte rows."""
+    if (
+        keys.ndim != 2
+        or not len(keys)
+        or keys.size(1) != 128
+        or keys.stride(1) != 1
+        or keys.dtype != torch.bfloat16
+        or not keys.is_cuda
+        or any(t.shape != (128,) or not t.is_contiguous() for t in (weight, bias))
+        or out.shape != (len(keys), 132)
+        or out.dtype != torch.uint8
+        or not out.is_contiguous()
+        or out.data_ptr() % 4
+        or any(t.device != keys.device for t in (out, weight, bias))
+    ):
+        raise ValueError("invalid index key inputs")
+    _index_keys[(len(keys),)](
+        keys, weight, bias, out, keys.stride(0), 1e-6, 1e-10, num_warps=1
+    )
