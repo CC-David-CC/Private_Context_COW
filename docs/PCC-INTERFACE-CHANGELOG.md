@@ -1,5 +1,18 @@
 # PCC interface change record
 
+## Nano speculative verification with CUDA Graphs
+
+The experimental Nano worker accepts `graph` with `--mtp` on SM120.
+This combination captures full verification windows and keeps per-row
+rollback state. Ordinary graph decode still omits draft weights.
+The long-context checker selects this combination with `--graph-mtp`.
+The new opt-in `wide` profile records forced input in chunks of up to 256 tokens in the
+execution profile and receipts. Other profiles retain four-token chunks.
+Changes in prefill width can change numerical results and routing.
+The Nano launcher accepts `--long-pool` to select 26 GiB RAM and 14 GiB
+disk budgets for long checkpoints. Default budgets remain unchanged.
+Use a fresh store for each execution identity.
+
 ## Nano request-boundary capture
 
 The Nano worker captures on final request export and shares the result for

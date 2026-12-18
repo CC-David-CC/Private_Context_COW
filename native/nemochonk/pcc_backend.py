@@ -30,14 +30,14 @@ def token_pieces(root):
     )
 
 
-def server_execution(draft=False):
+def server_execution(draft=False, width=4):
     return {
         "resume_contract": DIRECT_RESUME_CONTRACT,
         "generated_operator": "direct-decode",
         "speculative_depth": 3 if draft else 0,
         "speculative_operator": MTP_VERIFIED_DECODE if draft else None,
         "prefill_operator": "layer-prefill",
-        "prefill_chunk": 4,
+        "prefill_chunk": width,
         "native_request_protocol": "consumed-greedy-ack-v1",
     }
 
@@ -115,7 +115,12 @@ class Backend:
             raise InvalidOperation(str(exc)) from exc
         self.stats["consumed_tokens"] += len(ids)
 
-        self._record(lease, ids, "layer-prefill", 4)
+        self._record(
+            lease,
+            ids,
+            "layer-prefill",
+            self.profile["execution"].get("prefill_chunk", 4),
+        )
 
     def _record(self, lease, ids, operator, width):
         start = lease.model.position - len(ids)
@@ -227,9 +232,7 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
     """Opt-in registration scoped to this instance. No changes to default profiles."""
     if type(capacity) is not int or not 1 <= capacity <= 409600:
         raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
-    if draft and str(library) == "graph":
-        raise InvalidOperation("graph profile requires ordinary decode")
-    if capacity > 32768 and str(library) not in ("triton", "graph"):
+    if capacity > 32768 and str(library) not in ("triton", "graph", "wide"):
         raise InvalidOperation("long contexts require the tiled Nano profile")
 
     import hashlib
@@ -237,10 +240,6 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
     import torch
     from context_time_travel.backend_registry import BackendDefinition, BackendRegistry
     from context_time_travel.real import BranchingModel
-
-    from mtp import Draft
-    from nano import Nano
-    from profile_nano import digest, identities
 
     if type(serving) is not bool:
         raise ValueError("expected boolean serving flag")
@@ -254,12 +253,18 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
         or torch.get_float32_matmul_precision() != "highest"
     ):
         raise InvalidOperation("set full-precision reductions before loading Nano")
+
+    from mtp import Draft
+    from nano import Nano
+    from profile_nano import digest, identities
+
     release, numerical = identities(root, library, capacity)
     name = "nemochonk-sm120"
     semantic = hashlib.sha256(f"nano-text-v1:{release}".encode()).hexdigest()
     identity = hashlib.sha256(
         f"{semantic}:{numerical}:{digest(__file__)}:{draft}:{serving}".encode()
     ).hexdigest()
+    width = 256 if str(library) == "wide" else 4
     profile = {
         "backend": name,
         "model_contract_id": semantic,
@@ -270,10 +275,10 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
             "GPU": [torch.cuda.current_device()],
             "embedding_width": 3072,
             "eos_tokens": [2],
-            "prefill_chunk": 4,
+            "prefill_chunk": width,
             "state_format": "nano-hybrid-v2",
             "draft_state": draft,
-            **(server_execution(draft) if serving else {}),
+            **(server_execution(draft, width) if serving else {}),
         },
     }
 

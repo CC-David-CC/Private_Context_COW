@@ -157,7 +157,21 @@ def main():
         type=int,
         help="verify and continue a previously written prefix",
     )
+    parser.add_argument(
+        "--graph-mtp",
+        action="store_true",
+        help="capture ordinary and four-row verification graphs",
+    )
+    parser.add_argument(
+        "--wide",
+        action="store_true",
+        help="use 256-row graph prefill with --graph or --graph-mtp",
+    )
     args = parser.parse_args()
+    if args.wide and not (args.graph or args.graph_mtp):
+        parser.error("--wide requires --graph or --graph-mtp")
+    if args.graph and args.graph_mtp:
+        parser.error("choose either --graph or --graph-mtp")
     if args.resume_from is not None and (
         args.action != "write" or not 0 < args.resume_from < args.lengths[0]
     ):
@@ -167,7 +181,9 @@ def main():
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
-    mode = "graph" if args.graph else "triton"
+    mode = "graph" if args.graph or args.graph_mtp else "triton"
+    if args.wide:
+        mode = "wide"
     profile = execution_id(args.root, mode, 409600)
     print("execution", profile, flush=True)
     model = Nano(args.root, mode, 409600)

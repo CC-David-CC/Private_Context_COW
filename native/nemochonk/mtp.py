@@ -10,8 +10,6 @@ from weights import Release
 
 class Draft:
     def __init__(self, model, root):
-        if model.decoder is not None:
-            raise ValueError("graph profile requires ordinary decode")
         self.target = model
         with Release(root) as r:
             spec = r.config["mtp"]
@@ -22,7 +20,9 @@ class Draft:
                 spec["dsa"]["fp8_kv_cache"],
             ) != (1, 3, "megatron", False):
                 raise ValueError("Unexpected draft configuration")
-            self.block = Block(r, -1, "*", "E", tiled=model.tiled)
+            self.block = Block(
+                r, -1, "*", "E", tiled=model.tiled, graph=model.decoder is not None
+            )
             self.norm, self.norm_e, self.norm_h = [
                 r.read(f"mtp_norm{x}.weight").cuda() for x in ("", "_e", "_h")
             ]
@@ -44,6 +44,11 @@ class Draft:
             for b in model.blocks
             if b.kind == "M"
         }
+
+        if model.decoder is not None:
+            from nano_graph import DecodeGraphs
+
+            model.verifier = DecodeGraphs(model, self.slots)
 
     def predict(self, ids, hidden, *, cache_only=False):
         if self.position + len(ids) > self.target.capacity or len(ids) != len(hidden):

@@ -351,12 +351,16 @@ class Session:
             raise ValueError("sequence capacity exceeded")
         try:
             prior = self.model.hidden if self._ids or self._pending else None
-            # Match the width used by the verified decoder, including for forced
-            # input. Each subwindow advances the live prefix by its actual length.
-            for start in range(0, len(tokens), 4):
-                window = tokens[start : start + 4]
+            width = getattr(self.model, "prefill_width", 4)
+            for start in range(0, len(tokens), width):
+                window = tokens[start : start + width]
                 last = start + len(window) == len(tokens)
-                outputs = self.model.forward(list(window), need_logits=last)
+                if width > 4:
+                    outputs = self.model.forward(
+                        list(window), need_logits=last, frontier_only=True
+                    )
+                else:
+                    outputs = self.model.forward(list(window), need_logits=last)
                 if last:
                     logits = outputs[-1]
                 if self.draft is not None:

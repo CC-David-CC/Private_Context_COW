@@ -14,7 +14,9 @@ def check(service, directory, worker, ids, client=None):
         try:
 
             def post(path, **data):
-                conn = HTTPConnection(*http.server_address, timeout=120)
+                conn = HTTPConnection(
+                    *http.server_address, timeout=max(120, len(ids) / 80)
+                )
                 try:
                     conn.request(
                         "POST",
@@ -80,6 +82,11 @@ if __name__ == "__main__":
     p.add_argument("library", type=Path)
     p.add_argument("prompts", type=Path)
     p.add_argument("--mtp", action="store_true")
+    p.add_argument(
+        "--prefix",
+        type=int,
+        help="extend the final token fixture before creating a branch",
+    )
     p.add_argument("--capacity", type=int, default=32768)
     p.add_argument(
         "--chat",
@@ -139,6 +146,12 @@ if __name__ == "__main__":
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
     ids = json.loads(args.prompts.read_text())[2]["ids"]
+    if args.prefix is not None:
+        from qualify_graph import extension
+
+        if not len(ids) <= args.prefix <= args.capacity - 16:
+            p.error("use at least the fixture length and reserve 16 tokens for decode")
+        ids = extension(ids, args.prefix)
     with tempfile.TemporaryDirectory() as folder:
 
         def factory(gpu):

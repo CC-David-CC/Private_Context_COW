@@ -173,11 +173,31 @@ def test_long_server_requires_tiled_profile(tmp_path):
         open_model(tmp_path, tmp_path / "lib.so", tmp_path, capacity=400000)
 
 
-def test_graph_rejects_draft_before_loading(tmp_path):
+@pytest.mark.parametrize("draft", [False, True])
+def test_graph_requires_sm120_before_loading(tmp_path, monkeypatch, draft):
+    import torch
+
     from pcc_backend import open_model
 
-    with pytest.raises(InvalidOperation, match="ordinary"):
-        open_model(tmp_path, "graph", tmp_path, draft=True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (9, 0))
+    with pytest.raises(InvalidOperation, match="SM120"):
+        open_model(tmp_path, "graph", tmp_path, draft=draft)
+
+
+def test_verifier_requires_bound_rollback_buffers():
+    from types import SimpleNamespace
+
+    from nano_graph import DecodeGraphs
+
+    verifier = DecodeGraphs.__new__(DecodeGraphs)
+    verifier.width = 4
+    verifier.slots = {}
+    model = SimpleNamespace(staging={})
+    with pytest.raises(ValueError, match="rollback"):
+        verifier.step(model, [1, 2, 3, 4])
+    model.staging = verifier.slots
+    with pytest.raises(ValueError, match="window"):
+        verifier.step(model, [1, 2, 3])
 
 
 @pytest.mark.parametrize("mtp", [False, True])

@@ -19,8 +19,12 @@ from pcc_backend import open_model
 
 
 @contextmanager
-def service(store, factory, port, key):
-    config = PoolConfig(ram_bytes=512 << 20, disk_bytes=4 << 30)
+def service(store, factory, port, key, *, long_pool=False):
+    config = (
+        PoolConfig(ram_bytes=26 << 30, disk_bytes=14 << 30)
+        if long_pool
+        else PoolConfig(ram_bytes=512 << 20, disk_bytes=4 << 30)
+    )
     coordinator = ContextCoordinator(store, config, factory)
     try:
         coordinator.ready()
@@ -37,6 +41,11 @@ def main():
     p.add_argument("library", type=Path)
     p.add_argument("store", type=Path)
     p.add_argument("--mtp", action="store_true")
+    p.add_argument(
+        "--long-pool",
+        action="store_true",
+        help="allow 26 GiB RAM and 14 GiB disk for long checkpoints",
+    )
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
@@ -60,7 +69,7 @@ def main():
             capacity=args.capacity,
         )
 
-    with service(args.store, worker, args.port, key) as http:
+    with service(args.store, worker, args.port, key, long_pool=args.long_pool) as http:
         print("PCC ready", http.server_address, flush=True)
         try:
             http.serve_forever()

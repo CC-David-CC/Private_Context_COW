@@ -1,15 +1,17 @@
-"""Single-token CUDA Graphs between the eight position-dependent sparse layers."""
+"""Decode and verification CUDA Graphs between the eight position-dependent sparse layers."""
 
 import torch
 
 
 class DecodeGraphs:
     @torch.inference_mode()
-    def __init__(self, model):
+    def __init__(self, model, slots=None):
         # Capture once on a fresh workspace. Restore must copy into the same
         # cache tensors rather than replacing their device pointers.
         if model.position or model.trace is not None or model.staging is not None:
             raise ValueError("capture requires a fresh Nano workspace")
+        self.slots = slots
+        self.width = 1 if slots is None else 4
         self.token = torch.zeros(4, device=model.embed.device, dtype=torch.long)
         self.sections = [[]]
         self.sparse = []
@@ -25,7 +27,8 @@ class DecodeGraphs:
         stream = torch.cuda.Stream(device=model.embed.device)
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
-            model.active = 1
+            model.active = self.width
+            model.staging = slots
             for i in range(len(self.sections)):
                 for _ in range(3):
                     self._part(model, i)
@@ -53,10 +56,15 @@ class DecodeGraphs:
             block = self.sparse[i]
             return h, block.read(h, "shortcut"), block.read(h, "attention")
         hidden = model.readout(h)
-        return hidden[:1], linear_rows(hidden, model.out, logits=True)[:1]
+        return hidden[: self.width], linear_rows(hidden, model.out, logits=True)[
+            : self.width
+        ]
 
-    def step(self, model, token):
-        self.token[0].fill_(token)
+    def step(self, model, ids):
+        if len(ids) != self.width or model.staging is not self.slots:
+            raise ValueError("incorrect graph window or rollback buffers")
+        for j, token in enumerate(ids):
+            self.token[j].fill_(token)
         for i, block in enumerate(self.sparse):
             self.graphs[i].replay()
             # Only this operation depends on absolute position and valid length.
@@ -65,5 +73,5 @@ class DecodeGraphs:
         hidden, logits = self.outputs[-1]
         # Graph outputs are scratch and will be overwritten on the next replay.
         model.hidden = hidden.clone()
-        model.position += 1
+        model.position += self.width
         return logits.clone()

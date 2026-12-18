@@ -301,3 +301,27 @@ def test_skip_unused_prefill_outputs(monkeypatch):
     assert forwards == [(4, False), (4, False), (2, True)]
     assert drafts == [(3, True), (4, True), (2, True)]
     assert s.model.position == 10 and s.draft.position == 9
+
+
+@pytest.mark.parametrize("draft", [False, True])
+@pytest.mark.parametrize("suffix", [1, 2, 3, 4])
+def test_wide_prefill_frontier_and_draft_alignment(monkeypatch, draft, suffix):
+    narrow = session(draft)
+    wide = session(draft)
+    wide.model.prefill_width = 128
+    forward = wide.model.forward
+    calls = []
+
+    def record(ids, *, need_logits=True, frontier_only=False):
+        calls.append((len(ids), need_logits, frontier_only))
+        output = forward(ids, need_logits=need_logits)
+        return output[-1:] if need_logits and frontier_only else output
+
+    monkeypatch.setattr(wide.model, "forward", record)
+    tokens = list(range(128 + suffix))
+    expected = narrow.feed(tokens)
+    wide.feed(tokens, defer=True)
+    assert calls == [(128, False, True), (suffix, True, True)]
+    assert wide.publish().dumps() == expected.dumps()
+    assert wide.generate(4) == narrow.generate(4)
+    assert wide.current.dumps() == narrow.current.dumps()

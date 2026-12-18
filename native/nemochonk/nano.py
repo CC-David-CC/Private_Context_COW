@@ -49,6 +49,34 @@ def unpack_rows(rows, size):
     return (data.unflatten(1, (-1, 128)) * scale[..., None]).flatten(1)
 
 
+def ranked_prefix(iq, coeff, keys, pos, count):
+    """Keep stable tie order and bound the long-prefix sort workspace."""
+    tile = (
+        128
+        if len(keys) <= 8192
+        else 64
+        if len(keys) <= 65536
+        else 32
+        if len(keys) <= 196608
+        else 16
+    )
+    selected = []
+    for start in range(0, count, tile):
+        stop = min(count, start + tile)
+        length = pos + stop
+        scores = (iq[start:stop] @ keys[:length].T).relu_()
+        rank = (scores * coeff[start:stop, :, None]).sum(1)
+        # Each row can see its own key and all earlier keys. Stable sort
+        # breaks equal scores by original position, including all-zero rows.
+        rows = stop - start
+        future = torch.ones((rows, rows), device=rank.device, dtype=torch.bool).triu_(1)
+        rank[:, -rows:].masked_fill_(future, -torch.inf)
+        selected.append(
+            rank.argsort(dim=1, descending=True, stable=True)[:, :2048].int()
+        )
+    return torch.cat(selected)
+
+
 class Block:
     def __init__(self, release, layer, kind, ffn, *, tiled=False, graph=False):
         self.quantize = fused_mxfp8 if graph else mxfp8
@@ -202,6 +230,7 @@ class Block:
         if cache_only:
             return
         q = self.linear(x, "attention.wq")
+        batched = count > 4 and pos >= 2048 and self.tiled
         if end > 2048:
             iq = self.linear(norm(x, "q_input_norm"), p + "wq_b").reshape(-1, 128)
             iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
@@ -211,15 +240,18 @@ class Block:
                 if self.tiled
                 else unpack_rows(index[:end], 128)
             )
-            scores = (iq @ keys_fp32.T).relu()
+            if batched:
+                ids = ranked_prefix(iq, coeff, keys_fp32, pos, count)
+            else:
+                scores = (iq @ keys_fp32.T).relu()
+                rank = (scores * coeff[..., None]).sum(1)
             del keys_fp32
-            rank = (scores * coeff[..., None]).sum(1)
         width = min(2048, max(128, 1 << (end - 1).bit_length()))
         cols = torch.arange(width, device=q.device, dtype=torch.int32)
         if end <= 2048:
             lengths = pos + 1 + torch.arange(count, device=q.device)
             ids = torch.where(cols[None, :] < lengths[:, None], cols, -1)
-        else:
+        elif not batched:
             selected = []
             for j in range(count):
                 length = pos + j + 1
@@ -284,7 +316,8 @@ class Nano:
         self.capacity = capacity
         self.trace = None
         self.staging = None
-        graph = str(library) == "graph"
+        graph = str(library) in ("graph", "wide")
+        self.prefill_width = 256 if str(library) == "wide" else 4
         self.tiled = graph or str(library) == "triton"
         if not self.tiled:
             self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
@@ -330,6 +363,7 @@ class Nano:
                     )
         self.work = self.embed.new_empty(16896)
         self.position = 0
+        self.verifier = None
         self.decoder = None
         if graph:
             from nano_graph import DecodeGraphs
@@ -337,7 +371,7 @@ class Nano:
             self.decoder = DecodeGraphs(self)
 
     @torch.inference_mode()
-    def forward(self, ids, *, need_logits=True):
+    def forward(self, ids, *, need_logits=True, frontier_only=False):
         if not ids or self.position + len(ids) > self.capacity:
             raise ValueError("Empty input or sequence capacity exceeded")
         if any(type(i) is not int or not 0 <= i < self.embed.size(0) for i in ids):
@@ -350,7 +384,15 @@ class Nano:
             and self.staging is None
             and self.trace is None
         ):
-            return self.decoder.step(self, ids[0])
+            return self.decoder.step(self, ids)
+        if (
+            self.verifier is not None
+            and self.active == 4
+            and need_logits
+            and self.staging is self.verifier.slots
+            and self.trace is None
+        ):
+            return self.verifier.step(self, ids)
         # Keep the row-wise arithmetic schedule identical across verify windows.
         # Only consumed rows may touch history, recurrent state or sparse caches.
         tokens = torch.tensor(
@@ -360,7 +402,12 @@ class Nano:
         for block in self.blocks:
             streams = block(streams, self)
         hidden = self.readout(streams)
-        logits = linear_rows(hidden, self.out, logits=True) if need_logits else None
+        # A forced prefix needs just the last four-row projection, including
+        # the original zero padding if the final group is incomplete.
+        rows = hidden
+        if frontier_only and self.active > 4:
+            rows = hidden[4 * ((self.active - 1) // 4) :]
+        logits = linear_rows(rows, self.out, logits=True) if need_logits else None
         self.hidden = hidden[: self.active]
         self.position += len(ids)
         return logits[: self.active] if need_logits else None

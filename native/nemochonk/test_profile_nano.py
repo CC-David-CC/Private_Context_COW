@@ -37,6 +37,8 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
     assert release == triton_release and identity != triton_id
     assert profile_nano.execution_id(root, "triton", 32768) == triton_id
     graph_release, graph_id = profile_nano.identities(root, "graph", 32768)
+    wide_id = profile_nano.execution_id(root, "wide", 32768)
+    assert wide_id not in (identity, triton_id, graph_id)
     assert graph_release == release and graph_id not in (triton_id, identity)
     assert profile_nano.execution_id(root, "graph", 409600) != graph_id
     monkeypatch.setattr(
@@ -45,6 +47,7 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
         lambda path: "0" * 64 if path.name == "nano_graph.py" else original(path),
     )
     assert profile_nano.execution_id(root, "graph", 32768) != graph_id
+    assert profile_nano.execution_id(root, "wide", 32768) != wide_id
     assert profile_nano.execution_id(root, "triton", 32768) == triton_id
     for filename in (
         "nano_gdp.py",

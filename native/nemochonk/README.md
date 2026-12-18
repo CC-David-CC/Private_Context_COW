@@ -8,11 +8,11 @@ Pass the literal `triton` instead of the shared library path in any runner or se
 
 The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections use SM120 packed FP4 conversion, form four-product subtotals in FP32 within one scale group, then accumulate in FP64 before rounding to BF16 through FP32. Inactive rows skip expert work. Forced input writes the single draft block's KV and indexer cache and skips unused draft predictions. Only the last target window of a feed needs output logits. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
-## Ordinary decode with CUDA Graphs
+## Decode and MTP verification with CUDA Graphs
 
-Use the literal `graph` in place of the library argument for target-only service. This profile keeps packed experts on the GPU and omits all draft weights. It requires the original four shards. It cannot be combined with `--mtp` or the paired draft benchmark.
+Use the literal `graph` in place of the library argument to keep packed experts on the GPU and replay captured kernels. The default omits all draft weights. Add `--mtp` to the server for three-token speculation. This loads the draft and captures a second set of sections for verification. Use separate stores for the two configurations.
 
-Nine captured sections run the recurrent blocks and feed-forward computations for a single active row with four physical projection rows. Each sparse attention operation uses the current absolute position and the valid prefix outside capture. Restoring keeps the graph's cache addresses stable. The final hidden row and logits are cloned before reuse. Multi-token feed runs outside capture. Both paths fuse per-group activation quantization and preserve the power-of-two scale rule, including the lower scale clamp. Allocate a fresh store for this profile.
+Nine captured sections run the recurrent blocks and feed-forward computations for a single active row with four physical projection rows. A full verification window uses four active rows and stores each candidate boundary in fixed rollback buffers. Shorter verification windows run eagerly. Each sparse attention operation uses the current absolute position and the valid prefix outside capture. Restoring keeps the graph's cache addresses stable. The final hidden row and logits are cloned before reuse. Multi-token feed runs outside capture. Both paths fuse per-group activation quantization and preserve the power-of-two scale rule, including the lower scale clamp. Allocate a fresh store for this profile.
 
 Run the three actions in separate processes. The baseline records a digest for every full logit vector, token IDs and the final live state. The writer checks the captured path against these records and saves a checkpoint per prefix. The reader verifies the same records and the writer's final image digest after a divergent branch. Decode throughput includes consuming generated tokens. The timer stops after GPU synchronization and before final state capture, which is reported separately in milliseconds. Setup, prefix processing, restore and per-step validation are excluded.
 
@@ -24,6 +24,29 @@ do
 done
 python -u qualify_http.py "$MODEL" graph "$OUT/prompts.json" --chat
 python -u server.py "$MODEL" graph "$OUT/graph-store" --port 8765
+```
+
+## Wide graph prefill
+
+Pass `wide` as the library argument to process up to 256 forced tokens at a time with graph decode. The `graph` profile retains four-token prefill. Recurrent updates stay ordered. Dense projections batch across the active window. Only the last group needs the vocabulary projection. Sparse selection masks future keys and uses stable sorting in smaller groups at long contexts. The draft advances its cache with the shifted target hidden rows. Ordinary decode and speculative verification keep their own widths.
+
+The following check compares hidden rows, expert IDs, routing weights and complete checkpoint digests with the four-row session. Cross-width comparisons are diagnostic. Changing matrix shapes can change rounding, expert choices and output tokens. Each width must reproduce its own checkpoint exactly on an untraced pass and after a serialized mid-prefill restart at a matching chunk boundary when available. Keep request boundaries and the sequence of token operations fixed. The width override is local to the checker. Use a fresh store for the new execution identity.
+
+```bash
+python -u qualify_prefill.py "$MODEL" "$OUT/prompts.json" --widths 128 256
+python -u qualify_prefill.py "$MODEL" "$OUT/prompts.json" --widths 128 256 --mtp
+python -u server.py "$MODEL" wide "$OUT/wide-store" --mtp --port 8765
+```
+
+### Check PCC restart across processes
+
+Use a private output directory and a JSON token array such as the long writer's `history.json`. The test uses a temporary authenticated loopback listener, the long checkpoint pools and the wide MTP profile. The writer creates two forks before advancing the parent. The reader advances one fork with changed input, checks the other against the parent's streamed tokens and serialized state digest, then checks the backend counter for prefix replay. The record and store contain prompt data. Keep both private.
+
+```bash
+for action in write read
+do
+    python -u qualify_restart.py "$action" "$MODEL" "$OUT/long/400000/history.json" "$OUT/restart-store" "$OUT/restart.json" || exit 1
+done
 ```
 
 ## Inspect the release
@@ -105,7 +128,7 @@ Version 2 binds the dimensions and valid lengths of whole cache components and t
 
 ## Long-context experiment
 
-The four-row arithmetic schedule is independent of the allocated sequence capacity. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. Decode timers omit capture and persistence. Use `--graph` on both actions for a target-only run. This mode replays ordinary decode from the same restored prefix without loading a draft model.
+Add `--wide` to either graph mode on both actions to select 256-token prefill. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. Decode timers omit capture and persistence. Use `--graph-mtp` on both actions for speculative graph verification. Use `--graph` on both actions for a target-only run. This mode replays ordinary decode from the same restored prefix without loading a draft model.
 
 This exercises state integrity and computation at length. It does not assess retrieval quality or equivalence to Mistral's full runtime. Serialized MTP checkpoints grow by 6,436 bytes per token after the first position. Reserve at least 9 GiB for this set of files plus workspace for weights and serialization. A 400,000-token prefix alone exceeds 2 GiB. Use a private, empty output directory.
 
@@ -148,7 +171,7 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton` or `graph` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The pool budgets are 512 MiB of RAM and 4 GiB of disk. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph` or `wide` and a fresh store. The maximum allocation is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
 
 ## Sparse attention and reference checks
 
