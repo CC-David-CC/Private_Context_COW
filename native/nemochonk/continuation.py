@@ -273,6 +273,11 @@ class Session:
             or len(bytes.fromhex(profile)) != 32
         ):
             raise ValueError("expected a SHA256 execution identity")
+        self.visual = getattr(model, "visual", None)
+        if self.visual is not None:
+            profile = hashlib.sha256(
+                bytes.fromhex(profile + self.visual.identity)
+            ).hexdigest()
         self.model, self.draft, self.profile = model, draft, profile
         self.current = None
         self._ids = ()
@@ -412,6 +417,8 @@ class Session:
     @torch.inference_mode()
     def feed(self, inputs, *, defer=False):
         tokens = _inputs(inputs, self.model)
+        if self.visual is not None:
+            self.visual.check(self.model.position, tokens)
         if len(self._ids) + len(self._pending) + len(tokens) > self.model.capacity:
             raise ValueError("sequence capacity exceeded")
         try:
@@ -458,6 +465,11 @@ class Session:
             )
         if len(self._ids) + len(self._pending) + limit > self.model.capacity:
             raise ValueError("sequence capacity exceeded")
+        if (
+            self.visual is not None
+            and self.model.position < self.visual.positions[-1] + 2
+        ):
+            raise ValueError("consume the bound images before generation")
         emitted = []
         logits = self._frontier if self._pending else self.current._parts["logits"]
         pending = logits.argmax().item()

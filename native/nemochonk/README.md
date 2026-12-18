@@ -1,4 +1,4 @@
-# Experimental Nano text runner
+# Experimental Nano runner
 
 This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch and Triton with a choice of native CUDA or Triton Gated DeltaProduct kernels. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
 
@@ -72,7 +72,7 @@ Use an existing private output directory with unused record and store paths. `HI
 
 Pass `strata` as the library argument to `server.py` or `bench.py`. For `qualify_long.py`, combine `--strata --wide` with `--graph` or `--graph-mtp`. The Python adapter validates the pinned release layout and absolute ranges. Strata's C++ checkpoint loader reads each shard in source order and places the packed experts and their scales in numeric expert order. DLPack views retain the device arena after the loader context exits. The target skips vision and MTP weights. Constructing a draft loads a separate arena. The runner retains the original trunk matrices alongside derived projection buffers, so budget for both. The long benchmark adds Strata arena bytes to the torch allocation and reservation counters. These counters exclude other CUDA overhead.
 
-The `strata` profile uses a 256-token prefill window. Its C++ extension launches the MXFP8 activation rounding, feed-forward activation, biased top-10 selection, packed routed projections, weighted expert reduction, Gated DeltaProduct window, cache packing, index key expansion, sparse MQA and three-stream residual reads and writes on the current CUDA stream. The recurrent kernel writes per-token rollback slots only during verification. The Python runner still schedules blocks, dense projections and speculative decisions. The extension rounds index queries to E4M3, runs FP32 cuBLAS scoring, reduces the four heads and selects the ordered positions on CUDA. The draft retains its original input projection rounding. Standalone C++ model execution and vision inference remain open.
+The `strata` profile uses a 256-token prefill window. Its C++ extension launches the MXFP8 activation rounding, feed-forward activation, biased top-10 selection, packed routed projections, weighted expert reduction, Gated DeltaProduct window, cache packing, index key expansion, sparse MQA and three-stream residual reads and writes on the current CUDA stream. The recurrent kernel writes per-token rollback slots only during verification. The Python runner still schedules blocks, dense projections and speculative decisions. The extension rounds index queries to E4M3, runs FP32 cuBLAS scoring, reduces the four heads and selects the ordered positions on CUDA. The draft retains its original input projection rounding. Image input uses the optional Pixtral encoder described below. Standalone C++ model execution remains open.
 
 `qualify_ops.py` compares the native operators with the PyTorch and Triton arithmetic used by `wide`. It checks every finite BF16 pattern in grouped inputs, routing ties, all expert IDs on a target layer and the draft, both projections and combined routed outputs. Invalid expert IDs produce NaN rows and malformed tensor layouts raise errors. `qualify_window.py` compares the live recurrence, history, readout and every verifier slot against the Triton window. `qualify_residual.py` checks the three-stream reader, normalization and writer against the tiled implementation. It covers broadcast embeddings, independent streams, both BF16 and FP32 updates, and malformed inputs. These scripts report CUDA Graph replay times in microseconds. These operator tests complement the complete state comparison and process restart.
 
@@ -204,7 +204,66 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph`, `wide` or `strata` and a fresh store. The PCC service maximum is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph`, `wide` or `strata` and a fresh store. The PCC service maximum is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, cache transfer or BranchWrite.
+
+### Image input with text output
+
+Use a trusted local bundle for one fixed visual prompt per Strata worker.
+Prepare it once using the pinned Tekken tokenizer, mistral-common 2.0.0rc1
+with image support, Pillow, NumPy and headless OpenCV. The question and
+reasoning effort are encoded at preparation time. Pass images in prompt order.
+
+```bash
+umask 077
+"$TOKENIZER_PYTHON" vision_prompt.py "$MODEL" "$OUT/input.npz" \
+    "What color is the object?" "$OUT/object.png" --effort low
+python server.py "$MODEL" strata "$OUT/image-store" --port 8765 --mtp \
+    --visual-prompt "$OUT/input.npz"
+# In the client terminal with the same PCC_API_KEY
+"$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 visual \
+    --visual-prompt "$OUT/input.npz" --limit 384
+```
+
+Both commands derive the loopback bearer key from PCC_API_KEY and the
+exact bundle bytes using HMAC-SHA256. Use the same file for both. This
+prevents a same-size image with identical placeholder IDs from silently
+selecting the wrong input. The token transport carries no pixel uploads.
+Keep the bundle private with the store and supply it again on restart.
+Use a new store when changing the input, runtime, capacity or MTP mode.
+
+The worker loads 276 BF16 tensors, runs each image through 30 Pixtral
+blocks and the projector, then retains the projected rows and releases
+the encoder. Only image placeholders receive projected embeddings.
+The draft uses the shifted positions. Execution identity includes the
+normalized images, prompt IDs, encoder source and projected bytes.
+Checkpoints require the same visual profile. Capture occurs at request
+completion or an explicit fork or checkpoint boundary.
+
+For layer comparisons set MISTRAL_SRC to the pinned Mistral checkout.
+The harness extracts reference operations and uses local PyTorch attention
+and linear primitives. The second command compares ordinary and speculative
+tokens and logits and checks replay after a divergent continuation.
+
+```bash
+python qualify_vision.py "$MODEL" "$MISTRAL_SRC" "$OUT/input.npz"
+python qualify_visual_text.py "$MODEL" "$OUT/input.npz" --limit 384
+```
+
+To reproduce the synthetic controls, generate three same-size color fields
+with identical token IDs, a counted set of circles spanning a prefill
+boundary and a pair of images in a specified order. The answer checker
+requires EOS and verifies the decoded answers after removing reasoning.
+
+```bash
+"$TOKENIZER_PYTHON" vision_fixtures.py "$MODEL" "$OUT/fixtures"
+python qualify_visual_text.py "$MODEL" "$OUT/fixtures/"*.npz --limit 384 > "$OUT/answers.jsonl"
+"$TOKENIZER_PYTHON" vision_fixtures.py "$MODEL" "$OUT/answers.jsonl" --check
+for action in write read; do
+    python qualify_restart.py "$action" "$MODEL" "$OUT/fixtures/circles.json" \
+        "$OUT/vision-store" "$OUT/vision-record" --profile strata \
+        --visual-prompt "$OUT/fixtures/circles.npz"
+done
+```
 
 ## Standalone full-length check
 

@@ -228,7 +228,16 @@ class Backend:
             self.model = self.draft = None
 
 
-def open_model(root, library, directory, *, draft=False, serving=False, capacity=32768):
+def open_model(
+    root,
+    library,
+    directory,
+    *,
+    draft=False,
+    serving=False,
+    capacity=32768,
+    visual_prompt=None,
+):
     """Opt-in registration scoped to this instance. No changes to default profiles."""
     if type(capacity) is not int or not 1 <= capacity <= 409600:
         raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
@@ -261,6 +270,16 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
     release, numerical = identities(root, library, capacity)
     name = "nemochonk-sm120"
     semantic = hashlib.sha256(f"nano-text-v1:{release}".encode()).hexdigest()
+    visual = None
+    if visual_prompt is not None:
+        if str(library) != "strata":
+            raise InvalidOperation("Nano vision requires the Strata profile")
+        from nano_vision import VisualPrefix
+
+        visual = VisualPrefix.load(root, visual_prompt, capacity)
+        semantic = hashlib.sha256(
+            f"nano-vision-v1:{release}:{visual.identity}".encode()
+        ).hexdigest()
     identity = hashlib.sha256(
         f"{semantic}:{numerical}:{digest(__file__)}:{draft}:{serving}".encode()
     ).hexdigest()
@@ -286,7 +305,7 @@ def open_model(root, library, directory, *, draft=False, serving=False, capacity
         if gpu_id is not None and gpu_id != torch.cuda.current_device():
             raise InvalidOperation("Nano worker GPU mismatch")
         pieces = token_pieces(root)
-        model = Nano(root, library, capacity)
+        model = Nano(root, library, capacity, visual=visual)
         return Backend(model, Draft(model, root) if draft else None, binding, pieces)
 
     registry = BackendRegistry((BackendDefinition(name, construct),))

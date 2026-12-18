@@ -65,7 +65,11 @@ class Draft:
         tokens = torch.tensor(ids + [0] * padding, device=hidden.device)
         hidden = F.pad(hidden, (0, 0, 0, padding))
         rms = self.block.norm
-        e = rms(self.target.embed.index_select(0, tokens), self.norm_e)
+        embedded = self.target.embed.index_select(0, tokens)
+        if self.target.visual is not None:
+            # Draft row i embeds token i+1 from the target sequence.
+            self.target.visual.splice(embedded, self.position + 1, self.active)
+        e = rms(embedded, self.norm_e)
         x = F.linear(mxfp8(torch.cat((e, rms(hidden, self.norm_h)), -1)), self.proj)
         b = self.block
         if cache_only:

@@ -1,5 +1,16 @@
 # PCC interface change record
 
+## Nano Strata image input
+
+The opt-in Nano launcher and client accept `--visual-prompt` for a
+trusted local Tekken bundle. Both derive a bundle-specific bearer key
+from PCC_API_KEY. The model factory accepts `visual_prompt` and binds
+the image inputs and embeddings to the execution profile. Use a fresh
+store for each bundle and retain that bundle for restart. Text-only
+clients retain the existing authentication scheme. The token API and
+checkpoint format are unchanged. Updated runtime sources require fresh
+execution identities.
+
 ## Nano Strata index scoring
 
 Rebuild the SM120 extension with cuBLAS and CUDA-enabled torch for FP32

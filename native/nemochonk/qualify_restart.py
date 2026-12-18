@@ -59,6 +59,7 @@ def run(args, ids):
             draft=True,
             serving=True,
             capacity=409600,
+            visual_prompt=args.visual_prompt,
         )
         models.append(api)
         serialize = api.backend.serialize
@@ -131,6 +132,7 @@ def main():
     parser.add_argument("history", type=Path, help="JSON array of token IDs")
     parser.add_argument("store", type=Path)
     parser.add_argument("record", type=Path)
+    parser.add_argument("--visual-prompt", type=Path)
     parser.add_argument("--profile", choices=("wide", "strata"), default="wide")
     args = parser.parse_args()
     ids = json.loads(args.history.read_text())

@@ -75,20 +75,28 @@ class StrataRelease:
             "_nano_strata.so"
         ):
             raise ValueError("unexpected Strata loader location")
-        if part not in ("target", "draft", "all"):
+        if part not in ("target", "draft", "vision", "all"):
             raise ValueError("unknown Nano weight subset")
         with Release(root) as release:
             self.config = release.config
             rows = ranges(Path(root), release)
-            self.files = {
-                k: v
-                for k, v in release.files.items()
-                if part == "all"
-                or (
-                    k.startswith("mtp_")
-                    if part == "draft"
-                    else k.startswith("layers.")
-                    or k
+
+            def included(name):
+                if part == "vision":
+                    return name.startswith(
+                        (
+                            "vision_encoder.",
+                            "vision_language_adapter.",
+                            "patch_merger.",
+                            "pre_mm_projector_norm.",
+                        )
+                    )
+                if part == "draft":
+                    return name.startswith("mtp_")
+                return (
+                    part == "all"
+                    or name.startswith("layers.")
+                    or name
                     in (
                         "tok_embeddings.weight",
                         "output.weight",
@@ -96,7 +104,8 @@ class StrataRelease:
                         "wide_residual_readout.read_logit",
                     )
                 )
-            }
+
+            self.files = {k: v for k, v in release.files.items() if included(k)}
         self.rows = {k: rows[k] for k in self.files}
         self.owner = _nano_strata.Weights(
             str(root), plan(self.rows), torch.cuda.current_device()

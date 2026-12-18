@@ -349,7 +349,7 @@ class Block:
 
 
 class Nano:
-    def __init__(self, root, library, capacity=32768):
+    def __init__(self, root, library, capacity=32768, *, visual=None):
         if torch.cuda.get_device_capability() != (12, 0):
             raise ValueError("Nano requires SM120")
         self.strata = str(library) == "strata"
@@ -358,6 +358,7 @@ class Nano:
         if type(capacity) is not int or not 1 <= capacity <= limit:
             raise ValueError(f"expected sequence capacity from 1 to {limit}")
         self.capacity = capacity
+        self.visual = visual
         self.trace = None
         self.staging = None
         graph = wide or str(library) == "graph"
@@ -432,6 +433,7 @@ class Nano:
         self.active = len(ids)
         if (
             self.decoder is not None
+            and (self.visual is None or self.position > self.visual.positions[-1])
             and self.active == 1
             and need_logits
             and self.staging is None
@@ -451,7 +453,10 @@ class Nano:
         tokens = torch.tensor(
             ids + [0] * max(0, 4 - len(ids)), device=self.embed.device
         )
-        streams = self.embed.index_select(0, tokens)[:, None].expand(-1, 3, -1)
+        embedded = self.embed.index_select(0, tokens)
+        if self.visual is not None:
+            self.visual.splice(embedded, self.position, self.active)
+        streams = embedded[:, None].expand(-1, 3, -1)
         for block in self.blocks:
             streams = block(streams, self)
         hidden = self.readout(streams)

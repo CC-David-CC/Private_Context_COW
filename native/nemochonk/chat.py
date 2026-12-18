@@ -3,6 +3,8 @@
 import argparse
 import codecs
 import hashlib
+import hmac
+import io
 import json
 import os
 import secrets
@@ -11,6 +13,14 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 TEKKEN_SHA256 = "27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c"
+
+
+def visual_request(path, key):
+    """Bind the loopback client and worker to the same immutable bundle."""
+    data = path.read_bytes()
+    mac = hmac.new(key.encode(), b"nano-visual-request-v1\0", hashlib.sha256)
+    mac.update(data)
+    return io.BytesIO(data), mac.hexdigest()
 
 
 class Response:
@@ -99,6 +109,11 @@ def main():
     p.add_argument("model", type=Path)
     p.add_argument("port", type=int)
     p.add_argument("branch")
+    p.add_argument(
+        "--visual-prompt",
+        type=Path,
+        help="read token IDs from the worker’s local image bundle",
+    )
     p.add_argument("--limit", type=int, default=256)
     p.add_argument("--capacity", type=int, default=32768)
     args = p.parse_args()
@@ -109,18 +124,27 @@ def main():
     if hashlib.sha256(path.read_bytes()).hexdigest() != TEKKEN_SHA256:
         p.error("expected the Nano preview tokenizer")
     tokenizer = MistralTokenizer.from_file(str(path))
-    data = json.load(sys.stdin)
-    if set(data) - {"messages", "reasoning_effort", "tools"} or any(
-        not isinstance(m.get("content", ""), str) for m in data["messages"]
-    ):
-        p.error("expected text messages, optional tools and reasoning_effort")
-    request = ChatCompletionRequest.model_validate(data)
-    ids = tokenizer.encode_chat_completion(request).tokens
+    if args.visual_prompt:
+        import numpy as np
+
+        source, key = visual_request(args.visual_prompt, key)
+        with np.load(source, allow_pickle=False) as bundle:
+            ids = bundle["tokens"].tolist()
+        tools = set()
+    else:
+        data = json.load(sys.stdin)
+        if set(data) - {"messages", "reasoning_effort", "tools"} or any(
+            not isinstance(m.get("content", ""), str) for m in data["messages"]
+        ):
+            p.error("expected text messages, optional tools and reasoning_effort")
+        request = ChatCompletionRequest.model_validate(data)
+        ids = tokenizer.encode_chat_completion(request).tokens
+        tools = {t.function.name for t in request.tools or []}
     if not 1 <= args.limit <= args.capacity - len(ids) or len(ids) < 2:
         p.error("invalid generation budget")
     parser = Response(
         tokenizer.instruct_tokenizer.tokenizer.id_to_byte_piece,
-        {t.function.name for t in request.tools or []},
+        tools,
     )
 
     def emit(**event):

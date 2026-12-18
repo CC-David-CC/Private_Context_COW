@@ -40,6 +40,9 @@ def main():
     p.add_argument("root", type=Path)
     p.add_argument("library", type=Path)
     p.add_argument("store", type=Path)
+    p.add_argument(
+        "--visual-prompt", type=Path, help="local image bundle bound to this store"
+    )
     p.add_argument("--mtp", action="store_true")
     p.add_argument(
         "--long-pool",
@@ -58,7 +61,15 @@ def main():
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
 
+    source = None
+    if args.visual_prompt:
+        from chat import visual_request
+
+        source, key = visual_request(args.visual_prompt, key)
+
     def worker(gpu):
+        if source is not None:
+            source.seek(0)
         torch.cuda.set_device(gpu)
         return open_model(
             args.root,
@@ -67,6 +78,7 @@ def main():
             draft=args.mtp,
             serving=True,
             capacity=args.capacity,
+            visual_prompt=source,
         )
 
     with service(args.store, worker, args.port, key, long_pool=args.long_pool) as http:
