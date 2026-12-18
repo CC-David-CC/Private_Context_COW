@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano Strata residual streams
+
+Rebuild the opt-in SM120 extension for the three-stream reader, writer and
+final readout. Retain the prior runtime and binary for existing stores.
+Use a fresh store for the new execution identity. The HTTP contract and
+serialized layout are unchanged.
+
 ## Nano Strata grouped prefill
 
 Rebuild the SM120 extension to enable grouped expert projections at 64 or

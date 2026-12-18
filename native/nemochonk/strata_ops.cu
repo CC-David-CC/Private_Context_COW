@@ -293,4 +293,94 @@ void combine(const void* down, const float* weights, void* out, int rows, cudaSt
     combine_kernel<<<dim3(6, rows), 128, 0, stream>>>(
         static_cast<const bf16*>(down), weights, static_cast<bf16*>(out));
 }
+
+namespace {
+// Match the tiled reader's BF16 rounding points and reduction order. Each
+// lane owns eight adjacent features. Twelve warps cover all 3072 features.
+struct alignas(16) Features {
+    bf16 v[8];
+};
+
+__global__ void residual_read(const Features* streams, const float* logits, const Features* weight,
+                              Features* out, int step) {
+    __shared__ float sums[12];
+    const int t = threadIdx.x, warp = t / 32, lane = t % 32;
+    const int index = blockIdx.x * 384 + t;
+    streams += index + blockIdx.x * 2 * step;
+    float v[8] = {};
+    #pragma unroll
+    for (int i = 0; i < 3; ++i) {
+        const Features a = streams[i * step];
+        const float w = float(bf16(__fdiv_rn(1.f, __fadd_rn(1.f, expf(-logits[i])))));
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) v[j] = __fmaf_rn(w, float(a.v[j]), v[j]);
+    }
+    float sq[8];
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        v[j] = float(bf16(v[j]));
+        sq[j] = __fmul_rn(v[j], v[j]);
+    }
+    const float even = (sq[0] + sq[2]) + (sq[4] + sq[6]);
+    const float odd = (sq[1] + sq[3]) + (sq[5] + sq[7]);
+    float sum = even + odd;
+    #pragma unroll
+    for (int i = 16; i; i >>= 1) sum += __shfl_xor_sync(mask, sum, i);
+    if (!lane) sums[warp] = sum;
+    __syncthreads();
+    sum = lane < 12 ? sums[lane] : 0.f;
+    #pragma unroll
+    for (int i = 8; i; i >>= 1) sum += __shfl_xor_sync(mask, sum, i);
+    const float mean = __fadd_rn(__fdiv_rn(__shfl_sync(mask, sum, 0), 3072.f), 1e-5f);
+    float inv;
+    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(mean));
+    const Features w = weight[t];
+    Features y;
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) y.v[j] = bf16(__fmul_rn(v[j], inv) * float(w.v[j]));
+    out[index] = y;
+}
+
+template<class T>
+struct alignas(2 * sizeof(T)) Pair {
+    T x, y;
+};
+
+template<class Update>
+__global__ void residual_write(const Pair<bf16>* streams, const Pair<Update>* update, const float* write,
+                               const float* retention, Pair<bf16>* out, int step) {
+    const int col = blockIdx.x * blockDim.x + threadIdx.x;
+    const int row = blockIdx.y;
+    const auto u = update[row * 1536 + col];
+    #pragma unroll
+    for (int i = 0; i < 3; ++i) {
+        const float r = __fmaf_rn(sigmoid(-retention[i]), -0.1f, 1.f);
+        const float w = 2.f * sigmoid(write[i]);
+        const auto s = streams[row * 1536 + (2 * row + i) * step + col];
+        out[(row * 3 + i) * 1536 + col] = {
+            bf16(__fmaf_rn(float(u.x), w, __fmul_rn(float(s.x), r))),
+            bf16(__fmaf_rn(float(u.y), w, __fmul_rn(float(s.y), r)))};
+    }
+}
+} // namespace
+
+void read_streams(const void* streams, const float* logits, const void* weight, void* out,
+                  int rows, bool broadcast, cudaStream_t stream) {
+    residual_read<<<rows, 384, 0, stream>>>(
+        static_cast<const Features*>(streams), logits, static_cast<const Features*>(weight),
+        static_cast<Features*>(out), broadcast ? 0 : 384);
+}
+
+void write_streams(const void* streams, const void* update, const float* write, const float* retention,
+                   void* out, int rows, bool broadcast, bool wide, cudaStream_t stream) {
+    const dim3 grid(12, rows);
+    if (wide)
+        residual_write<<<grid, 128, 0, stream>>>(
+            static_cast<const Pair<bf16>*>(streams), static_cast<const Pair<float>*>(update), write, retention,
+            static_cast<Pair<bf16>*>(out), broadcast ? 0 : 1536);
+    else
+        residual_write<<<grid, 128, 0, stream>>>(
+            static_cast<const Pair<bf16>*>(streams), static_cast<const Pair<bf16>*>(update), write, retention,
+            static_cast<Pair<bf16>*>(out), broadcast ? 0 : 1536);
+}
 } // namespace strata::nano

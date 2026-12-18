@@ -4,6 +4,10 @@
 #include <cstdint>
 
 namespace strata::nano {
+void read_streams(const void* streams, const float* logits, const void* weight, void* out,
+                  int rows, bool broadcast, cudaStream_t stream);
+void write_streams(const void* streams, const void* update, const float* write, const float* retention,
+                   void* out, int rows, bool broadcast, bool wide, cudaStream_t stream);
 void quantize(const void* input, void* output, int count, cudaStream_t stream);
 void route(const float* logits, const float* bias, float* weights, int64_t* ids, int rows,
            cudaStream_t stream);

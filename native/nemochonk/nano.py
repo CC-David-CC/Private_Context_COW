@@ -144,14 +144,16 @@ class Block:
         else:
             key, norm = name + "_connection.reader.read_logit", name + "_norm.weight"
         if self.tiled:
-            return wide_read(streams, self.raw[key], self.w[norm])
+            reader = self.ops.wide_read if self.ops else wide_read
+            return reader(streams, self.raw[key], self.w[norm])
         mix = (streams.float() * self.w[key].float()[:, None]).sum(1).bfloat16()
         return rms(mix, self.w[norm])
 
     def write(self, streams, name, update):
         key = name + "_connection.writer."
         if self.tiled:
-            return wide_write(
+            writer = self.ops.wide_write if self.ops else wide_write
+            return writer(
                 streams,
                 update,
                 self.raw[key + "write_logit"],
@@ -367,6 +369,7 @@ class Nano:
 
             loader = StrataRelease
         with loader(root) as r:
+            self.ops = getattr(r, "ops", None)
             self.arena_bytes = getattr(r, "arena_bytes", 0)
             if capacity > r.config["max_position_embeddings"]:
                 raise ValueError("sequence capacity exceeds the checkpoint limit")
@@ -458,7 +461,8 @@ class Nano:
 
     def readout(self, streams):
         if self.tiled:
-            return wide_read(streams, self.final_logit, self.final)
+            reader = self.ops.wide_read if self.ops else wide_read
+            return reader(streams, self.final_logit, self.final)
         mix = (streams.float() * self.factors.float()[:, None]).sum(1).bfloat16()
         return rms(mix, self.final)
 

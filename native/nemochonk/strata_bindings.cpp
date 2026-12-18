@@ -207,9 +207,52 @@ Tensor unpack_index(const Tensor& x) {
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return y;
 }
+
+bool broadcast_streams(const Tensor& s) {
+    const bool broadcast = s.dim() == 3 && s.stride(1) == 0;
+    TORCH_CHECK(s.is_cuda() && s.get_device() == c10::cuda::current_device() &&
+                s.scalar_type() == at::kBFloat16 && s.dim() == 3 && s.size(0) > 0 &&
+                s.size(0) <= 256 && s.size(1) == 3 && s.size(2) == 3072 &&
+                (s.is_contiguous() || (broadcast && (s.size(0) == 1 || s.stride(0) == 3072) &&
+                                       s.stride(2) == 1)) &&
+                uintptr_t(s.const_data_ptr()) % 16 == 0, "invalid Nano residual streams");
+    return broadcast;
+}
+
+Tensor wide_read(const Tensor& s, const Tensor& logits, const Tensor& weight) {
+    const bool broadcast = broadcast_streams(s);
+    require(logits, at::kFloat, 1);
+    require(weight, at::kBFloat16, 1);
+    TORCH_CHECK(logits.numel() == 3 && weight.numel() == 3072 &&
+                uintptr_t(weight.const_data_ptr()) % 16 == 0, "invalid Nano reader");
+    auto y = at::empty({s.size(0), 3072}, s.options());
+    strata::nano::read_streams(s.const_data_ptr(), logits.const_data_ptr<float>(), weight.const_data_ptr(),
+                               y.mutable_data_ptr(), s.size(0), broadcast, c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return y;
+}
+
+Tensor wide_write(const Tensor& s, const Tensor& update, const Tensor& write, const Tensor& retention) {
+    const bool broadcast = broadcast_streams(s);
+    const bool wide = update.scalar_type() == at::kFloat;
+    require(update, wide ? at::kFloat : at::kBFloat16, 2);
+    require(write, at::kFloat, 1);
+    require(retention, at::kFloat, 1);
+    TORCH_CHECK(update.size(0) == s.size(0) && update.size(1) == 3072 && write.numel() == 3 &&
+                retention.numel() == 3 && uintptr_t(update.const_data_ptr()) % (wide ? 8 : 4) == 0,
+                "invalid Nano writer");
+    auto y = at::empty(s.sizes(), s.options());
+    strata::nano::write_streams(s.const_data_ptr(), update.const_data_ptr(), write.const_data_ptr<float>(),
+                                retention.const_data_ptr<float>(), y.mutable_data_ptr(), s.size(0),
+                                broadcast, wide, c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return y;
+}
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    module.def("wide_read", &wide_read);
+    module.def("wide_write", &wide_write);
     module.def("write_index", &write_index);
     module.def("write_kv", &write_kv);
     module.def("unpack_index", &unpack_index);
