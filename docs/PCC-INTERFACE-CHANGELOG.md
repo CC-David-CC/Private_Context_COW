@@ -1,5 +1,11 @@
 # PCC interface change record
 
+## Nano Strata sparse selection
+
+The SM120 extension now includes causal sparse selection with stable tie
+order. Rebuild and start a fresh store. Retain the prior runtime for
+earlier checkpoints. The HTTP and checkpoint layouts are unchanged.
+
 ## Nano Strata residual streams
 
 Rebuild the opt-in SM120 extension for the three-stream reader, writer and

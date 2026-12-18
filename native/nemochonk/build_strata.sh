@@ -11,7 +11,7 @@ core=../../src/core
 "$cuda/bin/nvcc" -std=c++20 -gencode=arch=compute_120a,code=sm_120a -shared --cudart shared -Xcompiler=-fPIC,-fvisibility=hidden \
     -I../../include -I"$inc" -I"$torch_inc" -Xlinker -rpath -Xlinker "$cuda/lib64" \
     -L"$torch_lib" -Xlinker -rpath -Xlinker "$torch_lib" \
-    strata_weights.cpp strata_bindings.cpp strata_ops.cu strata_gdp.cu strata_sparse.cu "$core"/{device.cu,checkpoint_weights.cpp,conversation_memory.cpp} \
+    strata_weights.cpp strata_bindings.cpp strata_ops.cu strata_gdp.cu strata_sparse.cu strata_select.cu "$core"/{device.cu,checkpoint_weights.cpp,conversation_memory.cpp} \
     -ltorch_python -ltorch_cpu -lc10_cuda -lc10 -o _nano_strata.so
 if [[ ${1:-} == --test ]]; then
     tmp=$(mktemp -d)

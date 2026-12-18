@@ -208,6 +208,19 @@ Tensor unpack_index(const Tensor& x) {
     return y;
 }
 
+Tensor select_prefix(const Tensor& scores) {
+    require(scores, at::kFloat, 2);
+    const auto rows = scores.size(0), cols = scores.size(1);
+    TORCH_CHECK(rows <= 256 && cols > 2048 && cols <= 1048576, "invalid Nano score extent");
+    const auto bytes = static_cast<int64_t>(strata::nano::selection_bytes(rows, cols));
+    auto scratch = at::empty({bytes}, scores.options().dtype(at::kByte));
+    auto result = at::empty({rows, 2048}, scores.options().dtype(at::kInt));
+    C10_CUDA_CHECK(strata::nano::select_prefix(scores.const_data_ptr<float>(), result.mutable_data_ptr<int>(),
+                                               scratch.mutable_data_ptr(), rows, cols,
+                                               c10::cuda::getCurrentCUDAStream()));
+    return result;
+}
+
 bool broadcast_streams(const Tensor& s) {
     const bool broadcast = s.dim() == 3 && s.stride(1) == 0;
     TORCH_CHECK(s.is_cuda() && s.get_device() == c10::cuda::current_device() &&
@@ -251,6 +264,7 @@ Tensor wide_write(const Tensor& s, const Tensor& update, const Tensor& write, co
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    module.def("select_prefix", &select_prefix);
     module.def("wide_read", &wide_read);
     module.def("wide_write", &wide_write);
     module.def("write_index", &write_index);

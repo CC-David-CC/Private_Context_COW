@@ -4,6 +4,8 @@
 #include <cstdint>
 
 namespace strata::nano {
+size_t selection_bytes(int rows, int cols);
+cudaError_t select_prefix(const float* rank, int* out, void* tmp, int rows, int cols, cudaStream_t stream);
 void read_streams(const void* streams, const float* logits, const void* weight, void* out,
                   int rows, bool broadcast, cudaStream_t stream);
 void write_streams(const void* streams, const void* update, const float* write, const float* retention,

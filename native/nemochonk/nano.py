@@ -49,7 +49,7 @@ def unpack_rows(rows, size):
     return (data.unflatten(1, (-1, 128)) * scale[..., None]).flatten(1)
 
 
-def ranked_prefix(iq, coeff, keys, pos, count):
+def ranked_prefix(iq, coeff, keys, pos, count, ops=None):
     """Keep stable tie order and bound the long-prefix sort workspace."""
     tile = (
         128
@@ -66,6 +66,9 @@ def ranked_prefix(iq, coeff, keys, pos, count):
         length = pos + stop
         scores = (iq[start:stop] @ keys[:length].T).relu_()
         rank = (scores * coeff[start:stop, :, None]).sum(1)
+        if ops:
+            selected.append(ops.select_prefix(rank))
+            continue
         # Each row can see its own key and all earlier keys. Stable sort
         # breaks equal scores by original position, including all-zero rows.
         rows = stop - start
@@ -262,7 +265,7 @@ class Block:
                 else unpack_rows(index[:end], 128)
             )
             if batched:
-                ids = ranked_prefix(iq, coeff, keys_fp32, pos, count)
+                ids = ranked_prefix(iq, coeff, keys_fp32, pos, count, self.ops)
             else:
                 scores = (iq @ keys_fp32.T).relu()
                 rank = (scores * coeff[..., None]).sum(1)
@@ -272,6 +275,8 @@ class Block:
         if end <= 2048:
             lengths = pos + 1 + torch.arange(count, device=q.device)
             ids = torch.where(cols[None, :] < lengths[:, None], cols, -1)
+        elif not batched and self.ops:
+            ids = self.ops.select_prefix(rank[:count])
         elif not batched:
             selected = []
             for j in range(count):
