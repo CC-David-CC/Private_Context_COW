@@ -186,7 +186,6 @@ def check(ops, b, runtime, inputs, q, cache, ids, out):
 def evaluate(session, history, ops, tokens):
     sparse = nano.Block.sparse
     linear = nano.Block.linear
-    attend = nano.attend
     checks = []
     coverage = set()
 
@@ -201,6 +200,9 @@ def evaluate(session, history, ops, tokens):
                 inputs[name.split(".")[-1]] = result
             return result
 
+        backend = b.ops if b.ops else nano
+        attend = backend.attend
+
         def selection(q, cache, ids):
             out = attend(q, cache, ids)
             coverage.add((b.layer, len(q)))
@@ -209,7 +211,7 @@ def evaluate(session, history, ops, tokens):
 
         with (
             patch.object(nano.Block, "linear", project),
-            patch.object(nano, "attend", selection),
+            patch.object(backend, "attend", selection),
         ):
             return sparse(b, x, runtime)
 
@@ -251,6 +253,7 @@ def main():
         help="PCC restart record, otherwise read a standalone prefix directory",
     )
     parser.add_argument("--capacity", type=int, default=409600)
+    parser.add_argument("--profile", choices=("wide", "strata"), default="wide")
     args = parser.parse_args()
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
@@ -264,7 +267,7 @@ def main():
             snapshot = record["forks"][0]["tip"]
             api = open_model(
                 args.root,
-                "wide",
+                args.profile,
                 args.store,
                 draft=True,
                 serving=True,
@@ -277,8 +280,8 @@ def main():
                 api.backend.close()
         else:
             history = json.loads((args.store / "history.json").read_text())
-            profile = execution_id(args.root, "wide", args.capacity)
-            model = nano.Nano(args.root, "wide", args.capacity)
+            profile = execution_id(args.root, args.profile, args.capacity)
+            model = nano.Nano(args.root, args.profile, args.capacity)
             session = Session(model, Draft(model, args.root), profile)
             image = Image.load(args.store / "prefix.state", session, history)
             session.restore(image, history)

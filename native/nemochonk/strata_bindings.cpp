@@ -136,9 +136,79 @@ Tensor window(const Tensor& raw, const Tensor& conv, const Tensor& g, const Tens
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
 }
+
+void cache_rows(const Tensor& t, int width) {
+    require(t, at::kByte, 2);
+    TORCH_CHECK(t.size(0) <= 1048576 && t.size(1) == width && uintptr_t(t.const_data_ptr()) % 4 == 0,
+                "invalid Nano cache layout");
+}
+
+std::tuple<Tensor, Tensor, Tensor> attention_parts(const Tensor& q, const Tensor& cache, const Tensor& ids) {
+    require(q, at::kBFloat16, 3);
+    require(ids, at::kInt, 2);
+    const auto rows = q.size(0);
+    const auto splits = ids.size(1) / 128;
+    const bool packed = cache.scalar_type() == at::kByte;
+    if (packed) cache_rows(cache, 528);
+    else {
+        require(cache, at::kBFloat16, 2);
+        TORCH_CHECK(cache.size(0) <= 1048576 && cache.size(1) == 512 &&
+                    uintptr_t(cache.const_data_ptr()) % 4 == 0, "invalid Nano draft cache");
+    }
+    TORCH_CHECK(rows <= 256 && q.size(1) == 16 && q.size(2) == 256 && uintptr_t(q.const_data_ptr()) % 4 == 0 &&
+                ids.size(0) == rows && splits >= 1 && splits <= 16 && ids.size(1) == splits * 128,
+                "invalid Nano sparse attention extent");
+    auto parts = at::empty({rows, splits, 16, 256}, q.options().dtype(at::kFloat));
+    auto lse = at::empty({rows, splits, 16}, parts.options());
+    auto y = at::empty(q.sizes(), q.options());
+    strata::nano::attend(q.const_data_ptr(), cache.const_data_ptr(), ids.const_data_ptr<int>(),
+                          parts.mutable_data_ptr<float>(), lse.mutable_data_ptr<float>(), y.mutable_data_ptr(),
+                          rows, splits, cache.size(0), packed, c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return {y, parts, lse};
+}
+
+Tensor attend(const Tensor& q, const Tensor& cache, const Tensor& ids) {
+    return std::get<0>(attention_parts(q, cache, ids));
+}
+
+void write_index(const Tensor& x, const Tensor& weight, const Tensor& bias, Tensor dst) {
+    require(x, at::kBFloat16, 2);
+    require(weight, at::kBFloat16, 1);
+    require(bias, at::kBFloat16, 1);
+    cache_rows(dst, 132);
+    TORCH_CHECK(x.size(1) == 128 && x.size(0) == dst.size(0) && weight.numel() == 128 && bias.numel() == 128,
+                "invalid Nano index key extent");
+    strata::nano::pack_cache(x.const_data_ptr(), weight.const_data_ptr(), bias.const_data_ptr(),
+                             dst.mutable_data_ptr<uint8_t>(), x.size(0), c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+void write_kv(const Tensor& x, Tensor dst) {
+    require(x, at::kBFloat16, 2);
+    cache_rows(dst, 528);
+    TORCH_CHECK(x.size(1) == 512 && x.size(0) == dst.size(0), "invalid Nano KV extent");
+    strata::nano::pack_cache(x.const_data_ptr(), nullptr, nullptr, dst.mutable_data_ptr<uint8_t>(),
+                             x.size(0), c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+Tensor unpack_index(const Tensor& x) {
+    cache_rows(x, 132);
+    auto y = at::empty({x.size(0), 128}, x.options().dtype(at::kFloat));
+    strata::nano::unpack_index(x.const_data_ptr<uint8_t>(), y.mutable_data_ptr<float>(),
+                               x.size(0), c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return y;
+}
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    module.def("write_index", &write_index);
+    module.def("write_kv", &write_kv);
+    module.def("unpack_index", &unpack_index);
+    module.def("attend", &attend);
+    module.def("attention_parts", &attention_parts);
     module.def("window", &window);
     module.def("quantize", &quantize);
     module.def("activate", &activate);

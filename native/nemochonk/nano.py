@@ -218,7 +218,12 @@ class Block:
         pos, end = runtime.position, runtime.position + count
         k, v = [self.linear(x, "attention.w" + s) for s in "kv"]
         kv = torch.cat((k, v), -1)
-        cache[pos:end] = kv[:count] if self.layer == -1 else pack_rows(kv)[:count]
+        if self.layer == -1:
+            cache[pos:end] = kv[:count]
+        elif self.ops:
+            self.ops.write_kv(kv[:count], cache[pos:end])
+        else:
+            cache[pos:end] = pack_rows(kv)[:count]
         p = "attention.indexer."
 
         def norm(z, name):
@@ -232,7 +237,8 @@ class Block:
 
         keys = self.linear(x, p + "wk")[:count]
         if self.tiled:
-            write_index(
+            save_index = self.ops.write_index if self.ops else write_index
+            save_index(
                 keys,
                 self.w[p + "k_norm.weight"],
                 self.w[p + "k_norm.bias"],
@@ -249,7 +255,7 @@ class Block:
             iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
             coeff = self.linear(x, p + "weights_proj").float() * (512**-0.5)
             keys_fp32 = (
-                unpack_index(index[:end])
+                (self.ops.unpack_index if self.ops else unpack_index)(index[:end])
                 if self.tiled
                 else unpack_rows(index[:end], 128)
             )
@@ -277,7 +283,10 @@ class Block:
                         .int()
                     )
             ids = torch.stack(selected)
-        result = attend(q[:count].view(count, 16, 256).contiguous(), cache[:end], ids)
+        attention = self.ops.attend if self.ops else attend
+        result = attention(
+            q[:count].view(count, 16, 256).contiguous(), cache[:end], ids
+        )
         return self.linear(
             F.pad(result.flatten(1), (0, 0, 0, len(x) - count)), "attention.wo"
         )

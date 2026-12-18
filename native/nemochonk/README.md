@@ -57,6 +57,7 @@ On Linux with SM120, build the extension in this directory with the Python inter
 PYTHON=$(command -v python) ./build_strata.sh --test
 python -u qualify_ops.py "$MODEL"
 python -u qualify_window.py
+python -u qualify_native_sparse.py
 python -u qualify_strata.py readback "$MODEL"
 python -u qualify_strata.py wide "$MODEL" "$HISTORY" "$OUT/comparison.json"
 python -u qualify_strata.py strata "$MODEL" "$HISTORY" "$OUT/comparison.json"
@@ -68,7 +69,7 @@ Use an existing private output directory with unused record and store paths. `HI
 
 Pass `strata` as the library argument to `server.py` or `bench.py`. For `qualify_long.py`, combine `--strata --wide` with `--graph` or `--graph-mtp`. The Python adapter validates the pinned release layout and absolute ranges. Strata's C++ checkpoint loader reads each shard in source order and places the packed experts and their scales in numeric expert order. DLPack views retain the device arena after the loader context exits. The target skips vision and MTP weights. Constructing a draft loads a separate arena. The runner retains the original trunk matrices alongside derived projection buffers, so budget for both. The long benchmark adds Strata arena bytes to the torch allocation and reservation counters. These counters exclude other CUDA overhead.
 
-The `strata` profile uses a 256-token prefill window. Its C++ extension launches the MXFP8 activation rounding, feed-forward activation, biased top-10 selection, packed routed projections, weighted expert reduction and Gated DeltaProduct window on the current CUDA stream. The recurrent kernel writes per-token rollback slots only during verification. The Python runner still schedules blocks, dense projections, residual streams, sparse attention and speculative decisions. Standalone C++ model execution and vision inference remain open.
+The `strata` profile uses a 256-token prefill window. Its C++ extension launches the MXFP8 activation rounding, feed-forward activation, biased top-10 selection, packed routed projections, weighted expert reduction, Gated DeltaProduct window, cache packing, index key expansion and sparse MQA on the current CUDA stream. The recurrent kernel writes per-token rollback slots only during verification. The Python runner still schedules blocks, dense projections, residual streams and speculative decisions. Index scoring and stable ranking still use PyTorch. The draft retains its original input projection rounding. Standalone C++ model execution and vision inference remain open.
 
 `qualify_ops.py` compares the native operators with the PyTorch and Triton arithmetic used by `wide`. It checks every finite BF16 pattern in grouped inputs, routing ties, all expert IDs on a target layer and the draft, both projections and combined routed outputs. Invalid expert IDs produce NaN rows and malformed tensor layouts raise errors. `qualify_window.py` compares the live recurrence, history, readout and every verifier slot against the Triton window. Both scripts report CUDA Graph replay times in microseconds. These operator tests complement the complete state comparison and process restart.
 
@@ -212,11 +213,15 @@ do
 done
 ```
 
+For Strata use a fresh directory and add `--strata` to both actions. To split the run, first write and read through 400000. Then run the writer with only 524288 and 1048544 as lengths and add `--resume-from 400000`. Read the last two lengths without the resume option. The writer verifies the saved continuation before extending it.
+
 Prefill time covers each input segment through its first greedy prediction. It excludes weight loading, capture and saving. The resident fork timer covers sharing the immutable image in the same process. The HTTP fork also performs authorization and durable bookkeeping. The resident restore timer includes copying the prefix back into the live workspace after advancing a different branch. GPU allocation and reservation peaks are cumulative PyTorch counters.
 
 ## Sparse attention and reference checks
 
-This revision uses Triton for target FP8 and draft BF16 sparse MQA. A partition covers 128 selected positions in two tiles. The kernel rounds unnormalized probabilities to BF16 before the value product and combines partition outputs using log-sum-exp weights. This changes floating-point results relative to the earlier FP32 softmax implementation. The execution digest includes nano_sparse.py. Keep a separate store for this build and recreate any required prefixes from authoritative inputs.
+The tiled path uses Triton for target FP8 and draft BF16 sparse MQA. The Strata extension implements both paths in CUDA. Each packed target row contains 512 E4M3 values and four FP32 scales. Each index row contains 128 E4M3 values and one FP32 scale. The draft retains BF16 KV rows. A partition covers 128 selected positions in two tiles. The kernel rounds unnormalized probabilities to BF16 before the value product and combines partition outputs using log-sum-exp weights. This changes floating-point results relative to the earlier FP32 softmax implementation. The execution digest includes nano_sparse.py. Keep a separate store for this build and recreate any required prefixes from authoritative inputs.
+
+Run `qualify_native_sparse.py` to check raw cache bytes, expanded keys, partition outputs, log-sum-exp values and merged outputs against the tiled implementation. It tests one through sixteen partitions and reports separate timings for one, four and 256 query rows.
 
 Set MISTRAL to a trusted checkout of mistral/Mistral5-NemoChonk-Preview at 16916ca8d880553d3fa46e40715654c1b6d2f2c3. The comparison scripts check the source hashes before loading the reference functions. They supply standalone imports to run those functions without starting the vLLM server.
 
@@ -224,6 +229,8 @@ Set MISTRAL to a trusted checkout of mistral/Mistral5-NemoChonk-Preview at 16916
 KERNELS="$MISTRAL/vllm/models/mistral/mistral_large5/nvidia"
 FLA="$MISTRAL/vllm/third_party/flash_linear_attention/ops"
 python -u qualify_sparse.py "$KERNELS"
+python -u qualify_sparse.py "$KERNELS" --profile strata
+# Use --profile strata for a store created with --strata.
 python -u qualify_index.py "$MODEL" "$MISTRAL" "$OUT/million/1048544" --capacity 1048576
 python -u qualify_index.py "$MODEL" "$MISTRAL" "$OUT/restart-store" --record "$OUT/restart.json"
 python -u qualify_draft.py "$MODEL" "$OUT/prompts.json" "$KERNELS" "$FLA"

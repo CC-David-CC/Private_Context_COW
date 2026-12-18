@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano Strata sparse attention
+
+Rebuild the opt-in SM120 extension for CUDA sparse MQA, KV cache packing
+and index key packing and expansion. The binary changes the execution
+identity. Start a fresh store and retain the old runtime and binary for
+previous checkpoints. HTTP and checkpoint formats remain unchanged.
+
 ## Nano Strata forward operators
 
 The opt-in `strata` profile now requires a rebuilt SM120 extension with

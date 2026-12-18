@@ -14,4 +14,9 @@ void combine(const void* down, const float* weights, void* out, int rows, cudaSt
 void gdp(const void* raw, int stride, const void* conv, const float* g, const float* beta,
          void* history, float* state, const void* gate, int gate_stride, const void* weight,
          void* mixed, void* out, void* hs, float* ss, int count, cudaStream_t stream);
+void attend(const void* q, const void* cache, const int* ids, float* parts, float* lse, void* output,
+            int rows, int splits, int capacity, bool packed, cudaStream_t stream);
+void pack_cache(const void* input, const void* weight, const void* bias, uint8_t* out, int count,
+                cudaStream_t stream);
+void unpack_index(const uint8_t* input, float* result, int count, cudaStream_t stream);
 } // namespace strata::nano

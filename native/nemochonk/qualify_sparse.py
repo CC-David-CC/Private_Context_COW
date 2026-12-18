@@ -48,7 +48,7 @@ def num_compute_units(index):
 
 
 @torch.inference_mode()
-def sweep(reference):
+def sweep(reference, attend=attend):
     torch.manual_seed(543)
 
     def rand(*shape):
@@ -129,6 +129,13 @@ if __name__ == "__main__":
     p.add_argument(
         "source", type=Path, help="Directory containing Mistral's sparse_mqa_triton.py"
     )
+    p.add_argument("--profile", choices=("wide", "strata"), default="wide")
     args = p.parse_args()
+    if args.profile == "strata":
+        import _nano_strata
+
+        attention = _nano_strata.attend
+    else:
+        attention = attend
     with tempfile.TemporaryDirectory() as tmp:
-        sweep(official(args.source, Path(tmp)))
+        sweep(official(args.source, Path(tmp)), attention)
