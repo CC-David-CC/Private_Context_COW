@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano Strata index scoring
+
+Rebuild the SM120 extension with cuBLAS and CUDA-enabled torch for FP32
+index scoring. The Strata execution identity now records the loaded
+cuBLAS version. Use a fresh store and retain the earlier runtime for old
+images. HTTP and checkpoint layouts remain unchanged.
+
 ## Nano Strata sparse selection
 
 The SM120 extension now includes causal sparse selection with stable tie

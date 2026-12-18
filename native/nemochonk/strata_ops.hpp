@@ -4,6 +4,8 @@
 #include <cstdint>
 
 namespace strata::nano {
+void reduce_index(const float* dots, const float* weights, float* rank, int rows, int length,
+                  cudaStream_t stream);
 size_t selection_bytes(int rows, int cols);
 cudaError_t select_prefix(const float* rank, int* out, void* tmp, int rows, int cols, cudaStream_t stream);
 void read_streams(const void* streams, const float* logits, const void* weight, void* out,
@@ -25,5 +27,6 @@ void attend(const void* q, const void* cache, const int* ids, float* parts, floa
             int rows, int splits, int capacity, bool packed, cudaStream_t stream);
 void pack_cache(const void* input, const void* weight, const void* bias, uint8_t* out, int count,
                 cudaStream_t stream);
+void round_query(const void* input, float* output, int heads, cudaStream_t stream);
 void unpack_index(const uint8_t* input, float* result, int count, cudaStream_t stream);
 } // namespace strata::nano

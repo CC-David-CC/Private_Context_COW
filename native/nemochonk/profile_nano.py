@@ -73,6 +73,11 @@ def identities(root, library, capacity):
     def fingerprint(obj):
         return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
 
+    if str(library) == "strata":
+        import _nano_strata
+
+        contract["cublas"] = _nano_strata.blas_version()
+
     release = {name: contract["files"][name] for name in release_names}
     return fingerprint(release), fingerprint(contract)
 

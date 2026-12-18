@@ -148,3 +148,29 @@ cudaError_t select_prefix(const float* rank, int* out, void* tmp, int rows, int 
     return cudaGetLastError();
 }
 } // namespace strata::nano
+
+namespace strata::nano {
+namespace {
+// Preserve the four rounded products and left-to-right sum of the FP32
+// reference. Each block reads adjacent positions from the same query.
+__global__ void reduce_heads(const float* dots, const float* weights, float* rank, int length) {
+    const int col = blockIdx.x * blockDim.x + threadIdx.x;
+    if (col >= length) return;
+    const int row = blockIdx.y;
+    float sum = 0;
+    #pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const int head = row * 4 + i;
+        const float dot = dots[head * length + col];
+        const float value = dot < 0.f ? 0.f : dot;
+        sum = __fadd_rn(sum, __fmul_rn(value, weights[head]));
+    }
+    rank[row * length + col] = sum;
+}
+} // namespace
+
+void reduce_index(const float* dots, const float* weights, float* rank, int rows, int length,
+                  cudaStream_t stream) {
+    reduce_heads<<<dim3((length + 255) / 256, rows), 256, 0, stream>>>(dots, weights, rank, length);
+}
+} // namespace strata::nano

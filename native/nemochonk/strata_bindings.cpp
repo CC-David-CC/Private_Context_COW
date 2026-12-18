@@ -1,6 +1,8 @@
 // Allocate outputs with torch's graph-aware allocator and launch on the active stream.
+#include <algorithm>
 #include <torch/csrc/utils/pybind.h>
 #include <ATen/ops/empty.h>
+#include <ATen/cuda/CUDAContextLight.h>
 #include <ATen/ops/zeros.h>
 #include <pybind11/stl.h>
 #include <c10/cuda/CUDAException.h>
@@ -208,6 +210,79 @@ Tensor unpack_index(const Tensor& x) {
     return y;
 }
 
+int blas_version() {
+    int version = 0;
+    TORCH_CHECK(cublasGetVersion(at::cuda::getCurrentCUDABlasHandle(), &version) == CUBLAS_STATUS_SUCCESS,
+                "Nano could not identify cuBLAS");
+    return version;
+}
+
+Tensor round_query(const Tensor& raw) {
+    require(raw, at::kBFloat16, 2);
+    TORCH_CHECK(raw.size(0) <= 256 && raw.size(1) == 512, "invalid Nano query extent");
+    auto y = at::empty({raw.size(0), 4, 128}, raw.options().dtype(at::kFloat));
+    strata::nano::round_query(raw.const_data_ptr(), y.mutable_data_ptr<float>(), raw.size(0) * 4,
+                              c10::cuda::getCurrentCUDAStream());
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return y;
+}
+
+// Prefix lengths grow on each step. Round workspace capacity up to a power
+// of two while preserving the exact live matrix dimensions passed to cuBLAS.
+int score_capacity(int length) {
+    int capacity = 4096;
+    while (capacity < length) capacity *= 2;
+    return capacity;
+}
+
+Tensor rank_index(const Tensor& query, const Tensor& weights, const Tensor& packed, int active,
+                  bool return_scores) {
+    require(query, at::kFloat, 3);
+    require(weights, at::kFloat, 2);
+    cache_rows(packed, 132);
+    const int length = packed.size(0);
+    TORCH_CHECK(query.size(0) <= 256 && query.size(1) == 4 && query.size(2) == 128 &&
+                weights.size(0) == query.size(0) && weights.size(1) == 4 &&
+                length > 2048 && active > 0 && active <= query.size(0) &&
+                (active == query.size(0) || query.size(0) == 4), "invalid Nano index scoring extent");
+    const int rows = query.size(0);
+    const int capacity = score_capacity(length);
+    // A window crossing 2048 uses the original single GEMM shape.
+    const int limit = length <= 8192 ? 128 : length <= 65536 ? 64 : length <= 196608 ? 32 : 16;
+    const int tile = length - active < 2048 ? rows : std::min(rows, limit);
+    TORCH_CHECK(!return_scores || rows <= tile, "invalid Nano score diagnostic extent");
+    auto keys = at::empty({capacity, 128}, query.options());
+    auto dots = at::empty({tile * 4, capacity}, query.options());
+    auto rank = at::empty({tile, capacity}, query.options());
+    auto result = at::empty({active, 2048}, query.options().dtype(at::kInt));
+    auto bytes = static_cast<int64_t>(strata::nano::selection_bytes(tile, capacity));
+    auto scratch = at::empty({bytes}, query.options().dtype(at::kByte));
+    auto stream = c10::cuda::getCurrentCUDAStream();
+    auto handle = at::cuda::getCurrentCUDABlasHandle();
+    strata::nano::unpack_index(packed.const_data_ptr<uint8_t>(), keys.mutable_data_ptr<float>(), length, stream);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    const float one = 1.f, zero = 0.f;
+    for (int start = 0; start < rows; start += tile) {
+        const int count = std::min(tile, rows - start);
+        const int cols = length - rows + start + count;
+        // Row-major Q @ K.T is column-major K.T @ Q. Never enable TF32.
+        const auto status = cublasGemmEx(handle, CUBLAS_OP_T, CUBLAS_OP_N, cols, count * 4, 128,
+                                        &one, keys.const_data_ptr(), CUDA_R_32F, 128,
+                                        query.const_data_ptr<float>() + start * 512, CUDA_R_32F, 128,
+                                        &zero, dots.mutable_data_ptr(), CUDA_R_32F, cols,
+                                        CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+        TORCH_CHECK(status == CUBLAS_STATUS_SUCCESS, "Nano FP32 index GEMM failed: ", int(status));
+        strata::nano::reduce_index(dots.const_data_ptr<float>(), weights.const_data_ptr<float>() + start * 4,
+                                   rank.mutable_data_ptr<float>(), count, cols, stream);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+        if (return_scores) return rank.view({-1}).narrow(0, 0, rows * cols).view({rows, cols});
+        C10_CUDA_CHECK(strata::nano::select_prefix(rank.const_data_ptr<float>(),
+                       result.mutable_data_ptr<int>() + start * 2048, scratch.mutable_data_ptr(),
+                       std::min(count, active - start), cols, stream));
+    }
+    return result;
+}
+
 Tensor select_prefix(const Tensor& scores) {
     require(scores, at::kFloat, 2);
     const auto rows = scores.size(0), cols = scores.size(1);
@@ -264,6 +339,9 @@ Tensor wide_write(const Tensor& s, const Tensor& update, const Tensor& write, co
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    module.def("blas_version", &blas_version);
+    module.def("round_query", &round_query);
+    module.def("rank_index", &rank_index);
     module.def("select_prefix", &select_prefix);
     module.def("wide_read", &wide_read);
     module.def("wide_write", &wide_write);

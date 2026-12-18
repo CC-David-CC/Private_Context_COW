@@ -49,7 +49,7 @@ def unpack_rows(rows, size):
     return (data.unflatten(1, (-1, 128)) * scale[..., None]).flatten(1)
 
 
-def ranked_prefix(iq, coeff, keys, pos, count, ops=None):
+def ranked_prefix(iq, coeff, keys, pos, count):
     """Keep stable tie order and bound the long-prefix sort workspace."""
     tile = (
         128
@@ -66,9 +66,6 @@ def ranked_prefix(iq, coeff, keys, pos, count, ops=None):
         length = pos + stop
         scores = (iq[start:stop] @ keys[:length].T).relu_()
         rank = (scores * coeff[start:stop, :, None]).sum(1)
-        if ops:
-            selected.append(ops.select_prefix(rank))
-            continue
         # Each row can see its own key and all earlier keys. Stable sort
         # breaks equal scores by original position, including all-zero rows.
         rows = stop - start
@@ -256,28 +253,32 @@ class Block:
         q = self.linear(x, "attention.wq")
         batched = count > 4 and pos >= 2048 and self.tiled
         if end > 2048:
-            iq = self.linear(norm(x, "q_input_norm"), p + "wq_b").reshape(-1, 128)
-            iq = unpack_rows(pack_rows(iq, 1e-10), 128).view(-1, 4, 128)
+            raw = self.linear(norm(x, "q_input_norm"), p + "wq_b")
             coeff = self.linear(x, p + "weights_proj").float() * (512**-0.5)
-            keys_fp32 = (
-                (self.ops.unpack_index if self.ops else unpack_index)(index[:end])
-                if self.tiled
-                else unpack_rows(index[:end], 128)
-            )
-            if batched:
-                ids = ranked_prefix(iq, coeff, keys_fp32, pos, count, self.ops)
+            if self.ops:
+                iq = self.ops.round_query(raw)
+                ids = self.ops.rank_index(iq, coeff, index[:end], count, False)
             else:
-                scores = (iq @ keys_fp32.T).relu()
-                rank = (scores * coeff[..., None]).sum(1)
-            del keys_fp32
+                iq = unpack_rows(pack_rows(raw.reshape(-1, 128), 1e-10), 128).view(
+                    -1, 4, 128
+                )
+                keys_fp32 = (
+                    unpack_index(index[:end])
+                    if self.tiled
+                    else unpack_rows(index[:end], 128)
+                )
+                if batched:
+                    ids = ranked_prefix(iq, coeff, keys_fp32, pos, count)
+                else:
+                    scores = (iq @ keys_fp32.T).relu()
+                    rank = (scores * coeff[..., None]).sum(1)
+                del keys_fp32
         width = min(2048, max(128, 1 << (end - 1).bit_length()))
         cols = torch.arange(width, device=q.device, dtype=torch.int32)
         if end <= 2048:
             lengths = pos + 1 + torch.arange(count, device=q.device)
             ids = torch.where(cols[None, :] < lengths[:, None], cols, -1)
-        elif not batched and self.ops:
-            ids = self.ops.select_prefix(rank[:count])
-        elif not batched:
+        elif not batched and not self.ops:
             selected = []
             for j in range(count):
                 length = pos + j + 1

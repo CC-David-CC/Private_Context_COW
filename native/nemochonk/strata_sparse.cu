@@ -289,6 +289,24 @@ __global__ void pack(const bf* input, const bf* weight, const bf* bias, unsigned
     }
 }
 
+// The query is already projected. Preserve a separate power-of-two E4M3
+// scale per head without writing and rereading a temporary packed cache.
+__global__ void query_round(const bf* input, float* output) {
+    const int base = blockIdx.x * 128 + threadIdx.x * 4;
+    float peak = 1e-10f, v[4];
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        v[j] = float(input[base + j]);
+        peak = fmaxf(peak, fabsf(v[j]));
+    }
+    peak = __int_as_float(__reduce_max_sync(full, __float_as_int(peak)));
+    const float ratio = __fdiv_rn(peak, 448.f);
+    const float scale = __uint_as_float((__float_as_uint(ratio) + 0x7fffff) & 0x7f800000);
+    #pragma unroll
+    for (int j = 0; j < 4; ++j)
+        output[base + j] = __fmul_rn(float(__nv_fp8_e4m3(__fdiv_rn(v[j], scale))), scale);
+}
+
 __global__ void unpack(const unsigned char* bytes, float* result, int count) {
     const int row = blockIdx.x * 4 + threadIdx.x / 32;
     const int col = (threadIdx.x % 32) * 4;
@@ -308,6 +326,10 @@ void pack_cache(const void* input, const void* weight, const void* bias, uint8_t
                                             static_cast<const bf*>(bias), out);
     else
         pack<false><<<count * 4, 32, 0, stream>>>(static_cast<const bf*>(input), nullptr, nullptr, out);
+}
+
+void round_query(const void* input, float* output, int heads, cudaStream_t stream) {
+    query_round<<<heads, 32, 0, stream>>>(static_cast<const bf*>(input), output);
 }
 
 void unpack_index(const uint8_t* input, float* result, int count, cudaStream_t stream) {

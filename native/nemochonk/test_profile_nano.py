@@ -39,8 +39,13 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
     graph_release, graph_id = profile_nano.identities(root, "graph", 32768)
     wide_id = profile_nano.execution_id(root, "wide", 32768)
 
-    def strata_id(binary):
+    def strata_id(binary, version=1):
         with monkeypatch.context() as m:
+            m.setitem(
+                sys.modules,
+                "_nano_strata",
+                SimpleNamespace(blas_version=lambda: version),
+            )
             m.setattr(
                 profile_nano,
                 "digest",
@@ -51,6 +56,7 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
             return profile_nano.execution_id(root, "strata", 32768)
 
     assert strata_id("a" * 64) not in (wide_id, strata_id("b" * 64))
+    assert strata_id("a" * 64) != strata_id("a" * 64, 2)
     assert wide_id not in (identity, triton_id, graph_id)
     assert graph_release == release and graph_id not in (triton_id, identity)
     assert profile_nano.execution_id(root, "graph", 409600) != graph_id
