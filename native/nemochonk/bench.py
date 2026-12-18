@@ -28,7 +28,8 @@ def main():
         prompts = json.load(f)
     model = Nano(args.model, args.library)
     draft = Draft(model, args.model)
-    print("loaded", torch.cuda.memory_allocated(), torch.cuda.mem_get_info())
+    arenas = model.arena_bytes + draft.arena_bytes
+    print("loaded", arenas + torch.cuda.memory_allocated(), torch.cuda.mem_get_info())
     for mode in (None, draft):
         print("warmup", bool(mode), generate(model, prompts[0]["ids"], 12, mode))
     from test_mtp import check_boundaries
@@ -71,7 +72,7 @@ def main():
 
                 if not compare_windows(model, prompt["ids"], pair[0][:-1]):
                     raise AssertionError("verification state or logit mismatch")
-    print("peak", torch.cuda.max_memory_allocated())
+    print("peak", arenas + torch.cuda.max_memory_allocated())
 
 
 if __name__ == "__main__":

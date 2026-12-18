@@ -53,7 +53,12 @@ def run(args, ids):
     def factory(gpu):
         torch.cuda.set_device(gpu)
         api = open_model(
-            args.root, "wide", args.store, draft=True, serving=True, capacity=409600
+            args.root,
+            args.profile,
+            args.store,
+            draft=True,
+            serving=True,
+            capacity=409600,
         )
         models.append(api)
         serialize = api.backend.serialize
@@ -126,6 +131,7 @@ def main():
     parser.add_argument("history", type=Path, help="JSON array of token IDs")
     parser.add_argument("store", type=Path)
     parser.add_argument("record", type=Path)
+    parser.add_argument("--profile", choices=("wide", "strata"), default="wide")
     args = parser.parse_args()
     ids = json.loads(args.history.read_text())
     if not isinstance(ids, list) or not 2 <= len(ids) <= 409566:

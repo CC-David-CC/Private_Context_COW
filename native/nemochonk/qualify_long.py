@@ -89,6 +89,7 @@ def write(session, folder, prompts, lengths, resume_from=None):
         session.publish()
         capture_ms = (synced() - end) * 1000
         ids.extend(generated)
+        arenas = session.model.arena_bytes + getattr(session.draft, "arena_bytes", 0)
         record = {
             "prefix": length,
             "tokens": generated,
@@ -100,13 +101,14 @@ def write(session, folder, prompts, lengths, resume_from=None):
             "resident_fork_ns": fork_ns,
             "save_seconds": save_seconds,
             "verified_rows": session.last_target_rows,
-            "reserved_gpu": torch.cuda.max_memory_reserved(),
+            "strata_bytes": arenas,
+            "reserved_gpu": arenas + torch.cuda.max_memory_reserved(),
             "prefix_capture_ms": prefix_capture_ms,
             "capture_ms": capture_ms,
             "tps": len(generated) / elapsed,
             "serialized": len(image),
             "storage": storage_bytes(image, session.current),
-            "peak_gpu": torch.cuda.max_memory_allocated(),
+            "peak_gpu": arenas + torch.cuda.max_memory_allocated(),
         }
         (path / "result.json").write_text(json.dumps(record))
         print("write", json.dumps(record), flush=True)
@@ -189,6 +191,11 @@ def main():
         action="store_true",
         help="use 256-row graph prefill with --graph or --graph-mtp",
     )
+    parser.add_argument(
+        "--strata",
+        action="store_true",
+        help="use native Strata weight placement with --wide",
+    )
     parser.add_argument("--capacity", type=int, default=409600)
     args = parser.parse_args()
     limit = 1048576 if args.wide else 409600
@@ -198,6 +205,8 @@ def main():
         args.lengths
     ):
         parser.error("supply strictly increasing prefix lengths")
+    if args.strata and not args.wide:
+        parser.error("--strata requires --wide")
     if args.wide and not (args.graph or args.graph_mtp):
         parser.error("--wide requires --graph or --graph-mtp")
     if args.graph and args.graph_mtp:
@@ -213,7 +222,7 @@ def main():
     torch.set_float32_matmul_precision("highest")
     mode = "graph" if args.graph or args.graph_mtp else "triton"
     if args.wide:
-        mode = "wide"
+        mode = "strata" if args.strata else "wide"
     profile = execution_id(args.root, mode, args.capacity)
     print("execution", profile, flush=True)
     model = Nano(args.root, mode, args.capacity)

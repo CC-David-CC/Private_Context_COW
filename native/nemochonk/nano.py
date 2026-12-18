@@ -321,14 +321,16 @@ class Nano:
     def __init__(self, root, library, capacity=32768):
         if torch.cuda.get_device_capability() != (12, 0):
             raise ValueError("Nano requires SM120")
-        limit = 1048576 if str(library) == "wide" else 409600
+        self.strata = str(library) == "strata"
+        wide = self.strata or str(library) == "wide"
+        limit = 1048576 if wide else 409600
         if type(capacity) is not int or not 1 <= capacity <= limit:
             raise ValueError(f"expected sequence capacity from 1 to {limit}")
         self.capacity = capacity
         self.trace = None
         self.staging = None
-        graph = str(library) in ("graph", "wide")
-        self.prefill_width = 256 if str(library) == "wide" else 4
+        graph = wide or str(library) == "graph"
+        self.prefill_width = 256 if wide else 4
         self.tiled = graph or str(library) == "triton"
         if not self.tiled:
             self.step = C.CDLL(str(Path(library).resolve())).nano_gdp_step
@@ -336,7 +338,13 @@ class Nano:
             self.step.restype = C.c_int
         self.blocks = []
         self.cache = {}
-        with Release(root) as r:
+        loader = Release
+        if self.strata:
+            from strata_release import StrataRelease
+
+            loader = StrataRelease
+        with loader(root) as r:
+            self.arena_bytes = getattr(r, "arena_bytes", 0)
             if capacity > r.config["max_position_embeddings"]:
                 raise ValueError("sequence capacity exceeds the checkpoint limit")
             pattern = r.config["hybrid_layer_pattern"]

@@ -32,7 +32,7 @@ def assert_same(actual, expected):
         )
 
 
-def measure(s, ids, folder):
+def measure(s, ids, folder, arenas):
     root = s.feed(ids)
     pre = checksum(root)
     original = root.fork()
@@ -86,7 +86,8 @@ def measure(s, ids, folder):
                 "fork_us": fork_us,
                 "restore_ms": restore_ms,
                 "resume": "byte-identical",
-                "live_gpu_bytes": torch.cuda.memory_allocated(),
+                "live_gpu_bytes": arenas + torch.cuda.memory_allocated(),
+                "strata_bytes": arenas,
             }
         )
     )
@@ -111,8 +112,9 @@ def main():
     # Exercise partial pages after a full shared page.
     ids = ids[:1] + ids[1:] * 2
     with tempfile.TemporaryDirectory() as tmp:
-        ordinary, la = measure(Session(m, None, profile), ids, Path(tmp))
-        speculative, lb = measure(Session(m, d, profile), ids, Path(tmp))
+        arenas = m.arena_bytes + d.arena_bytes
+        ordinary, la = measure(Session(m, None, profile), ids, Path(tmp), arenas)
+        speculative, lb = measure(Session(m, d, profile), ids, Path(tmp), arenas)
         print(
             "paired greedy IDs",
             ordinary == speculative,

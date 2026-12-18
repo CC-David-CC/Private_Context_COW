@@ -38,13 +38,15 @@ def identities(root, library, capacity):
             "continuation.py",
         )
     ]
-    if str(library) in ("graph", "wide"):
+    if str(library) in ("graph", "wide", "strata"):
         files.append(folder / "nano_graph.py")
+    if str(library) == "strata":
+        files.extend([folder / "strata_release.py", folder / "_nano_strata.so"])
     gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
     contract = {
         "files": {f.name: digest(f) for f in files},
         "cuda_module": str(library)
-        if str(library) in ("triton", "graph", "wide")
+        if str(library) in ("triton", "graph", "wide", "strata")
         else digest(library),
         "device": [gpu.name, gpu.major, gpu.minor, gpu.multi_processor_count],
         "torch": torch.__version__,

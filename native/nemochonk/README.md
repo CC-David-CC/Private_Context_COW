@@ -49,6 +49,25 @@ do
 done
 ```
 
+## Opt-in Strata GPU weight loading
+
+On Linux with SM120, build the extension in this directory with the Python interpreter used for inference. Set `CUDA_HOME` to the toolkit directory. The build uses the Python development headers and the pybind11 and DLPack headers shipped with torch. The optional test runs on CUDA with a tiny generated fixture. It checks both checkpoint range formats, including rejection of missing or misaligned scales, overlapping ranges and mismatched format versions.
+
+```sh
+PYTHON=$(command -v python) ./build_strata.sh --test
+python -u qualify_strata.py readback "$MODEL"
+python -u qualify_strata.py wide "$MODEL" "$HISTORY" "$OUT/comparison.json"
+python -u qualify_strata.py strata "$MODEL" "$HISTORY" "$OUT/comparison.json"
+python -u qualify_restart.py write "$MODEL" "$HISTORY" "$OUT/strata-store" "$OUT/strata.json" --profile strata
+python -u qualify_restart.py read "$MODEL" "$HISTORY" "$OUT/strata-store" "$OUT/strata.json" --profile strata
+```
+
+Use an existing private output directory with unused record and store paths. `HISTORY` is a JSON token array of length 257 through 32,736 for this comparison. The readback test checks every source tensor, including vision weights. The next two processes compare all named state tensors, full logits and 32 greedy tokens for ordinary and MTP decoding. Each profile also replays its own continuation from a resident checkpoint. The PCC restart pair checks durable state, streaming, sibling isolation and prefix reuse.
+
+Pass `strata` as the library argument to `server.py` or `bench.py`. For `qualify_long.py`, combine `--strata --wide` with `--graph` or `--graph-mtp`. The Python adapter validates the pinned release layout and absolute ranges. Strata's C++ checkpoint loader reads each shard in source order and places the packed experts and their scales in numeric expert order. DLPack views retain the device arena after the loader context exits. The target skips vision and MTP weights. Constructing a draft loads a separate arena. The runner retains the original trunk matrices alongside derived projection buffers, so budget for both. The long benchmark adds Strata arena bytes to the torch allocation and reservation counters. These counters exclude other CUDA overhead.
+
+This path uses the same PyTorch and Triton forward operations and 256-token prefill schedule as `wide`. Standalone C++ model execution and vision inference remain open. The compiled extension is part of the execution fingerprint. Keep the exact binary with the build for restore, and use a fresh store if the identity changes. Stop the worker before rebuilding.
+
 ## Inspect the release
 
 For mistralai/NemoChonk-Nano-95B-A7B-Preview at 9cd610c3f4de49ebdaed5ca745acee74757713d6, run the following from this directory with mistral-common 2.0.0rc1 and NumPy in the tokenizer environment. Use an unused output directory outside the repository.
@@ -173,7 +192,7 @@ echo '{"messages":[{"role":"user","content":"What is 2 + 2?"}],"reasoning_effort
     "$TOKENIZER_PYTHON" chat.py "$MODEL" 8765 example --limit 256
 ```
 
-The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph` or `wide` and a fresh store. The PCC service maximum is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
+The service uses one worker. The factory accepts a keyword argument `capacity`. The launcher and chat client accept `--capacity` and default to 32,768. For longer experimental sequences pass the same value to both, use `triton`, `graph`, `wide` or `strata` and a fresh store. The PCC service maximum is 409,600 tokens including generation. Capacity is part of the execution identity. The HTTP service and standalone long-context tests have separate qualification scopes. The default pool budgets are 512 MiB of RAM and 4 GiB of disk. For 400K checkpoints pass `--long-pool` to the server for budgets of 26 GiB of host RAM and 14 GiB of disk. Allow additional free space for the PCC disk reserve. The model workspace and GPU images consume separate device memory. This launcher does not enable the text HTTP routes, OpenAI compatibility, grammar constraints, training, vision, cache transfer or BranchWrite.
 
 ## Standalone full-length check
 

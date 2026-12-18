@@ -1,5 +1,14 @@
 # PCC interface change record
 
+## Nano Strata checkpoint loading
+
+The Nano launcher accepts the opt-in `strata` library argument on Linux SM120.
+The Strata checkpoint loader accepts `strata-nano-ranges-v1` only through
+the explicit Nano constructor. The original constructor still requires
+`strata-checkpoint-ranges-v1`. The HTTP and hybrid checkpoint formats stay
+unchanged. Use separate stores for distinct execution identities. The new
+profile includes the compiled GPU loader in its identity.
+
 ## Nano sparse index and standalone capacity
 
 Tiled Nano profiles now normalize and quantize index keys in one GPU

@@ -11,7 +11,14 @@ from weights import Release
 class Draft:
     def __init__(self, model, root):
         self.target = model
-        with Release(root) as r:
+        if model.strata:
+            from strata_release import StrataRelease
+
+            release = StrataRelease(root, part="draft")
+        else:
+            release = Release(root)
+        with release as r:
+            self.arena_bytes = getattr(r, "arena_bytes", 0)
             spec = r.config["mtp"]
             if (
                 spec["n_layers"],

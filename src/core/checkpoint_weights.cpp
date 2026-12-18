@@ -45,7 +45,13 @@ uint64_t read_u64(std::istream& row) {
     return number;
 }
 
-std::pair<SourceDType, uint64_t> dtype_of(const std::string& dtype) {
+std::pair<SourceDType, uint64_t> dtype_of(const std::string& dtype, bool nano) {
+    if (nano) {
+        if (dtype == "MXFP4_PAIR") return {SourceDType::MxFp4Pair, 1};
+        if (dtype == "E8M0") return {SourceDType::E8M0, 1};
+        if (dtype == "MX_BF16") return {SourceDType::MxBf16, 2};
+        if (dtype != "BF16" && dtype != "F32") throw std::runtime_error("unsupported Nano dtype " + dtype);
+    }
     if (dtype == "BF16") return {SourceDType::Bf16, 2};
     if (dtype == "F8_E4M3") return {SourceDType::Fp8E4M3, 1};
     if (dtype == "F32") return {SourceDType::F32, 4};
@@ -56,9 +62,10 @@ std::pair<SourceDType, uint64_t> dtype_of(const std::string& dtype) {
 using Tensors = std::map<std::string, CheckpointTensor>;
 using Shards = std::map<std::filesystem::path, std::vector<CheckpointTensor*>>;
 
-void read_plan(const std::filesystem::path& directory, std::istream& plan, Tensors& tensors, Shards& shards) {
+void read_plan(const std::filesystem::path& directory, std::istream& plan, Tensors& tensors, Shards& shards,
+               std::vector<CheckpointTensor*>* order) {
     std::string line;
-    if (!std::getline(plan, line) || line != "strata-checkpoint-ranges-v1") {
+    if (!std::getline(plan, line) || line != (order ? "strata-nano-ranges-v1" : "strata-checkpoint-ranges-v1")) {
         throw std::runtime_error("unrecognized checkpoint range plan");
     }
     while (std::getline(plan, line)) {
@@ -70,6 +77,7 @@ void read_plan(const std::filesystem::path& directory, std::istream& plan, Tenso
             (tier != "device" && tier != "file" && tier != "host")) {
             throw std::runtime_error("invalid checkpoint range " + name);
         }
+        if (order && tier != "device") throw std::runtime_error("Nano requires device placement");
         CheckpointTensor tensor;
         tensor.file = directory / relative;
         tensor.offset = read_u64(row);
@@ -77,7 +85,7 @@ void read_plan(const std::filesystem::path& directory, std::istream& plan, Tenso
         if (tier == "host") tensor.placement = CheckpointPlacement::Host;
         const auto rank = read_u64(row);
         if (rank > max_rank) throw std::runtime_error("rank exceeds checkpoint range limit for " + name);
-        const auto [format, element_bytes] = dtype_of(dtype);
+        const auto [format, element_bytes] = dtype_of(dtype, order != nullptr);
         tensor.dtype = format;
         tensor.bytes = element_bytes;
         for (uint64_t dim = 0; dim < rank; ++dim) {
@@ -92,14 +100,41 @@ void read_plan(const std::filesystem::path& directory, std::istream& plan, Tenso
         if (!(row >> tensor.scale) || (row >> extra)) throw std::runtime_error("invalid scale reference for " + name);
         const auto [entry, inserted] = tensors.emplace(name, std::move(tensor));
         if (!inserted) throw std::runtime_error("duplicate checkpoint range " + name);
+        if (order) order->push_back(&entry->second);
         shards[entry->second.file].push_back(&entry->second);
     }
     if (!plan.eof() || tensors.empty()) throw std::runtime_error("empty or unreadable checkpoint range plan");
 }
 
-void check_scales(const Tensors& tensors) {
+void check_scales(const Tensors& tensors, bool nano) {
     for (const auto& [name, tensor] : tensors) {
         const auto [block_rows, block_cols] = tensor.scale_block;
+        const bool packed = tensor.dtype == SourceDType::MxFp4Pair;
+        if (packed || tensor.dtype == SourceDType::MxBf16) {
+            // Shapes follow the source bytes for packed pairs. Each exponent
+            // covers 32 logical values, hence 16 packed columns.
+            const uint64_t stride = packed ? 16 : 32;
+            const auto scale = tensors.find(tensor.scale);
+            if (!name.ends_with(".weight") || tensor.shape.size() != 2 ||
+                block_rows != 1 || block_cols != 32 || tensor.shape[1] % stride ||
+                tensor.scale != (packed ? name + "_scale" : name.substr(0, name.size() - 6) + "qscale_weight") ||
+                scale == tensors.end() ||
+                scale->second.dtype != (packed ? SourceDType::E8M0 : SourceDType::F32) ||
+                scale->second.shape != std::vector<uint64_t>{tensor.shape[0], tensor.shape[1] / stride})
+                throw std::runtime_error("invalid Nano scale for " + name);
+            continue;
+        }
+        if (nano && name.ends_with(".qscale_weight")) {
+            const auto weight = tensors.find(name.substr(0, name.size() - 13) + "weight");
+            if (weight == tensors.end() || weight->second.dtype != SourceDType::MxBf16)
+                throw std::runtime_error("orphan Nano trunk scale " + name);
+        }
+        if (tensor.dtype == SourceDType::E8M0) {
+            auto weight = tensors.find(name.substr(0, name.size() - 6));
+            if (!name.ends_with(".weight_scale") || weight == tensors.end() ||
+                weight->second.dtype != SourceDType::MxFp4Pair)
+                throw std::runtime_error("orphan Nano exponent " + name);
+        }
         if (tensor.dtype != SourceDType::Fp8E4M3) {
             if (tensor.scale != "-" || block_rows || block_cols) throw std::runtime_error("unexpected scale for " + name);
             continue;
@@ -158,10 +193,20 @@ void CheckpointWeights::FreeManaged::operator()(char* address) const noexcept {
 
 CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std::istream& plan,
                                      int device, uint64_t reserve_bytes, bool verify_uploads,
-                                     const CheckpointUploadFormat& format) {
+                                     const CheckpointUploadFormat& format)
+    : CheckpointWeights(directory, plan, device, reserve_bytes, verify_uploads, format, false) {}
+
+CheckpointWeights::CheckpointWeights(NanoRanges, const std::filesystem::path& directory,
+                                     std::istream& plan, int device, uint64_t reserve_bytes, bool verify_uploads)
+    : CheckpointWeights(directory, plan, device, reserve_bytes, verify_uploads, {}, true) {}
+
+CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std::istream& plan,
+                                     int device, uint64_t reserve_bytes, bool verify_uploads,
+                                     const CheckpointUploadFormat& format, bool nano) {
     Shards shards;
-    read_plan(directory, plan, tensors_, shards);
-    check_scales(tensors_);
+    std::vector<CheckpointTensor*> order;
+    read_plan(directory, plan, tensors_, shards, nano ? &order : nullptr);
+    check_scales(tensors_, nano);
     std::map<const CheckpointTensor*, CheckpointUpload> transforms;
     for (auto& [name, tensor] : tensors_) {
         if (tensor.placement == CheckpointPlacement::File) continue;
@@ -175,7 +220,15 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
         tensor.storage_bytes = upload.bytes;
         transforms.emplace(&tensor, std::move(upload));
     }
-    const auto sizes = check_ranges(shards);
+    auto sizes = check_ranges(shards);
+    if (nano) {
+        // Source reads stay sequential. Destination order groups all experts
+        // of each projection into one contiguous kernel argument.
+        const auto pad = (alignment - sizes.device % alignment) % alignment;
+        if (pad > std::numeric_limits<size_t>::max() - sizes.device)
+            throw std::runtime_error("Nano arena size overflow");
+        sizes.device += pad;
+    }
     const auto info = device_info(device);
     if (reserve_bytes > info.free_bytes || sizes.device > info.free_bytes - reserve_bytes) {
         throw std::runtime_error("checkpoint placement requires " + std::to_string(sizes.device) +
@@ -211,6 +264,7 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
 #endif
     }
     arena_ = std::make_unique<DeviceArena>(sizes.device, device);
+    for (auto* tensor : order) tensor->device_data = arena_->alloc(tensor->storage_bytes, alignment);
     uint64_t host_used = 0;
     std::vector<char> staging(staging_bytes);
     std::vector<char> converted;
@@ -221,7 +275,9 @@ CheckpointWeights::CheckpointWeights(const std::filesystem::path& directory, std
             if (tensor->placement == CheckpointPlacement::File) continue;
             const bool host = tensor->placement == CheckpointPlacement::Host;
             char* target;
-            if (host) {
+            if (nano) {
+                target = static_cast<char*>(const_cast<void*>(tensor->device_data));
+            } else if (host) {
                 host_used += (alignment - host_used % alignment) % alignment;
                 target = host_arena_.get() + host_used;
                 host_used += tensor->storage_bytes;

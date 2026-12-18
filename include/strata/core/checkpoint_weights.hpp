@@ -13,7 +13,7 @@
 
 namespace strata::core {
 
-enum class SourceDType { Bf16, Fp8E4M3, F32, I64 };
+enum class SourceDType { Bf16, Fp8E4M3, F32, I64, MxBf16, MxFp4Pair, E8M0 };
 enum class CheckpointPlacement { File, Device, Host };
 
 struct CheckpointTensor {
@@ -46,6 +46,11 @@ public:
                       int device, uint64_t reserve_bytes, bool verify_uploads = false,
                       const CheckpointUploadFormat& format = {});
 
+    // Explicit opt-in. The ordinary constructor rejects Nano plans and dtypes.
+    struct NanoRanges {};
+    CheckpointWeights(NanoRanges, const std::filesystem::path& directory, std::istream& plan,
+                      int device, uint64_t reserve_bytes, bool verify_uploads = false);
+
     const std::map<std::string, CheckpointTensor>& tensors() const { return tensors_; }
     uint64_t device_bytes() const { return arena_->capacity(); }
     uint64_t host_bytes() const { return host_bytes_; }
@@ -54,6 +59,8 @@ public:
     uint64_t readback_bytes() const { return readback_bytes_; }
 
 private:
+    CheckpointWeights(const std::filesystem::path&, std::istream&, int, uint64_t,
+                      bool, const CheckpointUploadFormat&, bool nano);
     struct FreeManaged {
         void operator()(char* address) const noexcept;
     };
