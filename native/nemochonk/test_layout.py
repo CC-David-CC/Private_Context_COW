@@ -112,3 +112,53 @@ def test_long_checkpoint_crosses_signed_32_bit_offset():
             + 262144 * 4
         )
         assert size > 2**31
+
+
+def test_resident_rehash_and_bulk_transfer_are_independent_of_append_history():
+    import hashlib
+
+    torch.set_num_threads(2)
+    s = geometry(300)
+    ids = tuple(range(259))
+    logits = torch.arange(262144, dtype=torch.float32)
+    s.model.hidden = torch.arange(3072, dtype=torch.bfloat16).unsqueeze(0)
+    for i, (_, tensor, _) in enumerate(s.components(len(ids))):
+        tensor.fill_(i + 1)
+    for n in (67, 128, 259):
+        s.model.position = n
+        s.draft.position = n - 1
+        s.current = s._capture(ids[:n], logits)
+    image = s.current
+    assert len(image) > 16 << 20
+    assert [len(t) for t in image._parts["5/kv"]] == [64, 64, 128, 3]
+    encoded = image.dumps()
+    # The disk representation still consists of the logical 64-row pages
+    # in canonical order followed by the ordinary SHA-256 trailer.
+    check = hashlib.sha256(image._header)
+    for _, t in image._items():
+        check.update(memoryview(t.view(torch.uint8).numpy()))
+    assert encoded[-32:] == check.digest()
+    restored = Image.loads(encoded, s, ids)
+    assert [len(t) for t in restored._parts["5/kv"]] == [256, 3]
+    expected = image.identity
+    assert restored.identity == expected
+    assert restored.dumps() == encoded
+    # Simulate silent mutation of each class of live memory. An old
+    # digest cached by object identity would miss these corruptions.
+    for key in (
+        "logits",
+        "hidden",
+        "0/conv",
+        "0/state",
+        "5/kv",
+        "5/index",
+        "draft/kv",
+        "draft/index",
+    ):
+        part = restored._parts[key]
+        for run in part if isinstance(part, tuple) else [part]:
+            byte = run.view(torch.uint8).flatten()[-1]
+            byte.bitwise_xor_(1)
+            assert restored.identity != expected
+            byte.bitwise_xor_(1)
+    assert restored.identity == expected

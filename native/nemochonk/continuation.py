@@ -6,6 +6,8 @@ import os
 import struct
 import sys
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -71,6 +73,26 @@ def _header(session, ids):
     )
 
 
+def _runs(start, stop):
+    """Group complete pages, keeping the copy-on-write tail independent."""
+    full = stop - stop % PAGE
+    if start < full:
+        yield start, full
+    if full < stop:
+        yield full, stop
+
+
+def _host_view(tensor):
+    return memoryview(tensor.cpu().view(torch.uint8).numpy()).cast("B")
+
+
+def _component_hash(buffers):
+    digest = hashlib.sha256()
+    for buf in buffers:
+        digest.update(buf)
+    return digest.digest()
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class Image:
     """Immutable by ownership. Writable tensors are never returned by the public API."""
@@ -81,19 +103,46 @@ class Image:
 
     @property
     def identity(self):
-        """PCC rechecks the live payload when validating a resident checkpoint."""
-        return self.dumps()[-32:]
+        """Hash current contents on every PCC resident-state integrity check."""
+        if len(self) < 16 << 20:
+            return self._checksum()
+        # The header binds names, order, shapes and dtypes. A component
+        # digest is invariant to how many append operations built its pages.
+        # Only the owner thread touches CUDA. Bound live host copies and
+        # consume results in layout order regardless of worker completion.
+        root = hashlib.sha256(b"NanoResident\x01" + self._header)
+        pending = deque()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for part in self._parts.values():
+                if len(pending) >= 8:
+                    root.update(pending.popleft().result())
+                pieces = part if isinstance(part, tuple) else (part,)
+                views = tuple(_host_view(t) for t in pieces)
+                pending.append(pool.submit(_component_hash, views))
+            for task in pending:
+                root.update(task.result())
+        return root.digest()
+
+    def _blocks(self):
+        for part in self._parts.values():
+            if isinstance(part, tuple):
+                yield from part
+            else:
+                yield part
 
     def _items(self):
         for name, part in self._parts.items():
             if isinstance(part, tuple):
-                for i, page in enumerate(part):
-                    yield f"{name}/{i * PAGE}", page
+                offset = 0
+                for run in part:
+                    for page in run.split(PAGE):
+                        yield f"{name}/{offset}", page
+                        offset += len(page)
             else:
                 yield name, part
 
     def __len__(self):
-        return len(self._header) + 32 + sum(t.nbytes for _, t in self._items())
+        return len(self._header) + 32 + sum(t.nbytes for t in self._blocks())
 
     @property
     def logits(self):
@@ -137,14 +186,22 @@ class Image:
                 raise ValueError("incorrect checkpoint length")
             return cls.loads(file.read(size + 1), session, ids)
 
+    def _checksum(self, parts=None):
+        digest = hashlib.sha256(self._header)
+        for tensor in self._blocks():
+            view = _host_view(tensor)
+            digest.update(view)
+            if parts is not None:
+                parts.append(view)
+        return digest.digest()
+
     def dumps(self):
         if sys.byteorder != "little":
             raise ValueError("only little endian checkpoint storage is supported")
-        body = bytearray(self._header)
-        for _, tensor in self._items():
-            body.extend(memoryview(tensor.cpu().view(torch.uint8).numpy()).cast("B"))
-        body.extend(hashlib.sha256(body).digest())
-        return bytes(body)
+        parts = [self._header]
+        checksum = self._checksum(parts)
+        parts.append(checksum)
+        return b"".join(parts)
 
     @classmethod
     def loads(cls, data, session, history):
@@ -182,8 +239,8 @@ class Image:
         for key, shape, dtype, paged in layout:
             if paged:
                 parts[key] = tuple(
-                    read_tensor((min(PAGE, shape[0] - i), *shape[1:]), dtype)
-                    for i in range(0, shape[0], PAGE)
+                    read_tensor((end - start, *shape[1:]), dtype)
+                    for start, end in _runs(0, shape[0])
                 )
             else:
                 parts[key] = read_tensor(shape, dtype)
@@ -194,7 +251,7 @@ def storage_bytes(*images):
     """Live tensor storage only. No allocator slack, model workspace or Python overhead."""
     refs = {}
     for image in images:
-        for _, tensor in image._items():
+        for tensor in image._blocks():
             mem = tensor.untyped_storage()
             key = (tensor.device, mem.data_ptr(), mem.nbytes())
             refs[key] = refs.get(key, 0) + 1
@@ -289,22 +346,28 @@ class Session:
             prior = old._parts[name] if old is not None else ()
             if prior and len(prior[-1]) < PAGE:
                 prior = prior[:-1]
-            start = len(prior) * PAGE
+            start = sum(map(len, prior))
             if start > rows or rows > len(t):
                 raise ValueError("invalid append boundary")
             parts[name] = prior + tuple(
-                t[i : min(i + PAGE, rows)].contiguous().clone()
-                for i in range(start, rows, PAGE)
+                t[i:end].contiguous().clone() for i, end in _runs(start, rows)
             )
         for key, shape, dtype, paged in _layout(self, pos):
             item = parts[key]
             if paged:
-                if len(item) != (shape[0] + PAGE - 1) // PAGE:
+                if sum(map(len, item)) != shape[0]:
                     raise ValueError(f"invalid page count for {key}")
-                if not item:
-                    continue
-                item = item[-1]
-                shape = ((shape[0] - 1) % PAGE + 1, *shape[1:])
+                for i, run in enumerate(item):
+                    if (
+                        not len(run)
+                        or run.shape[1:] != shape[1:]
+                        or run.dtype != dtype
+                        or (
+                            len(run) % PAGE and (i != len(item) - 1 or len(run) >= PAGE)
+                        )
+                    ):
+                        raise ValueError(f"invalid checkpoint pages for {key}")
+                continue
             if item.shape != shape or item.dtype != dtype:
                 raise ValueError(f"invalid checkpoint tensor {key}")
         if self.model.embed.is_cuda:
@@ -335,8 +398,10 @@ class Session:
             if rows is None:
                 dest.copy_(parts[name])
             else:
-                for i, page in enumerate(parts[name]):
-                    dest[i * PAGE : min((i + 1) * PAGE, rows)].copy_(page)
+                start = 0
+                for run in parts[name]:
+                    dest[start : start + len(run)].copy_(run)
+                    start += len(run)
         self.model.hidden = parts["hidden"].clone()
         self.model.position = image.position
         if self.draft is not None:

@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano bulk checkpoint transfers
+
+Nano groups complete cache pages for transfer while keeping partial tails
+independent. Large resident images use an ordered component digest for
+live integrity checks. Disk format version 2 and its SHA-256 remain
+unchanged. Keep old stores with their matching execution profile.
+
 ## Nano speculative verification with CUDA Graphs
 
 The experimental Nano worker accepts `graph` with `--mtp` on SM120.

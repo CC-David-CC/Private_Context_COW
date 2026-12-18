@@ -126,6 +126,8 @@ The PCC worker retains a live workspace for the entire request. Token events are
 
 Version 2 binds the dimensions and valid lengths of whole cache components and the 64-row page size in the header. It preserves component order, shares immutable full pages and copies only the appended rows and partial page tail. Reopen version 1 images with their original build and store.
 
+For bulk transfers, the image groups consecutive complete pages from each append into a contiguous tensor. The partial final page has its own allocation. Reloading can group pages differently without changing the bytes or sharing a partial tail. Resident checks always re-read live state. At 16 MiB and above, the resident identity is SHA-256 over a domain tag, bound header and ordered per-component SHA-256 digests. Hash workers see host buffers only. Smaller resident images use the ordinary image checksum. The disk checksum still covers the entire header and tensor payload in canonical order. A new execution identity requires a fresh store.
+
 ## Long-context experiment
 
 Add `--wide` to either graph mode on both actions to select 256-token prefill. Use the tiled runner to test a single sequence through 409,600 positions. The writer extends the same history across all boundaries, using repeated content from the tokenized fixtures and appending each generated continuation. It saves the prefix before each generation. The reader starts with fresh weights and an empty workspace, validates the saved history and image, then checks MTP tokens and the complete final image digest. It advances and discards a divergent branch before comparing ordinary single-token decode from the saved target prefix with MTP. Decode timers omit capture and persistence. Use `--graph-mtp` on both actions for speculative graph verification. Use `--graph` on both actions for a target-only run. This mode replays ordinary decode from the same restored prefix without loading a draft model.
@@ -183,11 +185,14 @@ Set MISTRAL to a trusted checkout of mistral/Mistral5-NemoChonk-Preview at 16916
 KERNELS="$MISTRAL/vllm/models/mistral/mistral_large5/nvidia"
 FLA="$MISTRAL/vllm/third_party/flash_linear_attention/ops"
 python -u qualify_sparse.py "$KERNELS"
+python -u qualify_draft.py "$MODEL" "$OUT/prompts.json" "$KERNELS" "$FLA"
 python -u qualify_chunks.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json"
 python -u qualify_reference.py "$MODEL" "$OUT/libnano_gdp.so" "$OUT/prompts.json" "$KERNELS" "$FLA" "$OUT/reference"
 ```
 
 The sparse comparison supplies the same indices to both kernels and requires identical outputs on the test cases. It does not test the ranking algorithm. The chunk test compares full state digests after feeding the same suffix in groups of 1, 2, 3, 4, 7 and 13 tokens, including a crossing of the 2,048-position selection threshold. It also checks divergent siblings and greedy decoding in both modes.
+
+The draft check extracts the pinned MTP model and decoder layer forward methods. It supplies the target hidden rows and loaded weights, substitutes standalone projection and normalization operations, applies the official BF16 sparse attention fallback and router, and evaluates experts with separately decoded weights. It compares all three sequential proposals at short prefixes, including KV and index rows, hidden rows, expert choices and routing weights. The local gate requires matching token IDs and maximum absolute logit error at most 0.001. This check excludes long-prefix index selection, the official loader and the complete vLLM runtime.
 
 The full-depth diagnostic uses Mistral's causal convolution, FLA recurrent operator, gated RMS normalization, wide residual kernels, routing, FP8 KV writer and sparse Triton fallback. It independently unpacks routed weights and computes expert projections with FP64 accumulation. The two paths share loaded trunk weights, layer layout, PyTorch RMS normalization for the routed output and short-prefix causal ordering. Each layer is compared with the same inputs and again with errors propagated through the stack. The diagnostic checks its native logits against Nano.forward, reports reference differences, and saves local measurements including the first window's residuals, recurrent or KV state and available routing decisions for layers 0, 5, 7 and 70. By default it reports errors. The fixed-width comparison matches the physical projection batch size to the native four-row schedule. A separate unpadded control uses natural projection sizes, including GEMV for single rows. The control is reported separately because changing the reduction order can affect routing. Its incremental fixture uses one four-token prefix and four single-token teacher-forced calls. Keep all output fixtures private.
 
