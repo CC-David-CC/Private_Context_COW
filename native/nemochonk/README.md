@@ -8,6 +8,60 @@ Pass the literal `triton` instead of the shared library path in any runner or se
 
 The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections use SM120 packed FP4 conversion, form four-product subtotals in FP32 within one scale group, then accumulate in FP64 before rounding to BF16 through FP32. Inactive rows skip expert work. Forced input writes the single draft block's KV and indexer cache and skips unused draft predictions. Only the last target window of a feed needs output logits. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
+## Experimental indexed expert profile on SM120
+
+Use `strata-humming` for an optional faster arithmetic schedule. Build the
+same Strata extension described below and use Humming 0.1.20 in the worker
+environment. The profile needs a fresh PCC store. Keep previous source,
+binary, environment and stores together to replay older checkpoints. This
+revision also changes the source fingerprint for ordinary Strata.
+
+```bash
+# Use a private store and a configured PCC_API_KEY.
+python server.py "$MODEL" strata-humming "$OUT/fast" --conversation --mtp --port 8765
+```
+
+Omit `--conversation` for the token API. Omit `--mtp` for ordinary decode.
+The fixed local prompt and standalone upload modes still require `strata`.
+Use the conversation mode for multi-turn image input.
+
+During initial loading the target's expert weights and E8M0 scales are
+repacked once into the existing Strata GPU allocation. The checkpoint on
+disk stays unchanged. A Triton kernel builds a list of assignments per
+expert without copying the routing decisions to the CPU. Humming uses
+indexed MXFP4 weights with MXFP8 activations, batch-invariant execution
+and one launch plan per projection shape across prefill and decode.
+The target retains the Strata router, activation and combination kernels.
+The draft uses its original Strata operators.
+
+Rounding can change logits, later expert choices and generated tokens.
+Use the original `strata` profile for comparisons requiring its accumulation
+order. Evaluate both accuracy and repeatability before adopting the faster
+path. The reference harness reads the selected original expert rows from
+the shards when testing the repacked profile. In the SM120 operator
+comparison with four-row padding, the indexed profile matched the top
+token at 95 of 101 teacher-forced positions. Mean absolute logit error
+was 0.115 and the maximum was 6.54. This misses the original profile's
+strict reference gate. The reference uses selected pinned Mistral
+operators and independent calculations, with shared dense weights.
+
+```bash
+python qualify_humming.py "$MODEL"
+python bench_prompt.py "$MODEL" "$OUT/prompts.json" --length 6421 --profile strata
+python bench_prompt.py "$MODEL" "$OUT/prompts.json" --length 6421 --profile strata-humming
+python qualify_mixed_long.py "$MODEL" "$OUT/fixtures" "$OUT/fast-plain" --cells 6421 --profile strata-humming
+python qualify_mixed_long.py "$MODEL" "$OUT/fixtures" "$OUT/fast-mtp" --cells 6421 --profile strata-humming --mtp
+python compare_mixed.py "$OUT/fast-plain" "$OUT/fast-mtp"
+```
+
+Generate the prompt and image fixtures as described below. The benchmark
+resets the session for every sample and uses repeated input tokens. It
+reports median throughput after one warm-up. Prefill ends at the first
+greedy prediction. Decode includes consuming up to 32 generated tokens.
+Loading, tokenization, HTTP and publishing the final checkpoint are outside
+both timers. Repeats must match the full checkpoint digest within a mode.
+The two modes must match generated tokens and both sets of frontier logits.
+
 ## Decode and MTP verification with CUDA Graphs
 
 Use the literal `graph` in place of the library argument to keep packed experts on the GPU and replay captured kernels. The default omits all draft weights. Add `--mtp` to the server for three-token speculation. This loads the draft and captures a second set of sections for verification. Use separate stores for the two configurations.

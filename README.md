@@ -4,6 +4,49 @@
   <img src="docs/assets/context-cow-logo.png" alt="Context COW logo: a cow above stacked context layers and branching paths" width="720">
 </p>
 
+## Beta · Mistral 5 Nano Preview on Blackwell
+
+PCC can run [NemoChonk Nano 95B-A7B Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)
+from the four original consolidated shards. The beta targets Linux on one
+RTX PRO 6000 Blackwell 96 GB (SM120), one sequence at a time. It supports
+text, PNG and JPEG uploads during a conversation, streamed text output,
+three-token speculative decoding and independent conversation forks.
+BranchWrite integration is deferred. Existing model launchers stay available.
+
+[Build and run Nano](native/nemochonk/README.md) with the opt-in PCC worker.
+Choose `strata` for the original arithmetic or `strata-humming` for indexed
+MXFP4 experts. Use a fresh store for each execution profile and keep the
+exact build used to create a checkpoint. Replaying the same input requires
+the same deterministic execution settings, including the prefill schedule.
+
+| Profile | Prefill, ordinary | Prefill, three-token MTP | Reference top-token agreement |
+|---|---:|---:|---:|
+| Strata | 692 tokens/s | 692 tokens/s | 101/101 |
+| Strata with Humming 0.1.20, experimental | 7,322 tokens/s | 7,248 tokens/s | 95/101 |
+
+These are single-request engine timings on a 6,421-token synthetic text prompt
+with a fresh sequence each time. Medians cover three warm runs and exclude
+loading, HTTP and checkpoint publication. The separate 101-position comparison
+uses teacher-forced tokens, pinned Mistral operators and independent reference
+calculations. **The faster profile changes logits and can change answers.**
+It misses the original reference tolerance. Full official runtime parity
+on SM120 remains unverified.
+
+### Humming repeatability
+
+> We also discovered that Humming's default configuration produces nondeterministic results. Enabling batch-invariant execution eliminated discrepancies across 160 repeated tests.
+
+— Astra 6.3 default
+
+This observation covers two projections of layer 5, expert 0, two input
+distributions and one or 32 rows on the tested GPU. It does not establish
+whole-model determinism. The beta uses batch-invariant expert kernels.
+The [Nano guide](native/nemochonk/README.md) includes separate commands to
+test checkpoint replay, sibling isolation and target-state agreement with
+and without MTP.
+
+---
+
 [Recover an original completed training job](docs/NATIVE-COMPLETION-RECOVERY.md): the owner harness supports a person or authorized agent, including a smaller model, using typed inspection, explicit adoption and original-round reconciliation. A tiny synthetic model has now passed one native CPU update, reload, deliberate service stop, restart, and exact recovery through BW. This qualifies the recovery mechanics only; MiniCPM/Wen quality is not measured. See the [sanitized qualification receipt](validation/native-completion-recovery-20261026/README.md).
 
 [The durable learning loop: ELI5, master's, PhD, and applied guide](https://github.com/CC-David-CC/sss/blob/feat/minicpm-baseline-20261024/docs/LEARNING-MACHINERY.md) explains ownership, recovery, paired learning/forgetting, expanding assessments, commands, and current qualification limits. The new machinery checks are separate from the fixed 68-update comparison.

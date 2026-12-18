@@ -3,6 +3,8 @@
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 import profile_nano
 
 
@@ -39,7 +41,7 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
     graph_release, graph_id = profile_nano.identities(root, "graph", 32768)
     wide_id = profile_nano.execution_id(root, "wide", 32768)
 
-    def strata_id(binary, version=1):
+    def strata_id(binary, version=1, *, profile="strata", humming="0.1.20"):
         with monkeypatch.context() as m:
             m.setitem(
                 sys.modules,
@@ -53,10 +55,16 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                     binary if path.name == "_nano_strata.so" else original(path)
                 ),
             )
-            return profile_nano.execution_id(root, "strata", 32768)
+            m.setitem(sys.modules, "humming", SimpleNamespace(__version__=humming))
+            return profile_nano.execution_id(root, profile, 32768)
 
     assert strata_id("a" * 64) not in (wide_id, strata_id("b" * 64))
     assert strata_id("a" * 64) != strata_id("a" * 64, 2)
+    fast = strata_id("a" * 64, profile="strata-humming")
+    assert fast != strata_id("a" * 64)
+    assert fast != strata_id("b" * 64, profile="strata-humming")
+    with pytest.raises(ValueError, match="0.1.20"):
+        strata_id("a" * 64, profile="strata-humming", humming="0.1.19")
     assert wide_id not in (identity, triton_id, graph_id)
     assert graph_release == release and graph_id not in (triton_id, identity)
     assert profile_nano.execution_id(root, "graph", 409600) != graph_id

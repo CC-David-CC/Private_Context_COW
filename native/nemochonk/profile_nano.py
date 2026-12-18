@@ -38,15 +38,15 @@ def identities(root, library, capacity):
             "continuation.py",
         )
     ]
-    if str(library) in ("graph", "wide", "strata"):
+    if str(library) in ("graph", "wide", "strata", "strata-humming"):
         files.append(folder / "nano_graph.py")
-    if str(library) == "strata":
+    if str(library) in ("strata", "strata-humming"):
         files.extend([folder / "strata_release.py", folder / "_nano_strata.so"])
     gpu = torch.cuda.get_device_properties(torch.cuda.current_device())
     contract = {
         "files": {f.name: digest(f) for f in files},
         "cuda_module": str(library)
-        if str(library) in ("triton", "graph", "wide", "strata")
+        if str(library) in ("triton", "graph", "wide", "strata", "strata-humming")
         else digest(library),
         "device": [gpu.name, gpu.major, gpu.minor, gpu.multi_processor_count],
         "torch": torch.__version__,
@@ -73,10 +73,18 @@ def identities(root, library, capacity):
     def fingerprint(obj):
         return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
 
-    if str(library) == "strata":
+    if str(library) in ("strata", "strata-humming"):
         import _nano_strata
 
         contract["cublas"] = _nano_strata.blas_version()
+
+    if str(library) == "strata-humming":
+        import humming
+
+        if humming.__version__ != "0.1.20":
+            raise ValueError("strata-humming requires Humming 0.1.20")
+        contract["humming"] = humming.__version__
+        contract["files"]["fast_experts.py"] = digest(folder / "fast_experts.py")
 
     release = {name: contract["files"][name] for name in release_names}
     return fingerprint(release), fingerprint(contract)

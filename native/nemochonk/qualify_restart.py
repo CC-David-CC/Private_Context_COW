@@ -133,7 +133,9 @@ def main():
     parser.add_argument("store", type=Path)
     parser.add_argument("record", type=Path)
     parser.add_argument("--visual-prompt", type=Path)
-    parser.add_argument("--profile", choices=("wide", "strata"), default="wide")
+    parser.add_argument(
+        "--profile", choices=("wide", "strata", "strata-humming"), default="wide"
+    )
     args = parser.parse_args()
     ids = json.loads(args.history.read_text())
     if not isinstance(ids, list) or not 2 <= len(ids) <= 409566:

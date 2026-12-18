@@ -18,6 +18,7 @@ def main():
     p.add_argument("fixtures", type=Path)
     p.add_argument("store", type=Path)
     p.add_argument("--mtp", action="store_true")
+    p.add_argument("--profile", choices=("strata", "strata-humming"), default="strata")
     args = p.parse_args()
     args.store.mkdir(mode=0o700)
     key = secrets.token_hex()

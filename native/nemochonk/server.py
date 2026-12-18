@@ -111,9 +111,11 @@ def main():
         if (
             args.visual_prompt
             or args.visual_uploads is not None
-            or str(args.library) != "strata"
+            or str(args.library) not in ("strata", "strata-humming")
         ):
-            p.error("use --conversation with strata and no other image mode")
+            p.error(
+                "use --conversation with strata or strata-humming and no other image mode"
+            )
         from conversation import conversations
 
         manager = conversations(args, pool_config(args.long_pool), key)

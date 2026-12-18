@@ -228,7 +228,7 @@ class MixedBackend(Backend):
 def mixed_model(args):
     base = open_model(
         args.root,
-        "strata",
+        args.library,
         args.store,
         draft=args.mtp,
         serving=True,

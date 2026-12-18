@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 import torch
@@ -13,6 +14,7 @@ from torch.nn import functional as F
 
 import nano
 from qualify_sparse import official
+from weights import Release
 
 
 def source(path, expected):
@@ -247,9 +249,22 @@ def moe(b, x):
     outputs = []
     for i in range(10):
         z = latent
-        for j, (codes, scales) in enumerate(b.experts):
-            index = ids[:, i].long()
-            a = decode(codes[index], scales[index])
+        index = ids[:, i].long()
+        for j in range(2):
+            if b.indexed is None:
+                codes, scales = b.experts[j]
+                a = decode(codes[index], scales[index])
+            else:
+                # The transformed GPU arena has a different physical layout.
+                # Read only the selected experts from the original shards.
+                keys = [
+                    f"layers.{b.layer}.experts.{e}.w{j + 1}." for e in index.tolist()
+                ]
+                codes, scales = [
+                    torch.stack([ref_ops.release.read(k + suffix) for k in keys]).cuda()
+                    for suffix in ("weight", "weight_scale")
+                ]
+                a = decode(codes, scales)
             z = (
                 torch.bmm(a.double(), quant(z).double().unsqueeze(2))
                 .squeeze(-1)
@@ -510,8 +525,10 @@ if __name__ == "__main__":
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         ref_ops = reference(args.source, args.fla, Path(tmp))
+        if args.library == "strata-humming":
+            ref_ops.release = stack.enter_context(Release(args.root))
         ref_ops.fixed_width = True
         model = nano.Nano(args.root, args.library)
         ids = json.loads(args.prompts.read_text())[0]["ids"]

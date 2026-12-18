@@ -111,6 +111,7 @@ class Block:
                     value = (codes.float() * scale.unsqueeze(-1)).flatten(1).bfloat16()
                     self.mx.add(key)
                 self.w[key] = value
+        self.indexed = None
         if ffn == "E":
             self.experts = release.experts(layer)
             self.w["gate.weight"] = self.w["gate.weight"].float()
@@ -326,7 +327,11 @@ class Block:
             # Preserve the dense projection schedule. Padded rows do not
             # participate in routing or have any persistent state.
             live = runtime.active if self.tiled else len(latent)
-            if self.ops:
+            if self.indexed is not None:
+                mixed, ids, weights = self.indexed.routed(
+                    latent[:live], logits[:live], self.w["router_biases"]
+                )
+            elif self.ops:
                 mixed, ids, weights = self.ops.routed(
                     latent[:live],
                     logits[:live],
@@ -356,7 +361,7 @@ class Nano:
     def __init__(self, root, library, capacity=32768, *, visual=None):
         if torch.cuda.get_device_capability() != (12, 0):
             raise ValueError("Nano requires SM120")
-        self.strata = str(library) == "strata"
+        self.strata = str(library) in ("strata", "strata-humming")
         wide = self.strata or str(library) == "wide"
         limit = 1048576 if wide else 409600
         if type(capacity) is not int or not 1 <= capacity <= limit:
@@ -409,6 +414,13 @@ class Nano:
                         graph=graph,
                     )
                 )
+                if str(library) == "strata-humming" and ffn == "E":
+                    from fast_experts import Indexed
+
+                    block = self.blocks[-1]
+                    block.indexed = Indexed(self.ops, block.experts)
+                    # The arena now holds tiled weights. Do not expose the raw layout.
+                    del block.experts
                 if kind == "M":
                     self.cache[i] = (
                         self.embed.new_zeros(3, 16896),

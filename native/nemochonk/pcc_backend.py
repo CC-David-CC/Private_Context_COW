@@ -241,7 +241,13 @@ def open_model(
     """Opt-in registration scoped to this instance. No changes to default profiles."""
     if type(capacity) is not int or not 1 <= capacity <= 409600:
         raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
-    if capacity > 32768 and str(library) not in ("triton", "graph", "wide", "strata"):
+    if capacity > 32768 and str(library) not in (
+        "triton",
+        "graph",
+        "wide",
+        "strata",
+        "strata-humming",
+    ):
         raise InvalidOperation("long contexts require the tiled Nano profile")
 
     import hashlib
@@ -283,7 +289,7 @@ def open_model(
     identity = hashlib.sha256(
         f"{semantic}:{numerical}:{digest(__file__)}:{draft}:{serving}".encode()
     ).hexdigest()
-    width = 256 if str(library) in ("wide", "strata") else 4
+    width = 256 if str(library) in ("wide", "strata", "strata-humming") else 4
     profile = {
         "backend": name,
         "model_contract_id": semantic,

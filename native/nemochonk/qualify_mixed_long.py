@@ -118,6 +118,7 @@ def main():
     p.add_argument("store", type=Path)
     p.add_argument("--cells", type=int, default=400000)
     p.add_argument("--mtp", action="store_true")
+    p.add_argument("--profile", choices=("strata", "strata-humming"), default="strata")
     args = p.parse_args()
     if not 4096 <= args.cells <= 400000:
         p.error("choose 4096 through 400000 cells")

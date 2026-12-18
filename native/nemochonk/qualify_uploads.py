@@ -24,7 +24,7 @@ def launch(args, key, *, conversation=False, capacity=None):
         "-u",
         Path(__file__).with_name("server.py"),
         args.model,
-        "strata",
+        getattr(args, "profile", "strata"),
         args.store,
         *(["--conversation"] if conversation else ["--visual-uploads", "3"]),
     ]
