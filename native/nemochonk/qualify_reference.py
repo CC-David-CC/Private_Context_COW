@@ -429,7 +429,7 @@ def compare(model, sequence, windows, filename):
         final = wide(ref, model.final_logit, model.final)[1]
         oracle = F.linear(final.float(), model.out.float())
         h = model.readout(actual)
-        target = nano.linear_rows(h, model.out, logits=True)[:n]
+        target = nano.linear_rows(h, model.out, logits=True, ops=model.ops)[:n]
         result = {
             "pos": pos,
             "readout": diff(h[:n], final),

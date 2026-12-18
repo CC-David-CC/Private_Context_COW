@@ -56,9 +56,9 @@ class DecodeGraphs:
             block = self.sparse[i]
             return h, block.read(h, "shortcut"), block.read(h, "attention")
         hidden = model.readout(h)
-        return hidden[: self.width], linear_rows(hidden, model.out, logits=True)[
-            : self.width
-        ]
+        return hidden[: self.width], linear_rows(
+            hidden, model.out, logits=True, ops=model.ops
+        )[: self.width]
 
     def step(self, model, ids):
         if len(ids) != self.width or model.staging is not self.slots:

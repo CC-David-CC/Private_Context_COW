@@ -210,6 +210,36 @@ Tensor unpack_index(const Tensor& x) {
     return y;
 }
 
+// X and W are row-major. Compute the transposed result in cuBLAS storage.
+// Keep partial sums in FP32, including algorithms that split the inner axis.
+Tensor dense(const Tensor& x, const Tensor& weight, bool logits) {
+    const bool fp32 = x.scalar_type() == at::kFloat;
+    const auto type = fp32 ? at::kFloat : at::kBFloat16;
+    require(x, type, 2);
+    require(weight, type, 2);
+    const auto m = x.size(0), k = x.size(1), n = weight.size(0);
+    TORCH_CHECK(m <= 256 && k <= 12288 && weight.size(1) == k && n <= 262144,
+                "invalid Nano dense projection extent");
+    const auto dtype = fp32 ? CUDA_R_32F : CUDA_R_16BF;
+    auto result = at::empty({m, n}, x.options().dtype(logits ? at::kFloat : type));
+    auto handle = at::cuda::getCurrentCUDABlasHandle();
+    cublasMath_t prior;
+    TORCH_CHECK(cublasGetMathMode(handle, &prior) == CUBLAS_STATUS_SUCCESS, "Nano cuBLAS math mode");
+    const auto math = fp32 ? CUBLAS_DEFAULT_MATH : CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION;
+    if (prior != math)
+        TORCH_CHECK(cublasSetMathMode(handle, math) == CUBLAS_STATUS_SUCCESS, "Nano FP32 reduction mode");
+    const float alpha = 1.f, beta = 0.f;
+    const auto status = cublasGemmEx(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, m, k,
+                                     &alpha, weight.const_data_ptr(), dtype, k,
+                                     x.const_data_ptr(), dtype, k,
+                                     &beta, result.mutable_data_ptr(), logits ? CUDA_R_32F : dtype, n,
+                                     CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+    if (prior != math)
+        TORCH_CHECK(cublasSetMathMode(handle, prior) == CUBLAS_STATUS_SUCCESS, "Nano restore math mode");
+    TORCH_CHECK(status == CUBLAS_STATUS_SUCCESS, "Nano dense GEMM failed: ", int(status));
+    return result;
+}
+
 int blas_version() {
     int version = 0;
     TORCH_CHECK(cublasGetVersion(at::cuda::getCurrentCUDABlasHandle(), &version) == CUBLAS_STATUS_SUCCESS,
@@ -339,6 +369,7 @@ Tensor wide_write(const Tensor& s, const Tensor& update, const Tensor& write, co
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    module.def("dense", &dense);
     module.def("blas_version", &blas_version);
     module.def("round_query", &round_query);
     module.def("rank_index", &rank_index);

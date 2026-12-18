@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 
 from experts import mxfp8
-from nano import Block
+from nano import Block, linear_rows
 from weights import Release
 
 
@@ -70,7 +70,11 @@ class Draft:
             # Draft row i embeds token i+1 from the target sequence.
             self.target.visual.splice(embedded, self.position + 1, self.active)
         e = rms(embedded, self.norm_e)
-        x = F.linear(mxfp8(torch.cat((e, rms(hidden, self.norm_h)), -1)), self.proj)
+        x = linear_rows(
+            mxfp8(torch.cat((e, rms(hidden, self.norm_h)), -1)),
+            self.proj,
+            ops=self.block.ops,
+        )
         b = self.block
         if cache_only:
             # Only the input to the single draft attention block contributes
@@ -84,7 +88,13 @@ class Draft:
         ffn = b.ffn_output(rms(residual, b.w["ffn_norm.weight"]), shortcut, self)
         y = rms(residual + ffn.bfloat16(), self.norm)[self.active - 1 : self.active]
         self.position += len(ids)
-        token = torch.mm(y, self.target.out.T, out_dtype=torch.float32).argmax().item()
+        # Draft predictions historically use one physical row.
+        scores = (
+            b.ops.dense(y, self.target.out, True)
+            if b.ops
+            else torch.mm(y, self.target.out.T, out_dtype=torch.float32)
+        )
+        token = scores.argmax().item()
         return token, y
 
     def verify(self, tokens):

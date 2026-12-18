@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano Strata dense text projections
+
+Rebuild the SM120 extension for the new `dense` entry point. The target
+and draft use cuBLAS with FP32 accumulation on the active CUDA stream.
+Use a fresh store because the extension and execution identity changed.
+The public token transport and serialized checkpoint layout are unchanged.
+
 ## Nano Strata image input
 
 The opt-in Nano launcher and client accept `--visual-prompt` for a

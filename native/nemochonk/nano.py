@@ -16,12 +16,14 @@ def grouped_norm(x, weight):
     return F.rms_norm(x.float(), (x.size(-1),), weight.float(), 1e-5).bfloat16()
 
 
-def linear_rows(x, weight, *, logits=False):
+def linear_rows(x, weight, *, logits=False, ops=None):
     # Use a fixed GEMM shape for both single-token and multi-token verification.
     # CUDA GEMV and GEMM otherwise accumulate in different orders.
     n = x.size(0)
     if n < 4:
         x = F.pad(x, (0, 0, 0, 4 - n))
+    if ops is not None:
+        return ops.dense(x, weight, logits)[:n]
     if logits:
         return torch.mm(x, weight.T, out_dtype=torch.float32)[:n]
     return F.linear(x, weight)[:n]
@@ -136,7 +138,9 @@ class Block:
 
     def linear(self, x, name):
         key = name + ".weight"
-        return linear_rows(self.quantize(x) if key in self.mx else x, self.w[key])
+        return linear_rows(
+            self.quantize(x) if key in self.mx else x, self.w[key], ops=self.ops
+        )
 
     def read(self, streams, name):
         if name == "shortcut":
@@ -169,8 +173,8 @@ class Block:
 
     def gdp(self, x, runtime):
         history, state = runtime.cache[self.layer]
-        mixed, gate = linear_rows(x, self.qkvg).split([16896, 1536], -1)
-        decay, beta = linear_rows(x, self.db).split([24, 72], -1)
+        mixed, gate = linear_rows(x, self.qkvg, ops=self.ops).split([16896, 1536], -1)
+        decay, beta = linear_rows(x, self.db, ops=self.ops).split([24, 72], -1)
         g = -self.w["attention.decay.A_log"].float().exp() * F.softplus(
             decay.float() + self.w["attention.decay.dt_bias"]
         )
@@ -465,7 +469,11 @@ class Nano:
         rows = hidden
         if frontier_only and self.active > 4:
             rows = hidden[4 * ((self.active - 1) // 4) :]
-        logits = linear_rows(rows, self.out, logits=True) if need_logits else None
+        logits = (
+            linear_rows(rows, self.out, logits=True, ops=self.ops)
+            if need_logits
+            else None
+        )
         self.hidden = hidden[: self.active]
         self.position += len(ids)
         return logits[: self.active] if need_logits else None
