@@ -18,7 +18,7 @@ from visual_wire import HEADER, encode, upload
 
 
 @contextmanager
-def launch(args, key, *, conversation=False):
+def launch(args, key, *, conversation=False, capacity=None):
     command = [
         sys.executable,
         "-u",
@@ -28,6 +28,8 @@ def launch(args, key, *, conversation=False):
         args.store,
         *(["--conversation"] if conversation else ["--visual-uploads", "3"]),
     ]
+    if capacity is not None:
+        command.extend(["--capacity", str(capacity), "--long-pool"])
     if args.mtp:
         command.append("--mtp")
     proc = subprocess.Popen(

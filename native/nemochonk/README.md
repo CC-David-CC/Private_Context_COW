@@ -266,6 +266,25 @@ python qualify_conversation.py "$MODEL" "$OUT/fixtures" "$OUT/turns"
 python qualify_conversation.py "$MODEL" "$OUT/fixtures" "$OUT/turns-mtp" --mtp
 ```
 
+To test a second upload near the context limit, use a fresh store and a
+Python environment with both the worker and tokenizer dependencies. Try
+`--cells 4096` for a shorter run. Omit `--mtp` for ordinary decoding.
+
+```bash
+python qualify_mixed_long.py "$MODEL" "$OUT/fixtures" "$OUT/verify-mixed-long" --cells 400000 --mtp
+```
+
+The requested length includes image positions, framing and the last 32
+generated tokens. The test pads a red image prompt with repeated text,
+forks the completed turn and adds a blue image. A new server opens the
+store, processes a green image on a sibling and repeats the blue upload
+on the other fork. The blue runs must match on output tokens, input
+identity, position, execution schedule and the SHA-256 of the complete
+checkpoint payload. The green sibling must have a distinct input identity
+and payload. This tests replay and isolation. It does not score recall
+of the first image. Allow space for multiple checkpoints plus the PCC
+pool reserve.
+
 #### One fixed local prompt
 
 Use a trusted local bundle for one fixed visual prompt per Strata worker.
