@@ -210,3 +210,55 @@
 +                                    meter.seal_output(n)
                                  meter.close(request_id, finish, cancel.is_set())
                              self.history.append(record)
+--- server.py
++++ server.py
+@@ -6134,6 +6134,18 @@
+         if images:
+             pad = self.tok.encode(IMAGE_PAD, parse_special=True)[0]
+             start = self.tok.encode(VISION_START, parse_special=True)[0]
++            # Authorize before vision work. Both fleet vision encoders are
++            # capped at 300 tokens per image, replacing one pad each.
++            requested = getattr(cancel, "_pcc_vision_max", None)
++            if requested is not None:
++                paid_meter = cancel._pcc_meter
++                context = min(self.engine.max_context, 400000)
++                ceiling = min(len(ids) + 299 * len(images), context - 1)
++                if ceiling < len(ids):
++                    raise ContextOverflow("Image prompt fills the context")
++                paid_meter.vision_ceiling = ceiling
++                paid_meter.authorize(ceiling, min(requested, context - ceiling))
++                max_new = min(paid_meter.max_output, context - ceiling)
+             # Encode only while the engine is idle: the engine and the image encoder (a separate process) must not
+             # run on the GPU at the same time - an encode during a running request left that request stuck at
+             # "reading the prompt" with CPU and GPU busy, for good (reproduced).  So encoding takes its turn in the
+@@ -8964,23 +8976,25 @@
+                 meter.cancel = cancel
+                 if max_req != meter.max_output:
+                     raise ValueError("Request does not match its output authorization")
++                # Let the native tokenizer determine how much room remains.
++                if max_req == 400000:
++                    max_new = None
+                 if images_of(messages):
+-                    # Vision encoding uses the GPU during prepare. Cover the
+-                    # entire admissible input first, then check its actual size.
+-                    input_ceiling = min(svc.engine.max_context,400000) - max_req
+-                    meter.authorize(input_ceiling,max_req)
++                    cancel._pcc_vision_max = max_req
+             if str(req.get("prompt_cache_key", "")).startswith("pcc-tip-v1.use."):
+                 from serve import tip_cache
+                 tip_cache.pin_replayed_tip(req, messages)
+             ids, thinking, max_new = svc.prepare(messages, tools, kw, max_new, force=force, req=req, cancel=cancel)
+             if paid:
+                 if meter.granted:
+-                    if len(ids) > input_ceiling or max_new > max_req:
++                    if len(ids) > meter.vision_ceiling or max_new > max_req:
+                         raise ValueError("Image prompt exceeds its authorized context")
+                 elif not cancel.is_set():
+                     meter.authorize(len(ids),max_new)
+                 else:
+                     raise ClientGone()
++                max_new = min(max_new, meter.max_output)
++                max_req = max_new
+             _debug_req("openai", req, messages, tools, max_new, thinking, len(ids))
+             run = run_with_mcp(svc, svc.mcp, messages, tools, kw, ids, thinking, max_new, max_req, req, cancel,
+                                {t["name"] for t in extra}) if use_mcp else None

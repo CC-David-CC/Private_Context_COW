@@ -99,6 +99,51 @@ class ContinuationReceipts(unittest.TestCase):
         self.assertEqual(observed["append_only"]["reported"], 7)
 
 
+class OutputAllowance(unittest.TestCase):
+    def request(self, reply, requested=399990):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        meter = worker_meter.PaidMeter(Path(folder.name), b"fixture", "fixture", "job")
+        meter.slot, meter.execution, meter.max_output = "slot", "attempt", requested
+        meter.granted, meter.last_snapshot = False, 0
+        with patch.object(worker_meter, "start_outbox"), patch.object(
+                worker_meter, "control", return_value=dict(granted=True, **reply)) as control:
+            meter.authorize(10, requested)
+        self.assertEqual(control.call_count, 1)
+        self.assertTrue(meter.granted)
+        return meter
+
+    def test_authorized_window_and_legacy_grants(self):
+        self.assertEqual(self.request({"granted_outputs": 399990}).max_output, 399990)
+        self.assertEqual(self.request({"granted_outputs": 6000}).max_output, 6000)
+        self.assertEqual(self.request({}, 32768).max_output, 32768)
+        with self.assertRaises(ValueError):
+            self.request({}, 32769)
+
+    def test_no_generation_on_an_invalid_allowance(self):
+        for allowance in (True, 0, -1, None, "256", 399991):
+            with self.subTest(allowance=allowance), self.assertRaises(ValueError):
+                self.request({"granted_outputs": allowance})
+        with self.assertRaises(ValueError):
+            self.request({"granted_outputs": 16}, 399991)
+
+    def test_an_append_cannot_claim_more_than_the_reduced_grant(self):
+        for grant in (6, 7):
+            with self.subTest(grant=grant):
+                meter = self.request({"granted_outputs": grant})
+                meter.begin_native("native")
+                meter.begin_pass(1, 10, 0, None)
+                meter.resume("resident", 0)
+                for _ in range(4):
+                    meter.accepted_token(10)
+                meter.begin_pass(2, 16, 6, ("tool_choice", 4, 2, 0))
+                meter.accepted_token(10)
+                meter.seal_output(7)
+                receipt = meter.receipt("stop")
+                self.assertEqual("append_only" in receipt, grant == 7)
+                self.assertEqual(receipt["counters"]["accepted"], 5 if grant == 7 else 0)
+
+
 class ReceiptDelivery(unittest.TestCase):
     def test_live_owner_prevents_another_service_from_retiring_its_executions(self):
         with tempfile.TemporaryDirectory() as root:

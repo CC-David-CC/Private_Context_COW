@@ -14,6 +14,12 @@ The GPU worker also marks a receipt incomplete if the engine started but never r
 
 A disconnect while waiting for the local generation slot produces a completed accounting record with zero tokens. Run `python tools/test_qwen4_queued_receipt.py /path/to/patched/terminal` with the terminal's Python environment to exercise this queue with an occupied slot.
 
+### Output grants with a shared context window
+
+Use the worker and the terminal patch from the same revision. The requested output and input together must fit 400,000 tokens. The gateway can return a smaller `granted_outputs` allowance to fit available credit. The server enforces it before generating. A gateway without this field can authorize up to 32,768 output tokens under the original contract. A missing grant above that threshold, or an invalid value, stops the request.
+
+The grant covers the whole generation, including additional calls to the engine. A second pass can resume an intact prompt after a forced tool opening. The server checks the final count against the reduced grant and records which tokens came from the engine. A missing or inconsistent count stays unresolved for review. The three outbox allowance tests use a local payment fixture and require no GPU or account.
+
 ### Append-only continuations on the paid Q4 worker
 
 A request can span several calls to the engine. The parser can open a required tool or close a reasoning section at its budget. In either case the next prompt extends the previous prompt with the entire retained segment and a server-written prefix. Only the first prompt counts as input. Generated tokens kept across those calls count once. The inserted prefix and any discarded stop use generation space and cost the user zero.

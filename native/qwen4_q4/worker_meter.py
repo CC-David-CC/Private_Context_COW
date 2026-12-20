@@ -326,7 +326,7 @@ class PaidMeter(Meter):
             raise ValueError("Invalid spending authorization")
         job, amount, signature, inner = fields
         maximum = int(amount)
-        if (str(uuid.UUID(job)) != job or str(maximum) != amount or not 1 <= maximum <= 32768
+        if (str(uuid.UUID(job)) != job or str(maximum) != amount or not 1 <= maximum <= 400000
                 or not hmac.compare_digest(signature,sign((folder/"dispatch-key").read_bytes(),
                                                          "run-v2",[job,maximum,inner]))):
             raise ValueError("Invalid spending authorization")
@@ -391,6 +391,13 @@ class PaidMeter(Meter):
         scope = response.get("cache_scope")
         if isinstance(scope, str) and re.fullmatch("[a-f0-9]{64}", scope):
             self.cache_scope = scope
+        # Legacy authorizations reserved the entire requested amount.
+        # A budget-aware server may authorize fewer, never more.
+        allowed = response.get("granted_outputs", outputs if outputs <= 32768 else None)
+        if type(allowed) is not int or not 1 <= allowed <= outputs:
+            self.close("", "interrupted", False)
+            raise ValueError("Invalid output allowance")
+        self.max_output = allowed
         self.granted = True
 
     def retire(self):
