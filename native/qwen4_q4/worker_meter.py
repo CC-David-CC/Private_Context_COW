@@ -258,7 +258,64 @@ def recover_pending():
         start_outbox(folder,(folder/"key").read_bytes())
 
 
+class AppendOnlyOutput:
+    """Count engine tokens only across explicitly witnessed prompt extensions.
+
+    The serving loop includes its own inserted tokens in its generation budget.
+    A held stop can also be consumed without becoming part of the next prompt.
+    Neither is accepted output. An unrelated retry invalidates the whole chain.
+    """
+
+    def __init__(self, inputs):
+        self.inputs = inputs
+        self.prompt = inputs
+        self.emitted = 0
+        self.inserted = 0
+        self.steps = []
+
+    def extend(self, number, prompt, reported, emitted, transition):
+        if transition is None or number != len(self.steps) + 2 or number > 4:
+            return False
+        kind, kept, inserted, dropped = transition
+        if (kind not in ("tool_choice", "budget") or kept < 0 or inserted < 1
+                or dropped not in (0, 1) or (dropped and kind != "tool_choice")
+                or emitted - self.emitted != kept + dropped
+                or prompt != self.prompt + kept + inserted
+                or reported != emitted + self.inserted + inserted):
+            return False
+        self.steps.append(dict(kind=kind, kept=kept, inserted=inserted, dropped=dropped))
+        self.prompt = prompt
+        self.emitted = emitted
+        self.inserted += inserted
+        return True
+
+    def proof(self, reported, emitted):
+        if not self.steps or emitted < self.emitted or reported != emitted + self.inserted:
+            return None
+        return dict(v=1, steps=self.steps.copy(), tail=emitted-self.emitted, reported=reported)
+
+
 class PaidMeter(Meter):
+    _chain = None
+    _append_proof = None
+
+    def begin_pass(self, number, prompt, reported, transition):
+        if number == 1:
+            if self.first_pass and reported == 0 and self.accepted == 0:
+                self._chain = AppendOnlyOutput(prompt)
+            return
+        self.first_pass = False
+        if (self._chain is not None and
+                not self._chain.extend(number, prompt, reported, self.accepted, transition)):
+            self._chain = None
+
+    def seal_output(self, reported):
+        # Publish this evidence only at native termination. Active outbox
+        # checkpoints remain provisional and can never be used as a final.
+        if (not self.first_pass and self._chain is not None and self.prefix is not None
+                and self.prefix + self.fresh == self._chain.inputs and reported <= self.max_output):
+            self._append_proof = self._chain.proof(reported, self.accepted)
+
     @classmethod
     def from_request(cls, req, envelope):
         folder, tier = configuration()
@@ -292,6 +349,10 @@ class PaidMeter(Meter):
                     outcome=outcome,counters=self.counts(),single_leg=self.first_pass)
         if getattr(self,"native_started",False) and self.prefix is None:
             receipt["final_counts"] = False
+        if self._append_proof is not None:
+            proof = self._append_proof
+            receipt["append_only"] = proof
+            receipt["counters"]["accepted"] = proof["tail"] + sum(s["kept"] for s in proof["steps"])
         return receipt
 
     def authorize(self, inputs, outputs):
@@ -365,7 +426,11 @@ class PaidMeter(Meter):
         self.snapshot()
 
     def accepted_token(self, total):
-        super().accepted_token(total)
+        if self.first_pass:
+            super().accepted_token(total)
+        elif self._chain is not None:
+            # Re-reading the extended prompt is not new customer input.
+            self.accepted += 1
         self.snapshot()
 
     def close(self, worker_id, finish, cancelled):

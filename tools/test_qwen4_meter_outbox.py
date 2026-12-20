@@ -12,6 +12,93 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/qwen4_q4"))
 import worker_meter
 
 
+class ContinuationReceipts(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def start(self):
+        meter = worker_meter.PaidMeter(self.folder, b"fixture", "fixture", "job")
+        meter.slot, meter.execution, meter.max_output, meter.last_snapshot = "slot", "attempt", 100, 0
+        meter.begin_native("native")
+        meter.begin_pass(1, 10, 0, None)
+        meter.resume("resident", 2)
+        for _ in range(4):
+            meter.accepted_token(10)
+        return meter
+
+    def test_multiple_appends_exclude_inserted_tokens_and_a_discarded_stop(self):
+        meter = self.start()
+        meter.begin_pass(2, 16, 6, ("budget", 4, 2, 0))
+        meter.resume("host_ram", 16)
+        meter.progress(16)
+        for _ in range(3):
+            meter.accepted_token(10)
+        meter.begin_pass(3, 23, 14, ("tool_choice", 2, 5, 1))
+        meter.accepted_token(10)
+        self.assertNotIn("append_only", meter.receipt("interrupted"))
+        meter.seal_output(15)
+        receipt = meter.receipt("stop")
+        self.assertFalse(receipt["single_leg"])
+        self.assertEqual(receipt["counters"], dict(resident=2, evaluated=8, accepted=7,
+                                                    local_disk=0, host_ram=0, unknown=0))
+        self.assertEqual(receipt["append_only"]["reported"], 15)
+        self.assertEqual(receipt["append_only"]["tail"], 1)
+
+    def test_missing_or_inconsistent_transition_stays_unverified(self):
+        for number, prompt, used, transition in (
+            (2, 16, 6, None),
+            (2, 16, 6, ("retry", 4, 2, 0)),
+            (2, 16, 6, ("budget", 3, 2, 1)),
+            (3, 16, 6, ("budget", 4, 2, 0)),
+            (2, 15, 6, ("tool_choice", 4, 2, 0)),
+            (2, 16, 7, ("tool_choice", 4, 2, 0)),
+            (2, 16, 6, ("tool_choice", 4, 2, 1)),
+        ):
+            with self.subTest(transition=transition, number=number, prompt=prompt, used=used):
+                meter = self.start()
+                meter.begin_pass(number, prompt, used, transition)
+                meter.accepted_token(10)
+                meter.seal_output(7)
+                receipt = meter.receipt("stop")
+                self.assertNotIn("append_only", receipt)
+                self.assertFalse(receipt["single_leg"])
+                self.assertEqual(receipt["counters"]["accepted"], 0)
+
+    def test_terminal_count_mismatch_or_missing_input_stays_unverified(self):
+        for reason in ("over", "under", "limit", "incomplete", "other"):
+            meter = self.start()
+            meter.begin_pass(2, 16, 6, ("tool_choice", 4, 2, 0))
+            meter.accepted_token(10)
+            if reason == "limit":
+                meter.max_output = 6
+            if reason == "incomplete":
+                meter.prefix = None
+            if reason == "other":
+                meter.begin_pass(3, 20, 7, None)
+            meter.seal_output({"over": 8, "under": 6}.get(reason, 7))
+            self.assertNotIn("append_only", meter.receipt("stop"))
+
+    def test_persisted_cancellation_survives_restart_with_exact_output(self):
+        meter = self.start()
+        with closing(worker_meter.paid_db(self.folder)) as db, db:
+            db.execute("INSERT INTO execution VALUES (?,?,?,?,?,?)",
+                       ("job", "attempt", "old", "active", "{}", 0))
+        meter.begin_pass(2, 16, 6, ("budget", 4, 2, 0))
+        meter.accepted_token(10)
+        meter.seal_output(7)
+        meter.close("native", "cancel", True)
+        with closing(worker_meter.paid_db(self.folder)) as db:
+            worker_meter.recover_active(db)
+            state, raw = db.execute("SELECT state,receipt FROM execution").fetchone()
+        self.assertEqual(state, "ready")
+        observed = json.loads(raw)
+        self.assertEqual(observed["outcome"], "cancelled")
+        self.assertEqual(observed["counters"]["accepted"], 5)
+        self.assertEqual(observed["append_only"]["reported"], 7)
+
+
 class ReceiptDelivery(unittest.TestCase):
     def test_live_owner_prevents_another_service_from_retiring_its_executions(self):
         with tempfile.TemporaryDirectory() as root:

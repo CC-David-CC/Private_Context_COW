@@ -14,6 +14,16 @@ The GPU worker also marks a receipt incomplete if the engine started but never r
 
 A disconnect while waiting for the local generation slot produces a completed accounting record with zero tokens. Run `python tools/test_qwen4_queued_receipt.py /path/to/patched/terminal` with the terminal's Python environment to exercise this queue with an occupied slot.
 
+### Append-only continuations on the paid Q4 worker
+
+A request can span several calls to the engine. The parser can open a required tool or close a reasoning section at its budget. In either case the next prompt extends the previous prompt with the entire retained segment and a server-written prefix. Only the first prompt counts as input. Generated tokens kept across those calls count once. The inserted prefix and any discarded stop use generation space and cost the user zero.
+
+The signed v2 receipt keeps `single_leg` false and can add `append_only` version 1. Each step records its kind, retained engine tokens, inserted tokens and any discarded stop. The tail records engine output in the final segment. The reported total includes every inserted token and discarded stop. The accepted counter excludes both. No text or token IDs appear in this evidence.
+
+The worker issues this evidence only after verifying segment lengths, the extended prompt and the output budget at native termination. A rewrite, a missing prompt measurement or a counter mismatch leaves the receipt for review. An interrupted process continues to use the existing checkpoint and retirement protocol. Install a gateway that understands the additional evidence before deploying the worker. For rollback, restore the worker first and let it finish sending receipts before restoring the gateway.
+
+Apply `native/qwen4_q4/terminal-tip.patch` to the supported terminal frontend and install the matching `worker_meter.py` beside `serve/server.py`. Run `python3 tools/test_qwen4_continuation.py /path/to/patched/terminal`. The local byte-tokenizer and mock engine generated 37 of the 69 tokens in the forced tool case and 12 of 87 in the budget case. Those counts are fixture-specific. The tests also run a single-pass control.
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams

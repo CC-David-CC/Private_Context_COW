@@ -169,3 +169,44 @@
              path = self.path.split("?")[0].rstrip("/")   # issue #55: Claude Code posts /v1/messages?beta=true
              path = V1_V1_ALIASES.get(path, path)         # an Anthropic client given ".../v1" as its base posts /v1/v1/messages
              if (path.startswith("/v1/") or path == "/completion") and self._foreign_page():
+--- server.py
++++ server.py
+@@ -6688,4 +6688,5 @@
+                         yield "event", ev
+                     pass_n = 0      # (the passes of this request sent so far)
++                    meter_transition = None
+                     while True:
+                         segment_before = getattr(self.engine, "last", None)
+@@ -6705,6 +6706,10 @@
+                             pass_sampling = {**(pass_sampling or {}), KEEP_CKPT_KEY: True}
+                         pass_n += 1
+-                        if meter is not None and pass_n > 1:
++                        if hasattr(meter, "begin_pass"):
++                            meter.begin_pass(pass_n, len(prompt), n, meter_transition)
++                        elif meter is not None and pass_n > 1:
+                             meter.first_pass = False
++                        meter_transition = None
++                        dropped_stop = 0
+                         if emb and self.inkling:
+                             self.engine.picture_allow_s = float(getattr(self.embeddings, "inkling_allow", 0.0) or 0.0)   # #7043 (read once by generate)
+@@ -6742,4 +6747,5 @@
+                                 if t in self.stop_ids:
+                                     if force and parser.state == "reasoning" and parser.buf == THINK_END:
++                                        dropped_stop = 1
+                                         opens = True    # #537: the held </think> was the end: the call opens there
+                                         break
+@@ -7028,4 +7034,7 @@
+                             break
+                         prompt = prompt + seg + extra
++                        # Only this branch keeps the entire generated segment.
++                        # All recovery and replacement paths leave the marker unset.
++                        meter_transition = ("budget" if wrap else "tool_choice", len(seg), len(extra), dropped_stop)
+                     if cancel.is_set():
+                         finish = "cancel"
+@@ -7096,4 +7105,6 @@
+                                 record["ling32"] = ling32_kind.stats_view(getattr(self.engine, "info", None), last, getattr(self.engine, "stat", None))["last_request"]
+                             if meter is not None and not admission_rejected:
++                                if hasattr(meter, "seal_output"):
++                                    meter.seal_output(n)
+                                 meter.close(request_id, finish, cancel.is_set())
+                             self.history.append(record)
