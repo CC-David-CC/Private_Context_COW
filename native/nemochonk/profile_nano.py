@@ -86,6 +86,17 @@ def identities(root, library, capacity):
         contract["humming"] = humming.__version__
         contract["files"]["fast_experts.py"] = digest(folder / "fast_experts.py")
 
+    if "PCC_NANO_RECONSTRUCTION" in os.environ:
+        if str(library) != "strata-humming":
+            raise ValueError("Nano reconstruction requires strata-humming")
+        from reconstruction import PAYLOAD, location, verify_base
+
+        location()
+        verify_base(contract["files"])
+        contract["reconstruction"] = PAYLOAD
+        for name in ("reconstruction.py", "pack_reconstruction.py"):
+            contract["files"][name] = digest(folder / name)
+
     release = {name: contract["files"][name] for name in release_names}
     return fingerprint(release), fingerprint(contract)
 

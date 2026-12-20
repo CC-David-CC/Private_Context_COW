@@ -68,7 +68,7 @@ def plan(rows):
 
 
 class StrataRelease:
-    def __init__(self, root, *, part="target"):
+    def __init__(self, root, *, part="target", reconstruct=False):
         import _nano_strata
 
         if Path(_nano_strata.__file__).resolve() != Path(__file__).resolve().with_name(
@@ -107,8 +107,17 @@ class StrataRelease:
 
             self.files = {k: v for k, v in release.files.items() if included(k)}
         self.rows = {k: rows[k] for k in self.files}
+        self.companion = {}
+        device_rows = self.rows
+        if reconstruct:
+            if part != "target":
+                raise ValueError("Only the Nano target supports reconstruction")
+            from reconstruction import load_companion
+
+            self.companion, omitted = load_companion(root, self.rows)
+            device_rows = {k: v for k, v in self.rows.items() if k not in omitted}
         self.owner = _nano_strata.Weights(
-            str(root), plan(self.rows), torch.cuda.current_device()
+            str(root), plan(device_rows), torch.cuda.current_device()
         )
 
         self.arena_bytes = self.owner.arena_bytes

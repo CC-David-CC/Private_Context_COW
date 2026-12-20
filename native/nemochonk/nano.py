@@ -1,6 +1,7 @@
 """Opt-in single-sequence Nano text path. No external model server."""
 
 import ctypes as C
+import os
 from pathlib import Path
 
 import torch
@@ -91,6 +92,7 @@ class Block:
         self.layer, self.kind, self.ffn = layer, kind, ffn
         self.w = {}
         self.mx = set()
+        self.packed = {}
         for i in [layer, layer + 1] if ffn == "-" else [layer]:
             prefix = "mtp_layers.0." if i == -1 else f"layers.{i}."
             for name in release.files:
@@ -98,6 +100,14 @@ class Block:
                     continue
                 key = name[len(prefix) :]
                 if key.endswith(".qscale_weight"):
+                    continue
+                if name in getattr(release, "companion", {}):
+                    from reconstruction import materialize
+
+                    self.w[key], packed = materialize(release.companion[name])
+                    if packed is not None:
+                        self.packed[key] = packed
+                    self.mx.add(key)
                     continue
                 value = release.read(name).cuda()
                 scale_name = name.removesuffix(".weight") + ".qscale_weight"
@@ -139,6 +149,8 @@ class Block:
 
     def linear(self, x, name):
         key = name + ".weight"
+        if key in self.packed and 1 <= x.size(0) <= 4:
+            return self.packed[key](self.quantize(x))
         return linear_rows(
             self.quantize(x) if key in self.mx else x, self.w[key], ops=self.ops
         )
@@ -384,6 +396,12 @@ class Nano:
             from strata_release import StrataRelease
 
             loader = StrataRelease
+        if "PCC_NANO_RECONSTRUCTION" in os.environ:
+            if str(library) != "strata-humming":
+                raise ValueError("Nano reconstruction requires strata-humming")
+            from functools import partial
+
+            loader = partial(StrataRelease, reconstruct=True)
         with loader(root) as r:
             self.ops = getattr(r, "ops", None)
             self.arena_bytes = getattr(r, "arena_bytes", 0)
