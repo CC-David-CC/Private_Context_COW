@@ -404,6 +404,7 @@ class Nano:
             loader = partial(StrataRelease, reconstruct=True)
         with loader(root) as r:
             self.ops = getattr(r, "ops", None)
+            self.cache_accepted = bool(getattr(r, "companion", None))
             self.arena_bytes = getattr(r, "arena_bytes", 0)
             if capacity > r.config["max_position_embeddings"]:
                 raise ValueError("sequence capacity exceeds the checkpoint limit")

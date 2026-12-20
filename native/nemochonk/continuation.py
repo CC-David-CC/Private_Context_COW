@@ -521,7 +521,10 @@ class Session:
                     prior = self.model.hidden[-1:]
                     logits = self.model.forward([pending])[-1]
                     if self.draft is not None:
-                        self.draft.predict([pending], prior)
+                        self.draft.predict(
+                            [pending], prior,
+                            cache_only=getattr(self.model, "cache_accepted", False),
+                        )
                     target_rows += 1
                     if cursor is not None:
                         cursor.consume(pending)
@@ -553,7 +556,12 @@ class Session:
                 )
                 self.draft.position = base
                 if keep > 1:
-                    self.draft.predict(trial[1:keep], self.model.hidden[: keep - 1])
+                    # The target has already chosen these tokens. Only the
+                    # draft cache is needed to start the next window.
+                    self.draft.predict(
+                        trial[1:keep], self.model.hidden[: keep - 1],
+                        cache_only=getattr(self.model, "cache_accepted", False),
+                    )
                 target_rows += len(trial)
                 emitted.extend(trial[:keep])
                 if one_window or emitted[-1] == 2:

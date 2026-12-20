@@ -325,3 +325,52 @@ def test_wide_prefill_frontier_and_draft_alignment(monkeypatch, draft, suffix):
     assert wide.publish().dumps() == expected.dumps()
     assert wide.generate(4) == narrow.generate(4)
     assert wide.current.dumps() == narrow.current.dumps()
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 4, 9])
+@pytest.mark.parametrize("accepted", [False, True])
+def test_accepted_tokens_only_update_draft_cache(length, accepted):
+    def trace(compact):
+        s = session(True)
+        s.model.cache_accepted = compact
+        calls = []
+        predict = s.draft.predict
+        forward = s.model.forward
+
+        def logits(ids, *, need_logits=True):
+            rows = forward(ids, need_logits=need_logits)
+            if need_logits:
+                rows[:, 7 if accepted else 9] = 1000
+            return rows
+
+        def step(ids, hidden, *, cache_only=False):
+            calls.append((len(ids), cache_only))
+            answer = predict(ids, hidden, cache_only=cache_only)
+            return None if cache_only else answer
+
+        s.model.forward = logits
+        s.draft.predict = step
+        prefix = [17, 23, 41]
+        s.feed(prefix)
+        calls.clear()
+        ids = s.generate(length)
+        saved = s.current.dumps()
+        actual = calls.copy()
+        future = s.generate(4)
+        s.restore(Image.loads(saved, s, prefix + ids), prefix + ids)
+        assert s.generate(4) == future
+        return ids, saved, actual
+
+    old_ids, old_image, old = trace(False)
+    ids, image, calls = trace(True)
+    assert (ids, image) == (old_ids, old_image)
+    assert [n for n, _ in old] == [n for n, _ in calls]
+    assert not any(skip for _, skip in old)
+    if length == 1:
+        assert calls == [(1, True)]
+    elif accepted:
+        assert calls[0] == (1, False)
+        assert (min(3, length - 1), True) in calls
+    else:
+        assert calls[-1] == (1, True)
+        assert all(not skip for _, skip in calls[:-1])
