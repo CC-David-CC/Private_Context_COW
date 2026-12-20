@@ -103,6 +103,43 @@ partial reductions with ordered FP32 accumulation. On this stack it matched
 libraries may choose different arithmetic on another stack. Rerun the
 comparison after changing drivers, libraries, shapes or hardware.
 
+### Updating the draft after acceptance
+
+The [follow-up change](https://github.com/CC-David-CC/Private_Context_COW/commit/07babd95d860b5ab4aeae045a1c0b69d0dfd590a)
+keeps the same three-token proposal depth. On the compact profile it calls
+the existing draft cache update for tokens the target already accepted.
+The old path also ran the output projection and threw away the prediction.
+The change applies to accepted prefixes and the last single-token step.
+Proposed tokens still require normal target verification.
+
+On the same six prompts, assisted decode reached **153.26 tokens/s**, up
+9.92% from the original 139.43 and 6.66% from the first compact kernel.
+The five trials ranged from 152.97 to 153.31 tokens/s. Assisted prefill
+was 5,551 tokens/s. Target-only decode and prefill were 107.94 and 5,611
+tokens/s. All three builds matched on the generated token sequences and on
+288 forced top predictions. The last comparison again measured zero mean
+and maximum KL. The new path also matched target-only generation on two
+additional prompts. Repeat the comparison after a runtime change.
+
+To isolate the cost, a draft-only probe used the real embedding, vocabulary
+projection and draft block with synthetic hidden states. It tested updates
+of one to three known tokens after 64 and 3,072 prior tokens. The original
+took 1.64 to 1.80 ms per update. The cache update took 0.25 to 0.26 ms.
+Both produced matching cache rows, next hidden state and next token on
+these six fixtures.
+
+**Why keep the current depth.** Of 160 measured windows, 45 accepted one
+token, 35 accepted two, 36 accepted three and 39 accepted all four. These
+counts include the first target token. An isolated lookahead probe made
+extra proposals in 146 windows with enough room. A fourth draft guess
+extended the correct prefix 21 times. The first extra proposal cost a mean
+1.66 ms when computed serially. The diagnostic never committed extra guesses.
+It measured neither wider verification nor a tree of alternatives. Adaptive
+lookahead on predictable spans is worth testing before widening every window.
+
+The follow-up changes the execution fingerprint. Keep the previous build
+with any snapshots made by that build.
+
 ## Experimental indexed expert profile on SM120
 
 Use `strata-humming` for an optional faster arithmetic schedule. Build the

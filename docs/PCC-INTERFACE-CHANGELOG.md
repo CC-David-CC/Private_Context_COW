@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Nano reconstruction and accepted draft tokens
+
+The compact profile now updates draft state without computing an unused
+prediction after the target commits tokens. The proposal depth remains
+three. Execution fingerprints change again. Retain stores with the build
+that created them. The wire protocol and checkpoint format stay unchanged.
+
 ## Nano reconstruction v1
 
 The optional `PCC_NANO_RECONSTRUCTION` variable selects a pinned
