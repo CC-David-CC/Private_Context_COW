@@ -1,10 +1,12 @@
 // Called after the prompt and the request's sampling and Loop state are ready.
 // Preserve the shared GEN protocol so existing gateways can stream PCC tokens.
-const bool pcc_serial = !draft_on && o.suffix_draft == 0 && o.lookup_chain == 0 &&
-                        merge_T == 0 && !pl_ran && fol == nullptr;
+pcc::qwen4::GrammarChannel grammar_channel;
+const bool pcc_serial = !pcc_grammar.empty() || (!draft_on && o.suffix_draft == 0 && o.lookup_chain == 0 &&
+                        merge_T == 0 && !pl_ran && fol == nullptr);
 if (pcc_serial && !cancelled) {
     using pcc::qwen4::Round;
     auto prepare = [&](int32_t input, int64_t position) {
+        if (!grammar_channel.prepare(pcc_grammar, n_vocab, ver, err)) return false;
         drive.d.layers = 0;
         drive.d.experts = 0;
         drive.d.failed = false;
@@ -42,6 +44,10 @@ if (pcc_serial && !cancelled) {
         return Round::ready;
     };
     auto publish = [&](int32_t token) {
+        if (!grammar_channel.accepted(token)) {
+            err = "invalid constrained token or lost grammar peer";
+            return false;
+        }
         std::printf("T %d\n", (int)token);
         if (req_logprobs >= 0) emit_lp_line(ver, 0, token, req_logprobs, req_allowed);
         std::fflush(stdout);
@@ -64,6 +70,10 @@ if (pcc_serial && !cancelled) {
     if (!pcc::qwen4::decode(ver, win_pool_fn, win_pool_user, p, x, consumed, prepare, check, publish, has_room, err)) {
         exit_if_gpu_fatal(err);
         std::printf("ERR %s\n", err.c_str());
+        return 1;
+    }
+    if (!pcc_grammar.empty() && !ver.set_logit_bias(req_bias, err)) {
+        std::printf("ERR could not clear grammar mask\n");
         return 1;
     }
     std::fprintf(stderr, "pcc qwen4: serial decode committed %lld tokens\n", (long long)produced_n);

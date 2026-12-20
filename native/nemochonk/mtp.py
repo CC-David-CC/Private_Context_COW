@@ -57,7 +57,7 @@ class Draft:
 
             model.verifier = DecodeGraphs(model, self.slots)
 
-    def predict(self, ids, hidden, *, cache_only=False):
+    def predict(self, ids, hidden, *, cache_only=False, constraint=None):
         if self.position + len(ids) > self.target.capacity or len(ids) != len(hidden):
             raise ValueError("MTP history misaligned")
         self.active = len(ids)
@@ -94,7 +94,7 @@ class Draft:
             if b.ops
             else torch.mm(y, self.target.out.T, out_dtype=torch.float32)
         )
-        token = scores.argmax().item()
+        token = scores.argmax().item() if constraint is None else constraint.choose(scores)
         return token, y
 
     def verify(self, tokens):

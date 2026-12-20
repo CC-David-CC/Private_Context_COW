@@ -67,10 +67,12 @@ def _header(session, ids):
         PAGE,
         layout,
     ]
-    return (
-        MAGIC
-        + hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).digest()
-    )
+    header = MAGIC + hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).digest()
+    if session.constraint is not None:
+        # The canonical history already contains the accepted output. Bind
+        # its boundary and the exact parser, language and tokenizer to it.
+        header += session._constraint_header
+    return header
 
 
 def _runs(start, stop):
@@ -174,8 +176,8 @@ class Image:
     def load(cls, path, session, history):
         ids = _inputs(history, session.model)
         size = (
-            len(MAGIC)
-            + 64
+            len(_header(session, ids))
+            + 32
             + sum(
                 torch.Size(shape).numel() * dtype.itemsize
                 for _, shape, dtype, _ in _layout(session, len(ids))
@@ -264,7 +266,20 @@ def storage_bytes(*images):
 class Session:
     """One exclusive target workspace. An image is published only at a consumed frontier."""
 
-    def __init__(self, model, draft, profile):
+    def __init__(self, model, draft, profile, *, constraint=None, output_start=None):
+        self.constraint = constraint
+        self.output_start = output_start
+        if constraint is not None:
+            if (type(output_start) is not int or not 0 < output_start < model.capacity
+                    or constraint.history or constraint.alphabet.eos_token_id != 2):
+                raise ValueError("expected a fresh Nano grammar and a prompt boundary")
+            self.constraint = constraint.fork()
+            self._empty = constraint.fork()
+            record = constraint.snapshot()
+            self._constraint_header = (b"GRAM1" + output_start.to_bytes(8, "little")
+                                       + len(record).to_bytes(4, "little") + record)
+        elif output_start is not None:
+            raise ValueError("output boundary requires a grammar")
         if draft is not None and draft.target is not model:
             raise ValueError("draft belongs to another target")
         if (
@@ -290,8 +305,17 @@ class Session:
         if self.draft is not None:
             self.draft.position = 0
 
+    def _replay_constraint(self, ids):
+        if self.constraint is None:
+            return None
+        cursor = self._empty.fork()
+        for token in ids[self.output_start:]:
+            cursor.consume(token)
+        return cursor
+
     @torch.inference_mode()
     def abort(self):
+        self.constraint = self._replay_constraint(self._ids)
         self._pending.clear()
         self._frontier = None
         if self.current is None:
@@ -304,6 +328,9 @@ class Session:
         """Materialize the consumed frontier once when the controller saves it."""
         if self._pending:
             ids = self._ids + tuple(self._pending)
+            if (self.constraint is not None and
+                    tuple(self.constraint.history) != ids[self.output_start:]):
+                raise ValueError("grammar cursor does not match committed history")
             image = self._capture(ids, self._frontier)
             self.current, self._ids = image, ids
             self._pending.clear()
@@ -388,12 +415,14 @@ class Session:
             or image._header != _header(self, ids)
         ):
             raise ValueError("incompatible checkpoint")
+        cursor = self._replay_constraint(ids)
         try:
             self._materialize(image)
         except Exception:
             self.abort()
             raise
         self.current, self._ids = image, ids
+        self.constraint = cursor
         self._pending.clear()
         self._frontier = None
 
@@ -419,6 +448,9 @@ class Session:
         tokens = _inputs(inputs, self.model)
         if self.visual is not None:
             self.visual.check(self.model.position, tokens)
+        if (self.constraint is not None and
+                len(self._ids) + len(self._pending) + len(tokens) > self.output_start):
+            raise ValueError("cannot feed past a grammar boundary")
         if len(self._ids) + len(self._pending) + len(tokens) > self.model.capacity:
             raise ValueError("sequence capacity exceeded")
         try:
@@ -472,7 +504,15 @@ class Session:
             raise ValueError("consume the bound images before generation")
         emitted = []
         logits = self._frontier if self._pending else self.current._parts["logits"]
-        pending = logits.argmax().item()
+        cursor = self.constraint
+        if cursor is not None:
+            if len(self._ids) + len(self._pending) < self.output_start:
+                raise ValueError("incomplete grammar prompt")
+            if cursor.done:
+                return []
+        def choose(row):
+            return row.argmax().item() if cursor is None else cursor.choose(row)
+        pending = choose(logits)
         target_rows = 0
         try:
             while len(emitted) < limit:
@@ -483,10 +523,12 @@ class Session:
                     if self.draft is not None:
                         self.draft.predict([pending], prior)
                     target_rows += 1
+                    if cursor is not None:
+                        cursor.consume(pending)
                     emitted.append(pending)
                     if one_window or pending == 2:
                         break
-                    pending = logits.argmax().item()
+                    pending = choose(logits)
                     continue
 
                 # The first draft input uses the last committed target hidden row.
@@ -494,13 +536,20 @@ class Session:
                 trial = [pending]
                 h = self.model.hidden[-1:]
                 base = self.model.position
+                # Proposals advance only the private tentative matcher. The
+                # target cursor below observes exactly the committed prefix.
+                trial_cursor = cursor.fork(tentative=True) if cursor is not None else None
                 for _ in range(width):
-                    proposal, h = self.draft.predict(trial[-1:], h)
+                    if trial_cursor is not None:
+                        trial_cursor.consume(trial[-1])
+                        proposal, h = self.draft.predict(trial[-1:], h, constraint=trial_cursor)
+                    else:
+                        proposal, h = self.draft.predict(trial[-1:], h)
                     trial.append(proposal)
                     if proposal == 2:
                         break
                 keep, predictions, logits = verify_window(
-                    self.model, self.draft.slots, trial
+                    self.model, self.draft.slots, trial, constraint=cursor
                 )
                 self.draft.position = base
                 if keep > 1:
@@ -521,7 +570,7 @@ class Session:
         return emitted
 
 
-def verify_window(model, slots, tokens):
+def verify_window(model, slots, tokens, *, constraint=None):
     """Consume one target token and the longest matching proposal prefix."""
     if not 1 <= len(tokens) <= 4 or model.staging is not None:
         raise ValueError("invalid verification window")
@@ -531,14 +580,26 @@ def verify_window(model, slots, tokens):
         logits = model.forward(tokens)
     finally:
         model.staging = None
-    predictions = logits.argmax(-1).tolist()
-    keep = 1
-    while (
-        keep < len(tokens)
-        and tokens[keep - 1] != 2
-        and tokens[keep] == predictions[keep - 1]
-    ):
-        keep += 1
+    if constraint is None:
+        predictions = logits.argmax(-1).tolist()
+        keep = 1
+        while (
+            keep < len(tokens)
+            and tokens[keep - 1] != 2
+            and tokens[keep] == predictions[keep - 1]
+        ):
+            keep += 1
+    else:
+        predictions = []
+        for keep, token in enumerate(tokens, 1):
+            constraint.consume(token)
+            if token == 2:
+                predictions.append(2)
+                break
+            predicted = constraint.choose(logits[keep - 1])
+            predictions.append(predicted)
+            if keep < len(tokens) and tokens[keep] != predicted:
+                break
     if keep < len(tokens):
         for layer, saved in slots.items():
             for dest, src in zip(model.cache[layer], saved, strict=True):

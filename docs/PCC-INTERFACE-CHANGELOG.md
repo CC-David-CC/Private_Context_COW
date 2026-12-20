@@ -1,5 +1,16 @@
 # PCC interface change record
 
+## Structured output v1
+
+The optional [structured output adapters](../native/structured/README.md)
+accept Chat Completions `response_format` or a single inline `grammar`.
+Constrained streams release only a verified, finished answer. The Qwen4
+Linux worker accepts an internal `pcc_mask` peer name on greedy serial GEN.
+The optional Nano Session parameters `constraint` and `output_start` bind
+a new GRAM1 record to the image and canonical history. Existing sessions
+without a constraint retain their image format. A controller mismatch
+fails closed. This addition leaves existing PCC conversation routes intact.
+
 ## Nano mixed conversation branches
 
 The Nano Strata launcher and client accept `--conversation` with a new

@@ -4,6 +4,15 @@
   <img src="docs/assets/context-cow-logo.png" alt="Context COW logo: a cow above stacked context layers and branching paths" width="720">
 </p>
 
+## Beta · Validated structured output
+
+[Structured generation for Qwen4 and Nano](native/structured/README.md)
+supports JSON objects, a closed subset of JSON Schema and inline GBNF.
+The opt-in adapters restrict token selection and validate the complete
+answer before release. Nano also tracks the grammar through speculative
+decode and checkpoint restore. The guide covers the API fields, required
+worker integration, limits and tests.
+
 ## Beta · Mistral 5 Nano Preview on Blackwell
 
 PCC can run [NemoChonk Nano 95B-A7B Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)
