@@ -30,6 +30,35 @@ The worker issues this evidence only after verifying segment lengths, the extend
 
 Apply `native/qwen4_q4/terminal-tip.patch` to the supported terminal frontend and install the matching `worker_meter.py` beside `serve/server.py`. Run `python3 tools/test_qwen4_continuation.py /path/to/patched/terminal`. The local byte-tokenizer and mock engine generated 37 of the 69 tokens in the forced tool case and 12 of 87 in the budget case. Those counts are fixture-specific. The tests also run a single-pass control.
 
+### Let an active reply finish during maintenance
+
+A restart can disconnect QCodex after it has already received tokens. With the default group shutdown, systemd can stop the model engine at the same time as the front end. Configure the server's own drain interval and let the parent process shut down the engine.
+
+Before changing a systemd user unit, test its exact terminal and Python environment in a disposable service. Run the following from the repository root, with the worker environment activated.
+
+```sh
+python tools/test_qwen4_user_drain.py /path/to/terminal
+```
+
+The test uses the local mock model, stops a temporary unit in the middle of a streamed answer and checks the first answer, its single completion and the final stream marker. A second request must receive HTTP 503 with `server_draining`. It uses no account, GPU or live inference endpoint.
+
+Copy the worker's complete existing `ExecStart` line into a private drop-in, appending `--shutdown-timeout 300` exactly once. Keep all existing arguments, the engine path, profile, meter, host and port. Use the following example as a template. Replace the example command and paths before use.
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/path/to/python /path/to/terminal/serve/server.py --engine strata --config /path/to/profile.json --host 127.0.0.1 --port 18101 --offline --max-queue 0 --shutdown-timeout 300
+KillMode=mixed
+TimeoutStopSec=345
+```
+
+1. Save a private copy of the effective unit and all existing drop-ins. Check that the engine, source files and profile match the intended running process. Rehearse removing just the added drop-in and reloading the old settings.
+2. Coordinate with the gateway and viewer operators. Acquire the shared deployment locks. Verify that the target has no live requests, new arrivals, pending meter deliveries or open inference connections. Repeat the check immediately before restarting. Defer the change if work arrives.
+3. Activate one worker at a time. Run `systemctl --user daemon-reload` and check the resolved command before restarting that unit. Compare the running command, model, context length, slot, queue limit and profile with the recorded originals. Check the saved receipt for a synthetic call and verify that the other workers stayed available.
+4. For rollback, wait for the same quiet conditions and locks, remove only the new drop-in, reload the user manager and restart that single unit. Confirm the original command and profile again.
+
+The five-minute drain is a fallback for a late arrival. A longer active job still needs to finish before maintenance. Keep the public gateway and Responses service up throughout the stream. Once a client has seen output, automatic replay could duplicate a tool or a charge.
+
 ## Native Qwen4 Q4 generation on Ada
 
 The opt-in `pcc-qwen4-q4` process accepts packed Qwen4 GGUF weights and streams
