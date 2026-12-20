@@ -22,6 +22,14 @@ text, PNG and JPEG uploads during a conversation, streamed text output,
 three-token speculative decoding and independent conversation forks.
 BranchWrite integration is deferred. Existing model launchers stay available.
 
+The [reconstruction beta](native/nemochonk/README.md#optional-nano-reconstruction-beta)
+uses a [compact companion on Hugging Face](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-reconstruction)
+with the original shards. On six short prompts on the RTX PRO 6000,
+median decode rose from 139.43 to 143.68 tokens/s with three-token MTP
+and from 101.64 to 107.94 tokens/s without it. All six outputs matched the
+previous Humming path in each mode. The linked guide gives the separate
+prefill results, scope and reproducible commands.
+
 [Build and run Nano](native/nemochonk/README.md) with the opt-in PCC worker.
 Choose `strata` for the original arithmetic or `strata-humming` for indexed
 MXFP4 experts. Use a fresh store for each execution profile and keep the

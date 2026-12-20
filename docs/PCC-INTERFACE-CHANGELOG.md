@@ -1,5 +1,15 @@
 # PCC interface change record
 
+## Nano reconstruction v1
+
+The optional `PCC_NANO_RECONSTRUCTION` variable selects a pinned
+[companion file and SM120 reduction schedule](../native/nemochonk/README.md#optional-nano-reconstruction-beta)
+for `strata-humming`. The release identity remains tied to the original
+checkpoint. The execution identity includes the companion digest and loader
+sources. Use a fresh store. Keep the previous binary and source to resume
+checkpoints created by that build. No image format, grammar, request,
+metering or conversation protocol changed.
+
 ## Structured output v1
 
 The optional [structured output adapters](../native/structured/README.md)

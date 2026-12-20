@@ -8,6 +8,101 @@ Pass the literal `triton` instead of the shared library path in any runner or se
 
 The tiled profile keeps ordered convolution and recurrent updates inside GPU loops and saves rollback tensors at each candidate position. It follows the gated grouped RMS normalization and three-stream residual operations in the Mistral implementation. Routed projections use SM120 packed FP4 conversion, form four-product subtotals in FP32 within one scale group, then accumulate in FP64 before rounding to BF16 through FP32. Inactive rows skip expert work. Forced input writes the single draft block's KV and indexer cache and skips unused draft predictions. Only the last target window of a feed needs output logits. The FP64 accumulation is a local choice for reproducible reference comparisons. It does not imply the official runtime uses FP64.
 
+## Optional Nano reconstruction beta
+
+The [PCC reconstruction companion](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-reconstruction/tree/0d39c4e811c79c884d4cb48c410aa2a4b0aeeb7d)
+is for the [Mistral base checkpoint](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07).
+Retain the four original shards, index, tokenizer and parameters. Use the
+`strata-humming` dependencies below and an SM120 GPU. Review the
+[model license](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-reconstruction/blob/0d39c4e811c79c884d4cb48c410aa2a4b0aeeb7d/LICENSE.md)
+including the terms for model service providers. No model weights ship with PCC.
+
+From `native/nemochonk`, with `MODEL`, `OUT` and the private service key
+`PCC_API_KEY` configured, run the following commands.
+
+```bash
+set -e
+mkdir -p "$OUT/companion"
+hf download davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-reconstruction reconstruction.safetensors \
+  --revision 0d39c4e811c79c884d4cb48c410aa2a4b0aeeb7d --local-dir "$OUT/companion"
+export PCC_NANO_RECONSTRUCTION="$(realpath "$OUT/companion/reconstruction.safetensors")"
+echo "c0d4205907d4d5dce54b6ba254dd322b7d682ef8d841d9a5da69b985cd431f11  $PCC_NANO_RECONSTRUCTION" | sha256sum -c -
+python server.py "$MODEL" strata-humming "$OUT/compact-store" --conversation --mtp --port 8765
+```
+
+To rebuild from the pinned base instead, run
+`python pack_reconstruction.py "$MODEL" "$OUT/companion/reconstruction.safetensors"`
+on a new path. The CPU packer checks the source hashes and refuses to overwrite an existing file.
+The companion file has 1,387,288,872 bytes, including its header.
+
+The 104 scaled target projections take 1,387,266,048 bytes in the compact
+format and 2,466,250,752 bytes expanded to BF16. Each group of 32 values
+uses 32 E4M3 bytes and one FP32 scale, saving **43.75% on these projections**.
+The reconstructed matrices matched PCC’s original GPU conversion byte for
+byte. The raw BF16 values stored by Mistral precede that conversion.
+
+Strata skips the original target weight and scale ranges when loading
+those projections. PCC keeps expanded weights for prefill. For up to four
+rows it reads compact values directly on the 80 projections that benefited
+in testing. The 24 narrow projections stay on the existing path. The draft,
+vision encoder and routed expert formats are unchanged. This reduces the
+persistent weight payload by 1,261,436,928 bytes before allocator overhead.
+Disk use increases by the size of the companion.
+
+PCC checks the base and companion hashes at startup. Allow extra time for
+those reads. The environment variable selects a distinct execution identity.
+Use a new private store. To roll back, stop the server, unset the variable
+and start the previous build with its original store. This revision changes
+source hashes even when the feature is disabled. Retain older builds for
+their existing snapshots.
+
+### Reproduce the comparison
+
+Use the same GPU and Python environment in both runs. The test directory
+must be private and empty. It will contain synthetic logits and a checkpoint.
+
+```bash
+umask 077
+mkdir "$OUT/compare"
+env -u PCC_NANO_RECONSTRUCTION python qualify_reconstruction.py "$MODEL" "$OUT/compare" reference
+python qualify_reconstruction.py "$MODEL" "$OUT/compare" candidate
+```
+
+The release comparison used PCC `068b07b6` as the baseline and the
+[ordered kernel revision](https://github.com/CC-David-CC/Private_Context_COW/commit/d271d9b217c7bad70b17d40a0a2c5830993ee8a7) as
+the candidate. The commands above compare the ordinary and opt-in paths of
+one checkout. Both use Humming 0.1.20. Hardware was one RTX PRO 6000
+Blackwell Workstation GPU with 96 GB, PyTorch 2.14.0+cu132 and Triton 3.8.0.
+The workload used six synthetic prompts of 27 to 1,228 tokens and a capacity
+of 400,000. A trial generated 64 tokens per prompt on fresh sessions.
+The table reports median tokens per second over five warm trials after one
+warmup. Loading, checkpoint publication, networking and billing are outside the timers.
+
+| Mode | Original prefill | Compact prefill | Original decode | Compact decode |
+|---|---:|---:|---:|---:|
+| Three-token MTP | 5,558 | 5,547 | 139.43 | 143.68 |
+| Target only | 5,579 | 5,590 | 101.64 | 107.94 |
+
+With MTP, both paths generated 384 tokens in 160 verification calls per
+trial. Without MTP, both used 384 calls. The full generated token sequences
+matched in all six cases in both modes. The measured mean and maximum KL
+divergence were zero on 288 forced prefixes, with 288 matching top tokens.
+Within each build, saving and restoring a checkpoint reproduced the next 16
+tokens and final logits. The candidate rejected the previous execution
+profile’s snapshot. The candidate also passed image, strict JSON Schema and
+GBNF checks. This small test measures agreement with the previous Humming
+path. It does not establish agreement with Mistral’s reference runtime or
+performance at a full 400,000-token prefix.
+
+**Why the sum order matters.** A first kernel accumulated every inner tile
+in one pass. It achieved 142.71 tokens/s with MTP but changed three of 288
+top predictions and three of six replies. Mean KL was 0.002992 nats and
+the largest was 0.113344. The selected kernel uses 3, 6 or 8 interleaved
+partial reductions with ordered FP32 accumulation. On this stack it matched
+3,194,880 projection outputs across batches of one to four rows. CUDA
+libraries may choose different arithmetic on another stack. Rerun the
+comparison after changing drivers, libraries, shapes or hardware.
+
 ## Experimental indexed expert profile on SM120
 
 Use `strata-humming` for an optional faster arithmetic schedule. Build the
