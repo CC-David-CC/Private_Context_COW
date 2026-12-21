@@ -317,7 +317,7 @@ def open_model(
         model = Nano(root, library, capacity, visual=visual)
         proposer = Draft(model, root) if draft else None
         if "PCC_NANO_DRAFT_HEAD" in os.environ:
-            from nano_draft8 import install
+            from nano_shortlist import install
 
             install(proposer)
         return Backend(model, proposer, binding, pieces)

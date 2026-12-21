@@ -3,15 +3,17 @@
 import json
 import math
 import statistics
-import sys
 from pathlib import Path
 
 ARMS = ("control", "draft8", "branches")
 
 
-def report(rows):
+SHORTLIST = ("full", "half", "quarter", "eighth", "full_history", "quarter_history")
+
+
+def report(rows, arms=ARMS):
     want = {
-        (rep, prompt, arm) for rep in range(1, 6) for prompt in range(6) for arm in ARMS
+        (rep, prompt, arm) for rep in range(1, 6) for prompt in range(6) for arm in arms
     }
     if (
         len(rows) != len(want)
@@ -27,7 +29,7 @@ def report(rows):
             and 0 < row["stats"]["windows"] <= row["n"]
         ):
             raise ValueError("invalid time, token count or memory")
-    for arm in ARMS:
+    for arm in arms:
         trials = []
         group = [row for row in rows if row["arm"] == arm]
         for rep in range(1, 6):
@@ -57,4 +59,10 @@ def report(rows):
 
 
 if __name__ == "__main__":
-    report(json.loads(Path(sys.argv[1]).read_text()))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--shortlist", action="store_true")
+    args = parser.parse_args()
+    report(json.loads(args.path.read_text()), SHORTLIST if args.shortlist else ARMS)

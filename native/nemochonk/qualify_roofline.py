@@ -209,7 +209,7 @@ def main():
     model = Nano(a.root, "strata-humming", 400000)
     draft = Draft(model, a.root)
     if "PCC_NANO_DRAFT_HEAD" in os.environ:
-        from nano_draft8 import install
+        from nano_shortlist import install
 
         install(draft)
     print("loaded", guard(), flush=True)

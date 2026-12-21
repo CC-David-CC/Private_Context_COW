@@ -17,12 +17,13 @@ def digest(path):
 def math_mode(library):
     mode = os.environ.get("PCC_NANO_MATH")
     head = os.getenv("PCC_NANO_DRAFT_HEAD")
-    if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and head != "int8":
+    supported = head in ("int8", "int8-64k")
+    if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and not supported:
         raise ValueError(
-            "PCC_NANO_INT8_RECONSTRUCTION requires PCC_NANO_DRAFT_HEAD=int8"
+            "PCC_NANO_INT8_RECONSTRUCTION requires PCC_NANO_DRAFT_HEAD=int8 or int8-64k"
         )
-    if head is not None and (head != "int8" or mode != "exact"):
-        raise ValueError("PCC_NANO_DRAFT_HEAD=int8 requires PCC_NANO_MATH=exact")
+    if head is not None and (not supported or mode != "exact"):
+        raise ValueError("INT8 draft selection requires PCC_NANO_MATH=exact")
     if mode is None:
         if "PCC_NANO_MIN_TOP1" in os.environ:
             raise ValueError("PCC_NANO_MIN_TOP1 requires PCC_NANO_MATH")
@@ -121,7 +122,11 @@ def identities(root, library, capacity, *, qualifying=False):
     if mode:
         contract["math"] = mode
         if "PCC_NANO_DRAFT_HEAD" in os.environ:
-            contract["draft_head"] = "int8"
+            contract["draft_head"] = os.environ["PCC_NANO_DRAFT_HEAD"]
+            if contract["draft_head"] == "int8-64k":
+                contract["files"]["nano_shortlist.py"] = digest(
+                    folder / "nano_shortlist.py"
+                )
             contract["files"]["nano_draft8.py"] = digest(folder / "nano_draft8.py")
             if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ:
                 from int8_companion import SHA256

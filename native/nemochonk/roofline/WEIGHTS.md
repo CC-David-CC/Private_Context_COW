@@ -10,6 +10,7 @@
 | PCC reconstruction reference | 8.327 | 180.1 | 106.55 | 142.73 |
 | Exact | 8.327 | 180.1 | 108.19 | 160.01 |
 | Exact with packaged INT8 draft | 8.327 | 180.1 | 108.11 | 172.26 |
+| Exact with 65,536-row draft | 8.327 | 180.1 | 108.18 | 178.86 |
 | Fast95 | 7.523 | 199.4 | 114.39 | 178.63 |
 | Fast90 | 5.713 | 262.5 | 132.02 | 196.95 |
 
@@ -26,7 +27,7 @@ Rates are per second on one RTX PRO 6000 Blackwell. Divide decimal GB/s by GB pe
 | FP32 routers | 0.176 | 0.176 | 0.176 |
 | Other projections, norms, convolution and readout | 0.622 | 0.622 | 0.622 |
 
-The original experts are already packed. All three targets retain that representation. Each selected INT8 projection uses one float scale per output row. The Exact draft may read an additional 0.806 GB for each complete proposal projection. That is separate from target-only traffic. At 500 unassisted tokens/s the assumed bandwidth permits just 3 GB per token.
+[The smaller INT8 draft](SHORTLIST.md) changes the proposal traffic only. The original experts are already packed. All three targets retain that representation. Each selected INT8 projection uses one float scale per output row. The Exact draft may read an additional 0.806 GB for each complete proposal projection. That is separate from target-only traffic. At 500 unassisted tokens/s the assumed bandwidth permits just 3 GB per token.
 
 Run the following in the tested environment from `native/nemochonk`. The first two commands are CPU-only and need the original checkpoint. The GPU screen requires an exclusive device and no loaded model.
 

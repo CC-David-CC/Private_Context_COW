@@ -1,5 +1,14 @@
 # PCC interface change record
 
+## Smaller Exact proposal vocabulary
+
+`PCC_NANO_DRAFT_HEAD=int8-64k` is a separate, optional Exact profile
+requiring MTP, a new qualification and its own store. It reads the first
+65,536 proposal rows. The target retains its full 262,144 choices.
+It accepts the same optional prepacked INT8 file. The ordinary `int8`
+profile and unset defaults retain their existing numerical identities.
+[Setup and rollback](../native/nemochonk/roofline/QUALIFICATION.md#smaller-proposal-vocabulary).
+
 ## Prepacked Nano draft projection
 
 Optional `PCC_NANO_INT8_RECONSTRUCTION` selects a pinned safetensors file

@@ -83,6 +83,25 @@ python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-bundled.json"
 
 Compare the last file with the independently generated reference result below. Use an empty store with MTP and keep the four environment choices and receipt set. Unset `PCC_NANO_INT8_RECONSTRUCTION` for any other profile. The path selects a separate fingerprint with the expected digest and loader source. This version also changes the locally generated D8 fingerprint. Requalify it separately and keep old stores on their original builds.
 
+## Smaller proposal vocabulary
+
+The [paired screen](SHORTLIST.md) led to a separate `int8-64k` choice. Use the same verified INT8 file, full reference bank and trusted reference ID. Keep the receipt and store separate even when the output agrees. This changes the accelerated single-row text proposals. Grammar, visual and other ineligible draft calls retain the existing path. Verification and ordinary decoding always use the full vocabulary.
+
+```bash
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE"
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/short" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/short.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/short" "$OUT/short.log"
+export PCC_NANO_QUALIFICATION="$OUT/short/qualification.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-short.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-short.json"
+```
+
+Generate `$OUT/pcc.json` first using the reference command under [backend replay](#replaying-a-split-prompt-and-testing-alternative-proposals). Use the short profile only after the checks pass. Select a new store, retain the prior source tree and revert by restoring its environment and store together. Unset both draft variables when returning to ordinary Exact.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
