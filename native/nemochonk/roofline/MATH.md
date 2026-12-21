@@ -16,6 +16,8 @@ December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregat
 
 D8 means only the accelerated draft output head uses INT8. The target evaluates the proposals using the same arithmetic as Exact. The [first three-profile run](math253.json) remains available.
 
+[Compare INT8, FP8 and block formats with the same Exact target](EIGHT_BIT.md)
+
 ## Choosing a mode
 
 * **100% with full reference checks** requires Exact. The D8 option gave the highest qualified decode speed at that floor. Both fast receipts were rejected under this policy. Exact matched stored hashes of the full logits on 5,760 positions and another 288 positions on six separate tasks. Identical finite logit vectors imply zero KL on those rows.
