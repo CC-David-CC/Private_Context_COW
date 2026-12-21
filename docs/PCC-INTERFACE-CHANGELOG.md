@@ -1,5 +1,17 @@
 # PCC interface change record
 
+## Nano math qualification v1
+
+Optional `PCC_NANO_MATH` selects `exact`, `fast95` or `fast90` for an SM120
+reconstruction worker. The PCC backend requires `PCC_NANO_REFERENCE_ID`
+and a matching local `PCC_NANO_QUALIFICATION` file. Optional
+`PCC_NANO_MIN_TOP1` tightens the acceptance floor. See the
+[qualification procedure](../native/nemochonk/roofline/QUALIFICATION.md)
+for the measured guarantees and limits. The variable is unset by default.
+Adaptive speculation uses one to three proposals for unconstrained text.
+Runtime source fingerprints change. Preserve the old tree and matching
+store. The checkpoint format, wire protocol and billing remain unchanged.
+
 ## Nano reconstruction and accepted draft tokens
 
 The compact profile now updates draft state without computing an unused

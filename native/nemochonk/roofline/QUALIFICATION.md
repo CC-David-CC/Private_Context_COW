@@ -1,0 +1,65 @@
+# Qualifying a Nano math profile
+
+This is an opt-in research build for the SM120 reconstruction path. The installed reference is the [PCC reconstruction beta](../README.md#optional-nano-reconstruction-beta) at `994fb471c8873f59a78231a32f5fbe5557a71994`. Its model, tokenizer, companion, extension and environment must remain fixed for a comparison. Keep the old build and its store together. See the [measured results](MATH.md).
+
+## Contracts
+
+| PCC_NANO_MATH | Arithmetic | Admission test |
+|---|---|---|
+| Unset | Existing reconstruction path | Existing runtime checks |
+| exact | Original numerical reductions with reordered storage and extra graph captures | All 5,760 top choices and every full vocabulary logit digest must match. Also compare reference state, routing and generated sequences. |
+| fast95 | Row-scaled INT8 output head for the target and accelerated draft | At least 5,472 of 5,760 common-prefix top choices |
+| fast90 | Fast95 plus row-scaled INT8 recurrent attention input projections | At least 5,184 of 5,760 common-prefix top choices |
+
+Both fast modes convert selected weights once at load time. A row's largest absolute weight maps to magnitude 127. A zero row uses scale one. The kernel loads signed bytes, converts them to BF16, accumulates into FP32, then applies the row scale. The normalized attention input, expert weights and KV format retain their existing representations. The fast draft proposes tokens. The matching fast target decides which tokens to commit. The exact reference does **not** run in the background during fast generation.
+
+All three profiles must pass four forced rollback boundaries, same-profile save and restore, cross-profile refusal, abort and replay, schema-constrained tool output, grammar, a synthetic image, ordinary versus assisted greedy token equality, and the 400,000-token boundary including rejection at capacity. There is no switch to a weaker mode on failure. The tested tool exercise generates a structured call without executing a tool.
+
+Agreement measures the most likely next token given the **same preceding tokens**. The harness always feeds the reference choice back, including after disagreement. A single changed token can send a live answer in a different direction. A passing fast profile has no per-request accuracy, KL or checkpoint equality promise relative to the reference. Exact means matching the installed runner on the stated checks. This finite panel cannot guarantee behavior on every future input.
+
+## Run the checks
+
+Use an exclusive GPU, the beta dependencies and a fresh private working directory. Ensure the original four shards and verified companion are present. Build the identical native extension for both trees or copy your verified local build into both. Install no artifacts into a running worker. The following Bash commands start in the candidate's `native/nemochonk`. `BASE` is an absolute path to a separate disposable copy of the same directory at the reference revision, with its sibling `native/structured` available. Define `MODEL` and `PCC_NANO_RECONSTRUCTION` as absolute paths.
+
+```bash
+set -euo pipefail
+umask 077
+OUT="$(mktemp -d)"
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID
+cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
+python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
+python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
+grep '^PASS 66 ' "$OUT/base.log"
+grep '^PASS None$' "$OUT/bank.log"
+export PCC_NANO_REFERENCE_ID="$(awk '/^profile / {print $2}' "$OUT/base.log")"
+grep -F "loaded $PCC_NANO_REFERENCE_ID " "$OUT/bank.log"
+
+for mode in exact fast95 fast90; do
+    PCC_NANO_MATH="$mode" python -Bu qualify_agreement.py "$MODEL" "$OUT/$mode" \
+        --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+        >"$OUT/$mode.log" 2>&1
+    python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/$mode" "$OUT/$mode.log"
+done
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" >"$OUT/math.json"
+python -B roofline/math_chart.py "$OUT/math.json" >"$OUT/math.svg"
+```
+
+The collector recomputes agreement from the raw token choices, compares prompt hashes, checks the run log through the last context boundary and requires a successful exit marker. It creates `qualification.json` once. A short run or an incomplete log cannot qualify. Protect local logs, token traces, images and checkpoints. The report exports only numerical summaries, profiles and test names.
+
+## Selecting a profile
+
+Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
+
+For an isolated local instance with a configured PCC service key, use a new empty store and the same environment as the benchmark.
+
+```bash
+export PCC_NANO_MATH=exact
+export PCC_NANO_QUALIFICATION="$OUT/$PCC_NANO_MATH/qualification.json"
+python server.py "$MODEL" strata-humming "$OUT/store-$PCC_NANO_MATH" \
+    --conversation --mtp --capacity 400000 --port 8765
+```
+
+Set `PCC_NANO_MIN_TOP1` to 90, 95 or 100 to tighten admission independently of the kernel choice. For example, `fast90` with `PCC_NANO_MIN_TOP1=95` must clear 95% on the same bank. A lower policy cannot weaken a mode's own contract. The 100 setting always requires Exact. The report lists the fastest qualified speculative mode per threshold. Selection remains explicit.
+
+The selection applies to a worker for its lifetime. Keep each store with its own executable and execution profile. Rebuild prefixes from authoritative inputs if changing profiles. Roll back by selecting the retained reference build and matching store with math settings unset. Merely unsetting the flag in a new source tree does not recover an old source fingerprint. No wire, API, price or billing changes are required.

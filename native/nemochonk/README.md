@@ -2,6 +2,13 @@
 
 This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch and Triton with a choice of native CUDA or Triton Gated DeltaProduct kernels. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
 
+## Measured math profiles
+
+See the [decode and agreement comparison](roofline/MATH.md) and
+[qualification instructions](roofline/QUALIFICATION.md) for optional
+`exact`, `fast95` and `fast90` reconstruction modes. Each mode has its
+own execution fingerprint. The installed service is unchanged by this study.
+
 ## Choosing an execution profile
 
 Pass the literal `triton` instead of the shared library path in any runner or server command below to select the tiled profile. This option requires no separately compiled library. A shared library path still selects the original CUDA arithmetic. The profiles share the checkpoint weights, use separate execution identities and may produce different tokens. Keep separate stores. Previous images remain bound to the build that created them.
