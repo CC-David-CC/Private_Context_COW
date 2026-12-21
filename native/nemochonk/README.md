@@ -105,6 +105,8 @@ comparison after changing drivers, libraries, shapes or hardware.
 
 ### Updating the draft after acceptance
 
+[Follow-up measurements of adaptive depth and CUDA graphs](roofline/README.md)
+
 The [follow-up change](https://github.com/CC-David-CC/Private_Context_COW/commit/07babd95d860b5ab4aeae045a1c0b69d0dfd590a)
 keeps the same three-token proposal depth. On the compact profile it calls
 the existing draft cache update for tokens the target already accepted.
