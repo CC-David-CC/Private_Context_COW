@@ -1,21 +1,24 @@
 # NemoChonk math profiles on RTX PRO 6000 Blackwell
 
-December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregate results](math253.json) · [Runtime source](https://github.com/CC-David-CC/Private_Context_COW/commit/a83811992e28b9ebc6be589ae258b3e6262c3aa2)
+December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregate results](math262.json) · [INT8 draft](https://github.com/CC-David-CC/Private_Context_COW/commit/a53028219d38b3af3324aa930057c3e36d653dc2) · [Original profiles](https://github.com/CC-David-CC/Private_Context_COW/commit/a83811992e28b9ebc6be589ae258b3e6262c3aa2)
 
-**Exact reached 160.01 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 sits between them at 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
+**Exact with an INT8 draft reached 172.49 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 sits between them at 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
 
-![Horizontal bars comparing ordinary and speculative decoding with top-token agreement. Values follow in the table.](math253.svg)
+![Horizontal bars comparing ordinary and speculative decoding with top-token agreement. Values follow in the table.](math262.svg)
 
 | Profile | Target tokens/s | Assisted tokens/s | Assisted change | Matched choices | Prompts with all 160 matches |
 |---|---:|---:|---:|---:|---:|
 | Installed reference | 106.55 | 142.73 | Base | Reference | Reference |
 | Exact | 108.19 | 160.01 | +12.1% | 5,760 / 5,760 | 36 / 36 |
+| Exact + D8 | 108.24 | 172.49 | +20.9% | 5,760 / 5,760 | 36 / 36 |
 | Fast95 | 114.39 | 178.63 | +25.2% | 5,740 / 5,760 | 21 / 36 |
 | Fast90 | 132.02 | 196.95 | +38.0% | 5,547 / 5,760 | 0 / 36 |
 
+D8 means only the accelerated draft output head uses INT8. The target evaluates the proposals using the same arithmetic as Exact. The [first three-profile run](math253.json) remains available.
+
 ## Choosing a mode
 
-* **100% with full reference checks** requires Exact. Both fast receipts were rejected under this policy. Exact matched stored hashes of the full logits on 5,760 positions and another 288 positions on six separate tasks. Identical finite logit vectors imply zero KL on those rows.
+* **100% with full reference checks** requires Exact. The D8 option gave the highest qualified decode speed at that floor. Both fast receipts were rejected under this policy. Exact matched stored hashes of the full logits on 5,760 positions and another 288 positions on six separate tasks. Identical finite logit vectors imply zero KL on those rows.
 * **95% aggregate agreement** admits all three builds on this bank. Fast90 is the quickest eligible one. To require the stronger floor with this kernel set `PCC_NANO_MATH=fast90` and `PCC_NANO_MIN_TOP1=95`. Use Fast95 for fewer mismatches or faster prefill on this panel.
 * **90% aggregate agreement** has the same speed winner. There is no need to introduce additional errors to hit a threshold.
 
@@ -27,6 +30,7 @@ The harness feeds the original reference choice at every step. Fast90 matched 14
 |---|---:|---:|---:|---:|---:|
 | Installed reference | 6,700 | 2.272 | 30.45 | 474 | 1,985 |
 | Exact | 6,686 | 2.043 | 28.66 | 475 | 1,854 |
+| Exact + D8 | 6,714 | 2.035 | 27.84 | 474 | 1,753 |
 | Fast95 | 6,740 | 2.014 | 27.91 | 474 | 1,700 |
 | Fast90 | 6,237 | 1.990 | 26.22 | 514 | 1,669 |
 
@@ -63,7 +67,7 @@ The two-row improvement did not extend consistently to other shapes. The worker 
 
 **Input boundaries matter.** In a PCC backend replay, sending the first timing prompt as 28 tokens together and sending it as 27 plus one yielded matching token IDs at only two of the next 16 positions. The installed reference did this too. The first comparison incorrectly paired the split candidate with the whole reference. A subsequent test also cleared an unsaved comparison state. The corrected test reads the comparison frontier before evicting the cache.
 
-We repeated both schedules in fresh stores with the original and Exact builds. Each candidate matched the corresponding original, including the full final logit digest. Direct and PCC requests agreed within each schedule. Cancelling after the first delivered token and retrying gave the original continuation. Saving at five tokens, clearing the cache and resuming for eleven more reproduced all 16 tokens and the final logits. This isolates sensitivity to prefill partitioning. It does not establish which arithmetic operation first diverged. No change was made to the original partitioning rules.
+We repeated both schedules in fresh stores with the original build and both Exact configurations, including the private INT8 draft head. Each Exact configuration matched the corresponding original, including the full final logit digest. Direct and PCC requests agreed within each schedule. Cancelling after the first delivered token and retrying gave the original continuation. Saving at five tokens, clearing the cache and resuming for eleven more reproduced all 16 tokens and the final logits. This isolates sensitivity to prefill partitioning. It does not establish which arithmetic operation first diverged. No change was made to the original partitioning rules.
 
 [Replay commands](QUALIFICATION.md#replaying-a-split-prompt-and-testing-alternative-proposals) · [PCC comparison](../qualify_pcc_math.py)
 

@@ -94,7 +94,7 @@ def summarize(rows):
     return results
 
 
-def report(base, bank, candidates):
+def report(base, bank, candidates, draft8=None):
     data = json.loads(bank.read_text())
     require(data["mode"] is None and len(data["rows"]) == PROMPTS, "original bank")
 
@@ -102,13 +102,21 @@ def report(base, bank, candidates):
         return summarize(json.loads((root / "timing.json").read_text()))
 
     measurements = {"reference": timings(base)}
-    for root in candidates:
+    profiles = set()
+    for root in [*candidates, *([draft8] if draft8 else [])]:
         record = json.loads((root / "qualification.json").read_text())
         mode = record["mode"]
         validate(record, mode, record["profile"], data["profile"])
+        if root == draft8:
+            require(mode == "exact", "INT8 proposals need exact verification")
+        key = "exact_draft8" if root == draft8 else mode
         require(
-            record["bank"] == checksum(data) and mode not in measurements, "comparison"
+            record["bank"] == checksum(data)
+            and key not in measurements
+            and record["profile"] not in profiles,
+            "comparison",
         )
+        profiles.add(record["profile"])
         summary = timings(root)
         require(summary["prefixes"] == measurements["reference"]["prefixes"], "panel")
         summary.update(
@@ -123,7 +131,7 @@ def report(base, bank, candidates):
                 "checks": record["checks"],
             }
         )
-        measurements[mode] = summary
+        measurements[key] = summary
     fastest = {}
     for floor in ("90", "95", "100"):
         eligible = [
@@ -151,8 +159,17 @@ def main():
     p.add_argument("base", type=Path)
     p.add_argument("bank", type=Path)
     p.add_argument("candidates", nargs="+", type=Path)
+    p.add_argument(
+        "--draft8",
+        type=Path,
+        help="separate qualified exact run with the INT8 proposal head",
+    )
     a = p.parse_args()
-    print(json.dumps(report(a.base, a.bank, a.candidates), indent=2, allow_nan=False))
+    print(
+        json.dumps(
+            report(a.base, a.bank, a.candidates, a.draft8), indent=2, allow_nan=False
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD
 cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
@@ -47,6 +47,20 @@ python -B roofline/math_chart.py "$OUT/math.json" >"$OUT/math.svg"
 
 The collector recomputes agreement from the raw token choices, compares prompt hashes, checks the run log through the last context boundary and requires a successful exit marker. It creates `qualification.json` once. A short run or an incomplete log cannot qualify. Protect local logs, token traces, images and checkpoints. The report exports only numerical summaries, profiles and test names.
 
+## Optional INT8 proposals under Exact
+
+The D8 experiment allocates a private INT8 output head for the draft. Its target has no access to those weights. The target verifies proposed tokens before commit. Require the usual full Exact panel, a separate receipt, MTP and a fresh store. Run the following additional check after the three comparisons above.
+
+```bash
+PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8 python -Bu qualify_agreement.py \
+    "$MODEL" "$OUT/draft8" --reference "$OUT/bank/agreement.json" \
+    --state-reference "$OUT/base" --long >"$OUT/draft8.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/draft8" "$OUT/draft8.log"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/draft8" >"$OUT/combined.json"
+python -B roofline/math_chart.py "$OUT/combined.json" >"$OUT/combined.svg"
+```
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
@@ -62,6 +76,8 @@ python server.py "$MODEL" strata-humming "$OUT/store-$PCC_NANO_MATH" \
 
 Set `PCC_NANO_MIN_TOP1` to 90, 95 or 100 to tighten admission independently of the kernel choice. For example, `fast90` with `PCC_NANO_MIN_TOP1=95` must clear 95% on the same bank. A lower policy cannot weaken a mode's own contract. The 100 setting always requires Exact. The report lists the fastest qualified speculative mode per threshold. Selection remains explicit.
 
+For Exact with D8, use `PCC_NANO_MATH=exact`, `PCC_NANO_DRAFT_HEAD=int8`, `PCC_NANO_MIN_TOP1=100`, `PCC_NANO_QUALIFICATION="$OUT/draft8/qualification.json"` and a distinct directory such as `"$OUT/store-draft8"`. Omit the draft-head setting for ordinary Exact and for both fast profiles.
+
 The selection applies to a worker for its lifetime. Keep each store with its own executable and execution profile. Rebuild prefixes from authoritative inputs if changing profiles. Roll back by selecting the retained reference build and matching store with math settings unset. Merely unsetting the flag in a new source tree does not recover an old source fingerprint. No wire, API, price or billing changes are required.
 
 ## Replaying a split prompt and testing alternative proposals
@@ -70,12 +86,17 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"
 python -Bu qualify_proposals.py "$MODEL" "$OUT/base" "$OUT/pcc.json" "$OUT/proposals.json"
 python -B roofline/prop_report.py "$OUT/proposals.json"
+
+# After qualifying the optional D8 run, compare its backend against the same schedules.
+PCC_NANO_DRAFT_HEAD=int8 PCC_NANO_QUALIFICATION="$OUT/draft8/qualification.json" \
+    python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-draft8.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-draft8.json"
 ```
 
 This extra comparison requires identical input tokens **and identical feed boundaries** between builds. The reference itself was sensitive to feeding 28 tokens in one call versus 27 followed by one. Keep the input schedule with the prefix when reproducing a request. Preserve a committed numerical checkpoint when resuming a conversation.

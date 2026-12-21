@@ -12,6 +12,7 @@ def chart(data):
     names = {
         "reference": "Reference",
         "exact": "Exact",
+        "exact_draft8": "Exact + D8",
         "fast95": "Fast95",
         "fast90": "Fast90",
     }

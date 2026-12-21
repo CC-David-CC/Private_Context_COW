@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 595" role="img">
+  <title>NemoChonk decode throughput and next-token agreement</title>
+  <desc>Paired ordinary and assisted decode. Each row also reports matches against the installed reference on identical prefixes.</desc>
+  <rect x="0" y="0" width="1000" height="595" rx="3" fill="#f7fafc" />
+  <text x="26" y="36" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="700" text-anchor="start">NemoChonk decode speed and agreement</text>
+  <text x="26" y="65" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">RTX PRO 6000 Blackwell    /    one sequence    /    median of five runs    /    400K capacity</text>
+  <text x="26" y="106" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" text-anchor="start">Mode</text>
+  <rect x="163" y="93" width="22" height="13" rx="3" fill="#93b0d3" />
+  <text x="194" y="106" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" text-anchor="start">Target only</text>
+  <rect x="323" y="93" width="22" height="13" rx="3" fill="#08756d" />
+  <text x="354" y="106" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" text-anchor="start">Speculative</text>
+  <text x="704" y="106" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" text-anchor="start">Top token</text>
+  <text x="838" y="106" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" text-anchor="start">Matches</text>
+  <rect x="24" y="122" width="952" height="1" rx="3" fill="#d6e2eb" />
+  <text x="26" y="166" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">Reference</text>
+  <rect x="163" y="136" width="239.2013825" height="19" rx="3" fill="#93b0d3" />
+  <text x="411.2013825" y="152" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">106.55</text>
+  <rect x="163" y="162" width="320.4250335" height="19" rx="3" fill="#08756d" />
+  <text x="492.4250335" y="178" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">142.73</text>
+  <text x="704" y="165" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">Reference</text>
+  <rect x="24" y="206" width="952" height="1" rx="3" fill="#d6e2eb" />
+  <text x="26" y="250" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">Exact</text>
+  <rect x="163" y="220" width="242.886999" height="19" rx="3" fill="#93b0d3" />
+  <text x="414.886999" y="236" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">108.19</text>
+  <rect x="163" y="246" width="359.232777" height="19" rx="3" fill="#08756d" />
+  <text x="531.2327769999999" y="262" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">160.01</text>
+  <text x="704" y="249" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">100.00%</text>
+  <text x="838" y="249" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">5,760 / 5,760</text>
+  <rect x="24" y="290" width="952" height="1" rx="3" fill="#d6e2eb" />
+  <text x="26" y="334" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">Exact + D8</text>
+  <rect x="163" y="304" width="242.991167" height="19" rx="3" fill="#93b0d3" />
+  <text x="414.991167" y="320" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">108.24</text>
+  <rect x="163" y="330" width="387.250377" height="19" rx="3" fill="#08756d" />
+  <text x="559.2503770000001" y="346" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">172.49</text>
+  <text x="704" y="333" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">100.00%</text>
+  <text x="838" y="333" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">5,760 / 5,760</text>
+  <rect x="24" y="374" width="952" height="1" rx="3" fill="#d6e2eb" />
+  <text x="26" y="418" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">Fast95</text>
+  <rect x="163" y="388" width="256.815428" height="19" rx="3" fill="#93b0d3" />
+  <text x="428.815428" y="404" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">114.39</text>
+  <rect x="163" y="414" width="401.031085" height="19" rx="3" fill="#08756d" />
+  <text x="573.0310850000001" y="430" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">178.63</text>
+  <text x="704" y="417" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">99.65%</text>
+  <text x="838" y="417" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">5,740 / 5,760</text>
+  <rect x="24" y="458" width="952" height="1" rx="3" fill="#d6e2eb" />
+  <text x="26" y="502" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">Fast90</text>
+  <rect x="163" y="472" width="296.37547100000006" height="19" rx="3" fill="#93b0d3" />
+  <text x="468.37547100000006" y="488" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">132.02</text>
+  <rect x="163" y="498" width="442.1615055" height="19" rx="3" fill="#08756d" />
+  <text x="614.1615055" y="514" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" text-anchor="start">196.95</text>
+  <text x="704" y="501" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="700" text-anchor="start">96.30%</text>
+  <text x="838" y="501" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="400" text-anchor="start">5,547 / 5,760</text>
+  <text x="26" y="576" fill="#27384c" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Bars start at zero and show generated tokens per second. Agreement uses the same reference prefixes.</text>
+</svg>

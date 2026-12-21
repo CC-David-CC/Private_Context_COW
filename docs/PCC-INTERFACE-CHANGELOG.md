@@ -5,7 +5,9 @@
 Optional `PCC_NANO_MATH` selects `exact`, `fast95` or `fast90` for an SM120
 reconstruction worker. The PCC backend requires `PCC_NANO_REFERENCE_ID`
 and a matching local `PCC_NANO_QUALIFICATION` file. Optional
-`PCC_NANO_MIN_TOP1` tightens the acceptance floor. See the
+`PCC_NANO_MIN_TOP1` tightens the acceptance floor. With Exact and MTP,
+`PCC_NANO_DRAFT_HEAD=int8` selects a separately qualified proposal head.
+The target continues verifying every emitted token. See the
 [qualification procedure](../native/nemochonk/roofline/QUALIFICATION.md)
 for the measured guarantees and limits. The variable is unset by default.
 Adaptive speculation uses one to three proposals for unconstrained text.
