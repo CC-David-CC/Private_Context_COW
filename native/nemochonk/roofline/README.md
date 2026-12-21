@@ -57,3 +57,55 @@ Run `python3 report.py` here. [Verification timing rows](varied236.json) and [dr
 The [isolated Triton read test](bandwidth.py) achieved [median rates of 1.6391–1.6499 TB/s](bandwidth.txt) counting only input bytes. Each row gives input MiB, FP32 elements per block, median and seven timed trials of 50 scans each. The arrays contain pseudorandom values and the reduction is checked against PyTorch. Run in isolation with the model unloaded.
 
 At 1.6499 TB/s, sustaining 157.02 tokens/s would allow about 10.51 decimal GB of reads per emitted token under this idealized streaming assumption. At 500 tokens/s the allowance falls to 3.30 GB. These are bandwidth budgets, not measurements of model traffic. The host restricts profiling counters to administrators. A full roofline still needs actual memory traffic and compute measurements. Keep the per-window accepted count in the denominator when comparing speculative policies.
+
+## Layout, transformation reuse and alternative candidates
+
+The next screens use the same six longer prompts. Run `python3 followup.py` to check the paired records. Each comparison uses its own in-process control, adaptive depth and the draft graphs. We retained the same BF16 path for larger batches.
+
+* [Sparse input reuse](cache239.json) quantized the shared input once where multiple projections request it. The pooled rate changed from 157.22 to 157.52 tokens/s. One prompt regressed. This difference is small enough to warrant replication.
+* [Tile-first storage](pair241.json) increased 156.99 to 157.94 tokens/s and improved all six prompt means. Both screens reproduced every target sequence and the per-prompt counts by draft depth. Two observations per prompt and arm are exploratory.
+
+For 80 matrices the existing compact codes and scales cost 1.265625 GiB and the dense BF16 equivalents cost 2.25 GiB. The comparison retained both compact layouts and independent graphs. A replacement layout can reuse the original compact storage budget after conversion.
+
+[Projection measurements](layout240.json) use real weights, synthetic BF16 inputs and exact output checks at one through four rows for every matrix. Move each 64-column tile before the output row dimension and reorder the corresponding pairs of FP32 scales the same way. Preserve the reduction order. Times are median microseconds per matrix at four rows, across eight alternating trials of 60 graph replays.
+
+| Output by input | Matrices | Original | Tile first |
+|---|---:|---:|---:|
+| 12288 by 3072 | 4 | 35.338 | 29.236 |
+| 3072 by 12288 | 4 | 32.453 | 30.338 |
+| 3072 by 4096 | 36 | 11.258 | 11.110 |
+| 4096 by 3072 | 36 | 11.886 | 11.346 |
+
+### Branch potential
+
+[Fixed-depth diagnostic](branch239.json) rows contain windows, first rejections at proposal positions 1–3 and second-choice hits at those positions. Across 507 windows, the alternative matched 45/170, 35/143 and 20/66 times. This retrospective check knows the target answer. It did not execute a second branch. The next target token is already known at rejection, so a useful branch must also avoid later computation or advance beyond that token. No branching speedup is claimed.
+
+### Reproduce the isolated layout screen
+
+Use the pinned beta environment and set PCC_NANO_RECONSTRUCTION to the absolute path of the verified companion file. From the experiments directory with an idle SM120 GPU, use a new scratch directory for each attempt. The patch generates a benchmark-only kernel. Its Projection expects the reordered data supplied by bench.py. Never substitute it directly for the model loader.
+
+```sh
+set -eu
+nano_root="$(cd ../.. && pwd)"
+scratch="$(mktemp -d)"
+patch --silent -o "$scratch/tile.py" "$nano_root/reconstruction.py" <tile.patch
+cp bench.py "$scratch/"
+cd "$scratch"
+PYTHONPATH="$nano_root${PYTHONPATH:+:$PYTHONPATH}" python -B bench.py
+```
+
+### Cached causal tables
+
+[Paired panel](tables242.json) on top of the tiled layout and adaptive draft graphs. Precompute int32 causal indices at widths 128, 256, 512, 1024 and 2048. Row j contains positions 0 through j followed by minus ones. Slice by the current positions, preserving the original width rule. For longer histories still rank the actual keys. Check all rows against the original expression. The five shared tables cost 22,347,776 bytes (21.31 MiB) and contain no conversation data.
+
+| Prompt | Rebuild indices | Reuse tables |
+|---|---:|---:|
+| Sailing | 147.27 | 148.86 |
+| Python | 138.11 | 139.59 |
+| JSON squares | 230.68 | 233.41 |
+| French | 138.18 | 139.57 |
+| Sequence | 193.01 | 195.27 |
+| Long pattern | 138.62 | 138.68 |
+| Pooled tokens/s | **157.90** | **159.31** |
+
+All 24 replies matched the target with identical draft-depth counts per prompt. The long prompt bypasses the optimization. Its small difference illustrates timing variation. The separate sparse input reuse treatment was disabled in both arms. Do not add the isolated gains together.

@@ -1,0 +1,14 @@
+--- reconstruction.py
++++ tile.py
+@@ -83,9 +83,9 @@
+         p = start + tl.arange(0, 64)
+         a = tl.load(x + m[:, None] * k + p[None, :],
+                     mask=(m[:, None] < rows) & (start < k), other=0.)
+-        data = tl.load(codes + n[:, None] * k + p[None, :],
++        data = tl.load(codes + (start // 64 * width + n[:, None]) * 64 + tl.arange(0,64)[None,:],
+                        mask=start < k, other=0).to(tl.float8e4nv, bitcast=True)
+-        s = tl.load(factors + n[:, None] * (k // 32) + start // 32
++        s = tl.load(factors + (start // 64 * width + n[:, None]) * 2
+                     + tl.arange(0, 2)[None, :], mask=start < k, other=0.)
+         groups = tl.reshape(data.to(tl.float32), (bn, 2, 32))
+         b = tl.reshape(groups * s[:, :, None], (bn, 64)).to(tl.bfloat16)
