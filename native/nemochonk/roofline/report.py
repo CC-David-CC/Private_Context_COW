@@ -40,3 +40,5 @@ def panel(name, expected):
 if __name__ == "__main__":
     panel("varied236", {(w, None) for w in (1, 2, 3, "adaptive")})
     panel("draft237", {(w, g) for w in (2, 3) for g in (True, False)})
+    panel("combined238", {("adaptive", False), ("adaptive", True),
+                          (2, True), (3, True)})

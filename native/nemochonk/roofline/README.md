@@ -40,3 +40,20 @@ These tests cover text and greedy token equality. They do not establish logit id
 ## Reproduce the arithmetic
 
 Run `python3 report.py` here. [Verification timing rows](varied236.json) and [draft timing rows](draft237.json) contain seconds, generated lengths, exact-match flags and counts by requested draft depth. The target timing repeats within each prompt's records and enters the target rate only once. Match flags record the runtime comparison. The published rows exclude generated content and cannot independently verify the token comparison. The harness used one window per generate call with publication deferred. No network, billing or disk persistence time is included.
+
+## Combined follow-up
+
+[Paired measurements](combined238.json) with both extra verification graphs enabled. All 48 replies matched ordinary decoding. The adaptive policy gained 3.2% from the draft graphs in this paired run. The same policy still lost to fixed two on the sailing explanation and Python queue.
+
+| Draft setting | Draft graphs | Pooled tokens/s |
+|---|---|---:|
+| Adaptive | Off | 152.10 |
+| Adaptive | On | **157.02** |
+| Two | On | 151.52 |
+| Three | On | 151.58 |
+
+### How much bandwidth is available?
+
+The [isolated Triton read test](bandwidth.py) achieved [median rates of 1.6391–1.6499 TB/s](bandwidth.txt) counting only input bytes. Each row gives input MiB, FP32 elements per block, median and seven timed trials of 50 scans each. The arrays contain pseudorandom values and the reduction is checked against PyTorch. Run in isolation with the model unloaded.
+
+At 1.6499 TB/s, sustaining 157.02 tokens/s would allow about 10.51 decimal GB of reads per emitted token under this idealized streaming assumption. At 500 tokens/s the allowance falls to 3.30 GB. These are bandwidth budgets, not measurements of model traffic. The host restricts profiling counters to administrators. A full roofline still needs actual memory traffic and compute measurements. Keep the per-window accepted count in the denominator when comparing speculative policies.
