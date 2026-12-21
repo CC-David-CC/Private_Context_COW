@@ -1,5 +1,16 @@
 # PCC interface change record
 
+## Prepacked Nano draft projection
+
+Optional `PCC_NANO_INT8_RECONSTRUCTION` selects a pinned safetensors file
+by absolute path. It requires Exact with INT8 proposals and MTP. PCC
+checks the bytes and layout before capturing the draft. Loading failures
+abort the candidate. Omitting the path keeps local conversion available.
+Both D8 configurations need new qualifications because the draft loader
+source changed. Preserve each matching store with its prior build.
+Ordinary Exact and both fast modes retain their existing fingerprints.
+See [setup and rollback](../native/nemochonk/roofline/QUALIFICATION.md#prepacked-int8-draft).
+
 ## Nano math qualification v1
 
 Optional `PCC_NANO_MATH` selects `exact`, `fast95` or `fast90` for an SM120

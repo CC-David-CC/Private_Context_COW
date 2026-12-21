@@ -25,7 +25,7 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION
 cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
@@ -61,6 +61,28 @@ python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
 python -B roofline/math_chart.py "$OUT/combined.json" >"$OUT/combined.svg"
 ```
 
+## Prepacked INT8 draft
+
+Use the [PCC INT8 companion](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-int8-reconstruction) or recreate the file locally. The [exporter](../pack_int8_draft.py) checks shard four of the original checkpoint and converts its BF16 output weight for proposals only. It refuses to overwrite a file or publish a different digest. CPU and CUDA builds gave identical bytes. CPU scale calculation uses multiplication by the FP32 reciprocal of 127 to match CUDA. Building in memory took about 10 ms on this GPU in the [six-way comparison](EIGHT_BIT.md). A download makes the exact proposal bytes portable and can take longer to load.
+
+Use the [reference bank above](#run-the-checks) and a fresh output directory. For a downloaded file, set `FILE` to its absolute path and skip the export command.
+
+```bash
+FILE="$OUT/draft-int8.safetensors"
+python -B pack_int8_draft.py "$MODEL" "$FILE" --device cpu
+echo "a329d137d29fec539f7caba6b2a70c95c70842d6e8beee76c79d2ff688be1738  $FILE" | sha256sum -c -
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8 PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE"
+python -Bu qualify_agreement.py "$MODEL" "$OUT/bundled" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/bundled.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/bundled" "$OUT/bundled.log"
+export PCC_NANO_QUALIFICATION="$OUT/bundled/qualification.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-bundled.json"
+```
+
+Compare the last file with the independently generated reference result below. Use an empty store with MTP and keep the four environment choices and receipt set. Unset `PCC_NANO_INT8_RECONSTRUCTION` for any other profile. The path selects a separate fingerprint with the expected digest and loader source. This version also changes the locally generated D8 fingerprint. Requalify it separately and keep old stores on their original builds.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
@@ -86,7 +108,7 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"

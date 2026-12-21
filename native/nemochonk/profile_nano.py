@@ -17,6 +17,10 @@ def digest(path):
 def math_mode(library):
     mode = os.environ.get("PCC_NANO_MATH")
     head = os.getenv("PCC_NANO_DRAFT_HEAD")
+    if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and head != "int8":
+        raise ValueError(
+            "PCC_NANO_INT8_RECONSTRUCTION requires PCC_NANO_DRAFT_HEAD=int8"
+        )
     if head is not None and (head != "int8" or mode != "exact"):
         raise ValueError("PCC_NANO_DRAFT_HEAD=int8 requires PCC_NANO_MATH=exact")
     if mode is None:
@@ -119,6 +123,13 @@ def identities(root, library, capacity, *, qualifying=False):
         if "PCC_NANO_DRAFT_HEAD" in os.environ:
             contract["draft_head"] = "int8"
             contract["files"]["nano_draft8.py"] = digest(folder / "nano_draft8.py")
+            if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ:
+                from int8_companion import SHA256
+
+                contract["draft_payload"] = SHA256
+                contract["files"]["int8_companion.py"] = digest(
+                    folder / "int8_companion.py"
+                )
         for name in ("nano_speed.py", "nano_head.py"):
             contract["files"][name] = digest(folder / name)
     release = {name: contract["files"][name] for name in release_names}

@@ -92,6 +92,10 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                     other = strata_id("a" * 64, profile="strata-humming")
                     assert seen.pop() == (mode, other)
                     assert other != identity_seen
+                    stub.setenv("PCC_NANO_INT8_RECONSTRUCTION", "/fixture")
+                    bundled = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, bundled)
+                    assert bundled not in {identity_seen, other}
         assert len({profile for _, profile in seen}) == 3
     assert fast != strata_id("b" * 64, profile="strata-humming")
     with pytest.raises(ValueError, match="0.1.20"):

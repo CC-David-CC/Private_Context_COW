@@ -15,6 +15,12 @@ One RTX PRO 6000 Blackwell, SM120, 400,000 token capacity, December 21, 2026.
 
 All 180 timed 192-token continuations matched the original reference sequences, live cache digests, hidden endpoint and final logits. The faster variants proposed slightly fewer accepted tokens per verification. Their cheaper output projections more than compensated. This test screens drafts only. The separate [math qualification](QUALIFICATION.md) applies to each execution profile.
 
+## Prepacked run
+
+The [separate qualification](math267.json) with the prepacked INT8 draft reached 172.26 tokens/s assisted and 108.11 without assistance. The reference was 142.73 assisted. All 5,760 common-prefix choices and full logit digests matched. The 400,000 token boundary passed. The isolated PCC backend matched the reference for both whole and split input, including cancellation and save, eviction and resume. This compares each feed schedule with the same schedule on the reference. [Splitting a prompt can change the result on both](MATH.md#where-the-exact-guarantee-stops).
+
+An initial CPU rebuild differed in 12,950 scale values and 35,752 codes. Explicit scalar reciprocal multiplication during scale generation fixed the discrepancy. All 806,355,184 file bytes now match the original CUDA export. See the [setup](QUALIFICATION.md#prepacked-int8-draft).
+
 ## What changes
 
 The target always keeps the original BF16 output projection. The draft alone uses the extra 262,144 by 3,072 matrix. The original MXFP4 routed experts stay in place. The [FP8 model](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-FP8/blob/c2d6326c0a5fc3334d218a25627ceef3fa40bc23/README.md) is a different conversion of routed experts. This screen starts from the original Mistral checkpoint and PCC reconstruction.

@@ -9,6 +9,8 @@ See the [decode and agreement comparison](roofline/MATH.md) and
 `exact`, `fast95` and `fast90` reconstruction modes. Each mode has its
 own execution fingerprint. The installed service is unchanged by this study.
 
+For high-fidelity assisted decoding see the [optional INT8 proposal head](roofline/QUALIFICATION.md#prepacked-int8-draft) and [paired measurements](roofline/EIGHT_BIT.md). The target keeps the full vocabulary and original output projection.
+
 ## Choosing an execution profile
 
 Pass the literal `triton` instead of the shared library path in any runner or server command below to select the tiled profile. This option requires no separately compiled library. A shared library path still selects the original CUDA arithmetic. The profiles share the checkpoint weights, use separate execution identities and may produce different tokens. Keep separate stores. Previous images remain bound to the build that created them.
