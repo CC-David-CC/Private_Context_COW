@@ -63,7 +63,7 @@ python -B roofline/math_chart.py "$OUT/combined.json" >"$OUT/combined.svg"
 
 ## Prepacked INT8 draft
 
-Use the [PCC INT8 companion](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-int8-reconstruction) or recreate the file locally. The [exporter](../pack_int8_draft.py) checks shard four of the original checkpoint and converts its BF16 output weight for proposals only. It refuses to overwrite a file or publish a different digest. CPU and CUDA builds gave identical bytes. CPU scale calculation uses multiplication by the FP32 reciprocal of 127 to match CUDA. Building in memory took about 10 ms on this GPU in the [six-way comparison](EIGHT_BIT.md). A download makes the exact proposal bytes portable and can take longer to load.
+Use the [PCC INT8 companion](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-int8-reconstruction/tree/501c16d85989c65290ac412263384a9a7048ecbc) or recreate the file locally. The [exporter](../pack_int8_draft.py) checks shard four of the original checkpoint and converts its BF16 output weight for proposals only. It refuses to overwrite a file or publish a different digest. CPU and CUDA builds gave identical bytes. CPU scale calculation uses multiplication by the FP32 reciprocal of 127 to match CUDA. Building in memory took about 10 ms on this GPU in the [six-way comparison](EIGHT_BIT.md). A download makes the exact proposal bytes portable and can take longer to load.
 
 Use the [reference bank above](#run-the-checks) and a fresh output directory. For a downloaded file, set `FILE` to its absolute path and skip the export command.
 

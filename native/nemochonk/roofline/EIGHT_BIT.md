@@ -17,6 +17,8 @@ All 180 timed 192-token continuations matched the original reference sequences, 
 
 ## Prepacked run
 
+[Download the verified INT8 file and model card](https://huggingface.co/davidflanagancomm/NemoChonk-Nano-95B-A7B-Preview-int8-reconstruction/tree/501c16d85989c65290ac412263384a9a7048ecbc) · [Weight traffic and speed limits](WEIGHTS.md)
+
 The [separate qualification](math267.json) with the prepacked INT8 draft reached 172.26 tokens/s assisted and 108.11 without assistance. The reference was 142.73 assisted. All 5,760 common-prefix choices and full logit digests matched. The 400,000 token boundary passed. The isolated PCC backend matched the reference for both whole and split input, including cancellation and save, eviction and resume. This compares each feed schedule with the same schedule on the reference. [Splitting a prompt can change the result on both](MATH.md#where-the-exact-guarantee-stops).
 
 An initial CPU rebuild differed in 12,950 scale values and 35,752 codes. Explicit scalar reciprocal multiplication during scale generation fixed the discrepancy. All 806,355,184 file bytes now match the original CUDA export. See the [setup](QUALIFICATION.md#prepacked-int8-draft).
