@@ -2,7 +2,7 @@
 
 December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregate results](math253.json) · [Runtime source](https://github.com/CC-David-CC/Private_Context_COW/commit/a83811992e28b9ebc6be589ae258b3e6262c3aa2)
 
-**Exact reached 160.01 tokens/s with matching reference logits. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 sits between them at 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
+**Exact reached 160.01 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 sits between them at 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
 
 ![Horizontal bars comparing ordinary and speculative decoding with top-token agreement. Values follow in the table.](math253.svg)
 
@@ -58,3 +58,25 @@ Each mode reproduced its own target choices under assisted decoding. The four fo
 | 4 | 36.890 | 36.890 | 67.235 | 67.422 |
 
 The two-row improvement did not extend consistently to other shapes. The worker keeps the existing Humming schedule. Run `python -B qualify_order.py "$MODEL" "$OUT/order.json"` on an otherwise idle GPU to reproduce this screen.
+
+## Where the Exact guarantee stops
+
+**Input boundaries matter.** In a PCC backend replay, sending the first timing prompt as 28 tokens together and sending it as 27 plus one yielded matching token IDs at only two of the next 16 positions. The installed reference did this too. The first comparison incorrectly paired the split candidate with the whole reference. A subsequent test also cleared an unsaved comparison state. The corrected test reads the comparison frontier before evicting the cache.
+
+We repeated both schedules in fresh stores with the original and Exact builds. Each candidate matched the corresponding original, including the full final logit digest. Direct and PCC requests agreed within each schedule. Cancelling after the first delivered token and retrying gave the original continuation. Saving at five tokens, clearing the cache and resuming for eleven more reproduced all 16 tokens and the final logits. This isolates sensitivity to prefill partitioning. It does not establish which arithmetic operation first diverged. No change was made to the original partitioning rules.
+
+[Replay commands](QUALIFICATION.md#replaying-a-split-prompt-and-testing-alternative-proposals) · [PCC comparison](../qualify_pcc_math.py)
+
+## Alternative proposals with the exact target
+
+[Paired measurements](proposals258.json) · [Benchmark](../qualify_proposals.py) · [Recalculate](prop_report.py)
+
+Hold the target and six prompts fixed. Rotate the starting arm by repetition and prompt, reverse direction on odd repetitions, warm up once and time five trials. All 90 measured answers and endpoints matched the original 192-token reference, including the live caches and final logits. These are decode-only proposal experiments.
+
+| Proposals | Median tokens/s | Change vs paired control |
+|---|---:|---:|
+| Ordinary exact draft | 160.205 | Base |
+| INT8 draft output projection only | 172.712 | +7.8% |
+| Two recent continuations per matching trigram | 162.933 | +1.7% |
+
+The INT8 proposal head improved all six prompt medians. Only the draft can use the cheaper scores. Every committed token still goes through the original target. The history experiment considered two options in seven windows per trial. It found 31 matching windows and committed 73 tokens there. No second sibling met the rule for additional verification on these prompts. A CPU test forces that branch and checks rollback. The measured improvement here comes from reusing earlier continuations. A parallel branching speedup remains unproven.

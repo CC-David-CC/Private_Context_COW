@@ -15,7 +15,7 @@ Both fast modes convert selected weights once at load time. A row's largest abso
 
 All three profiles must pass four forced rollback boundaries, same-profile save and restore, cross-profile refusal, abort and replay, schema-constrained tool output, grammar, a synthetic image, ordinary versus assisted greedy token equality, and the 400,000-token boundary including rejection at capacity. There is no switch to a weaker mode on failure. The tested tool exercise generates a structured call without executing a tool.
 
-Agreement measures the most likely next token given the **same preceding tokens**. The harness always feeds the reference choice back, including after disagreement. A single changed token can send a live answer in a different direction. A passing fast profile has no per-request accuracy, KL or checkpoint equality promise relative to the reference. Exact means matching the installed runner on the stated checks. This finite panel cannot guarantee behavior on every future input.
+Agreement measures the most likely next token given the **same preceding tokens**. The harness always feeds the reference choice back, including after disagreement. A single changed token can send a live answer in a different direction. A passing fast profile has no per-request accuracy, KL or checkpoint equality promise relative to the reference. Exact means matching the installed runner with the same input boundaries on the stated checks. This finite panel cannot guarantee behavior on every future input.
 
 ## Run the checks
 
@@ -63,3 +63,19 @@ python server.py "$MODEL" strata-humming "$OUT/store-$PCC_NANO_MATH" \
 Set `PCC_NANO_MIN_TOP1` to 90, 95 or 100 to tighten admission independently of the kernel choice. For example, `fast90` with `PCC_NANO_MIN_TOP1=95` must clear 95% on the same bank. A lower policy cannot weaken a mode's own contract. The 100 setting always requires Exact. The report lists the fastest qualified speculative mode per threshold. Selection remains explicit.
 
 The selection applies to a worker for its lifetime. Keep each store with its own executable and execution profile. Rebuild prefixes from authoritative inputs if changing profiles. Roll back by selecting the retained reference build and matching store with math settings unset. Merely unsetting the flag in a new source tree does not recover an old source fingerprint. No wire, API, price or billing changes are required.
+
+## Replaying a split prompt and testing alternative proposals
+
+Run from the candidate directory with the paths used above. The replay uses the PCC backend inside a disposable directory. It opens no network listener. The script exercises a one-part feed and a two-part feed independently before recording private digests for the candidate. Retain the reference and candidate files in separate directories.
+
+```bash
+cp qualify_pcc_math.py "$BASE/"
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION
+python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
+export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
+export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"
+python -Bu qualify_proposals.py "$MODEL" "$OUT/base" "$OUT/pcc.json" "$OUT/proposals.json"
+python -B roofline/prop_report.py "$OUT/proposals.json"
+```
+
+This extra comparison requires identical input tokens **and identical feed boundaries** between builds. The reference itself was sensitive to feeding 28 tokens in one call versus 27 followed by one. Keep the input schedule with the prefix when reproducing a request. Preserve a committed numerical checkpoint when resuming a conversation.
