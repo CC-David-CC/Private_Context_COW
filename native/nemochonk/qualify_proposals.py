@@ -106,7 +106,11 @@ def main():
     p.add_argument("pcc_reference", type=Path)
     p.add_argument("out", type=Path)
     args = p.parse_args()
-    check(os.getenv("PCC_NANO_MATH") == "exact", "qualified exact profile only")
+    check(
+        os.getenv("PCC_NANO_MATH") == "exact"
+        and "PCC_NANO_DRAFT_HEAD" not in os.environ,
+        "start this comparison with the ordinary exact draft",
+    )
     evidence = json.loads((args.reference / "evidence.json").read_text())
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False

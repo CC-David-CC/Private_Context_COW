@@ -3,6 +3,7 @@
 import base64
 import json
 import math
+import os
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -261,6 +262,8 @@ def open_model(
     if type(draft) is not bool:
         raise ValueError("expected boolean draft flag")
 
+    if not draft and "PCC_NANO_DRAFT_HEAD" in os.environ:
+        raise InvalidOperation("PCC_NANO_DRAFT_HEAD requires MTP")
     if torch.cuda.get_device_capability() != (12, 0):
         raise InvalidOperation("Nano requires SM120")
     if (
@@ -312,7 +315,12 @@ def open_model(
             raise InvalidOperation("Nano worker GPU mismatch")
         pieces = token_pieces(root)
         model = Nano(root, library, capacity, visual=visual)
-        return Backend(model, Draft(model, root) if draft else None, binding, pieces)
+        proposer = Draft(model, root) if draft else None
+        if "PCC_NANO_DRAFT_HEAD" in os.environ:
+            from nano_draft8 import install
+
+            install(proposer)
+        return Backend(model, proposer, binding, pieces)
 
     registry = BackendRegistry((BackendDefinition(name, construct),))
     return BranchingModel(directory, registry.construct(profile), profile)

@@ -87,6 +87,11 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                 )
                 identity_seen = strata_id("a" * 64, profile="strata-humming")
                 assert seen[-1] == (mode, identity_seen)
+                if mode == "exact":
+                    stub.setenv("PCC_NANO_DRAFT_HEAD", "int8")
+                    other = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, other)
+                    assert other != identity_seen
         assert len({profile for _, profile in seen}) == 3
     assert fast != strata_id("b" * 64, profile="strata-humming")
     with pytest.raises(ValueError, match="0.1.20"):

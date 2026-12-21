@@ -114,6 +114,10 @@ def main():
         profile = execution_id(args.root, "strata-humming", 400000)
     model = Nano(args.root, "strata-humming", 400000)
     draft = Draft(model, args.root)
+    if "PCC_NANO_DRAFT_HEAD" in os.environ:
+        from nano_draft8 import install
+
+        install(draft)
     print("loaded", profile, guard(), flush=True)
     rows, counts = [], []
     for i, question in enumerate(QUESTIONS):

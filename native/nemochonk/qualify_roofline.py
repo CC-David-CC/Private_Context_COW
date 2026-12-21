@@ -208,6 +208,10 @@ def main():
     print("profile", profile, flush=True)
     model = Nano(a.root, "strata-humming", 400000)
     draft = Draft(model, a.root)
+    if "PCC_NANO_DRAFT_HEAD" in os.environ:
+        from nano_draft8 import install
+
+        install(draft)
     print("loaded", guard(), flush=True)
     observed = {}
     expected = None
