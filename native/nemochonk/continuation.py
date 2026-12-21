@@ -298,6 +298,9 @@ class Session:
         self._ids = ()
         self._pending = []
         self._frontier = None
+        self._adaptive = bool(getattr(model, "math", None) and draft is not None
+                              and constraint is None and self.visual is None)
+        self._depth = 2
         self._reset()
 
     def _reset(self):
@@ -316,6 +319,7 @@ class Session:
     @torch.inference_mode()
     def abort(self):
         self.constraint = self._replay_constraint(self._ids)
+        self._depth = 2
         self._pending.clear()
         self._frontier = None
         if self.current is None:
@@ -418,6 +422,7 @@ class Session:
         cursor = self._replay_constraint(ids)
         try:
             self._materialize(image)
+            self._depth = 2
         except Exception:
             self.abort()
             raise
@@ -446,6 +451,7 @@ class Session:
     @torch.inference_mode()
     def feed(self, inputs, *, defer=False):
         tokens = _inputs(inputs, self.model)
+        self._depth = 2
         if self.visual is not None:
             self.visual.check(self.model.position, tokens)
         if (self.constraint is not None and
@@ -516,7 +522,7 @@ class Session:
         target_rows = 0
         try:
             while len(emitted) < limit:
-                width = min(3, limit - len(emitted) - 1)
+                width = min(self._depth if self._adaptive else 3, limit - len(emitted) - 1)
                 if self.draft is None or width == 0 or pending == 2:
                     prior = self.model.hidden[-1:]
                     logits = self.model.forward([pending])[-1]
@@ -554,6 +560,8 @@ class Session:
                 keep, predictions, logits = verify_window(
                     self.model, self.draft.slots, trial, constraint=cursor
                 )
+                if self._adaptive:
+                    self._depth = min(3, self._depth + 1) if keep > self._depth else max(1, self._depth - 1)
                 self.draft.position = base
                 if keep > 1:
                     # The target has already chosen these tokens. Only the
@@ -609,9 +617,12 @@ def verify_window(model, slots, tokens, *, constraint=None):
             if keep < len(tokens) and tokens[keep] != predicted:
                 break
     if keep < len(tokens):
-        for layer, saved in slots.items():
-            for dest, src in zip(model.cache[layer], saved, strict=True):
-                dest.copy_(src[keep - 1])
+        if getattr(model, "rollbacks", None) and slots is model.verifier.slots:
+            model.rollbacks[keep].replay()
+        else:
+            for layer, saved in slots.items():
+                for dest, src in zip(model.cache[layer], saved, strict=True):
+                    dest.copy_(src[keep - 1])
         # All sparse suffix rows are overwritten before they are visible again.
         model.position = start + keep
         model.hidden = model.hidden[:keep]

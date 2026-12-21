@@ -62,6 +62,32 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
     assert strata_id("a" * 64) != strata_id("a" * 64, 2)
     fast = strata_id("a" * 64, profile="strata-humming")
     assert fast != strata_id("a" * 64)
+    with monkeypatch.context() as m:
+        import nano_qualification
+
+        m.setitem(
+            sys.modules,
+            "reconstruction",
+            SimpleNamespace(
+                PAYLOAD="fixture", location=lambda: None, verify_base=lambda _: None
+            ),
+        )
+        m.setenv("PCC_NANO_RECONSTRUCTION", "fixture")
+        m.delenv("PCC_NANO_QUALIFICATION", raising=False)
+        seen = []
+        for mode in ("fast90", "fast95", "exact"):
+            m.setenv("PCC_NANO_MATH", mode)
+            with pytest.raises(ValueError, match="missing PCC_NANO_QUALIFICATION"):
+                strata_id("a" * 64, profile="strata-humming")
+            with m.context() as stub:
+                stub.setattr(
+                    nano_qualification,
+                    "require_qualification",
+                    lambda name, profile: seen.append((name, profile)),
+                )
+                identity_seen = strata_id("a" * 64, profile="strata-humming")
+                assert seen[-1] == (mode, identity_seen)
+        assert len({profile for _, profile in seen}) == 3
     assert fast != strata_id("b" * 64, profile="strata-humming")
     with pytest.raises(ValueError, match="0.1.20"):
         strata_id("a" * 64, profile="strata-humming", humming="0.1.19")

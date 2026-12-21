@@ -69,7 +69,7 @@ def _quarters(a, n: tl.constexpr):
 
 @triton.jit
 def _partial(x, codes, factors, out, rows: tl.constexpr, width: tl.constexpr,
-             k: tl.constexpr, bn: tl.constexpr, splits: tl.constexpr):
+             k: tl.constexpr, bn: tl.constexpr, splits: tl.constexpr, tiled: tl.constexpr):
     m = tl.arange(0, 16)
     part = tl.program_id(1)
     n = tl.program_id(0) * bn + tl.arange(0, bn)
@@ -78,14 +78,21 @@ def _partial(x, codes, factors, out, rows: tl.constexpr, width: tl.constexpr,
     a2 = tl.full((16, bn), 0., tl.float32)
     # Match the observed SM120 BF16 reduction on four-row inputs. Every
     # part handles every splits-th 64-value tile. The last tile can be empty.
-    for i in range(0, tl.cdiv(k, 64 * splits)):
+    for i in range(tl.cdiv(k, 64 * splits)):
         start = (part + i * splits) * 64
         p = start + tl.arange(0, 64)
         a = tl.load(x + m[:, None] * k + p[None, :],
                     mask=(m[:, None] < rows) & (start < k), other=0.)
-        data = tl.load(codes + n[:, None] * k + p[None, :],
+        if tiled:
+            row = (start // 64 * width + n[:, None])
+            code_offsets = row * 64 + tl.arange(0, 64)[None, :]
+            scale_offsets = row * 2
+        else:
+            code_offsets = n[:, None] * k + p[None, :]
+            scale_offsets = n[:, None] * (k // 32) + start // 32
+        data = tl.load(codes + code_offsets,
                        mask=start < k, other=0).to(tl.float8e4nv, bitcast=True)
-        s = tl.load(factors + n[:, None] * (k // 32) + start // 32
+        s = tl.load(factors + scale_offsets
                     + tl.arange(0, 2)[None, :], mask=start < k, other=0.)
         groups = tl.reshape(data.to(tl.float32), (bn, 2, 32))
         b = tl.reshape(groups * s[:, :, None], (bn, 64)).to(tl.bfloat16)
@@ -115,6 +122,7 @@ def _combine(src, dst, size: tl.constexpr, splits: tl.constexpr):
 
 class Projection:
     def __init__(self, codes, scales):
+        self.tiled = False
         self.codes = codes.contiguous()
         self.scales = scales.contiguous()
         self.n, self.k = self.codes.shape
@@ -125,6 +133,14 @@ class Projection:
             or self.scales.shape != (self.n, self.k // 32)
         ):
             raise ValueError("Invalid packed Nano projection")
+
+    def tile(self):
+        if self.tiled:
+            return
+        def reorder(t, size):
+            return t.reshape(len(t), -1, size).transpose(0, 1).contiguous()
+        self.codes, self.scales = reorder(self.codes, 64), reorder(self.scales, 2)
+        self.tiled = True
 
     def __call__(self, x):
         if (
@@ -137,7 +153,7 @@ class Projection:
         partial = x.new_empty((self.splits, len(x), self.n), dtype=torch.float32)
         _partial[(self.n // self.bn, self.splits)](
             x, self.codes, self.scales, partial, len(x), self.n, self.k,
-            self.bn, self.splits, num_warps=self.warps, num_stages=3,
+            self.bn, self.splits, self.tiled, num_warps=self.warps, num_stages=3,
         )
         _combine[(y.numel() // 512,)](partial, y, y.numel(), self.splits)
         return y

@@ -5,13 +5,15 @@ import torch
 
 class DecodeGraphs:
     @torch.inference_mode()
-    def __init__(self, model, slots=None):
+    def __init__(self, model, slots=None, *, width=4):
         # Capture once on a fresh workspace. Restore must copy into the same
         # cache tensors rather than replacing their device pointers.
         if model.position or model.trace is not None or model.staging is not None:
             raise ValueError("capture requires a fresh Nano workspace")
         self.slots = slots
-        self.width = 1 if slots is None else 4
+        if width not in (2, 3, 4):
+            raise ValueError("invalid proposal window")
+        self.width = 1 if slots is None else width
         self.token = torch.zeros(4, device=model.embed.device, dtype=torch.long)
         self.sections = [[]]
         self.sparse = []
@@ -56,6 +58,8 @@ class DecodeGraphs:
             block = self.sparse[i]
             return h, block.read(h, "shortcut"), block.read(h, "attention")
         hidden = model.readout(h)
+        if model.fast_head is not None:
+            return hidden[: self.width], model.fast_head(hidden)[: self.width]
         return hidden[: self.width], linear_rows(
             hidden, model.out, logits=True, ops=model.ops
         )[: self.width]

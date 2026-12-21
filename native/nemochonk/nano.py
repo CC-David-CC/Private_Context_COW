@@ -186,7 +186,9 @@ class Block:
 
     def gdp(self, x, runtime):
         history, state = runtime.cache[self.layer]
-        mixed, gate = linear_rows(x, self.qkvg, ops=self.ops).split([16896, 1536], -1)
+        projection = getattr(self, "fast_qkvg", None)
+        qkvg = projection(x) if projection else linear_rows(x, self.qkvg, ops=self.ops)
+        mixed, gate = qkvg.split([16896, 1536], -1)
         decay, beta = linear_rows(x, self.db, ops=self.ops).split([24, 72], -1)
         g = -self.w["attention.decay.A_log"].float().exp() * F.softplus(
             decay.float() + self.w["attention.decay.dt_bias"]
@@ -291,11 +293,15 @@ class Block:
                     rank = (scores * coeff[..., None]).sum(1)
                 del keys_fp32
         width = min(2048, max(128, 1 << (end - 1).bit_length()))
-        cols = torch.arange(width, device=q.device, dtype=torch.int32)
-        if end <= 2048:
+        tables = getattr(self, "tables", None)
+        if end <= 2048 and tables is not None:
+            ids = tables[width][pos:end]
+        elif end <= 2048:
+            cols = torch.arange(width, device=q.device, dtype=torch.int32)
             lengths = pos + 1 + torch.arange(count, device=q.device)
             ids = torch.where(cols[None, :] < lengths[:, None], cols, -1)
         elif not batched and not self.ops:
+            cols = torch.arange(width, device=q.device, dtype=torch.int32)
             selected = []
             for j in range(count):
                 length = pos + j + 1
@@ -373,6 +379,12 @@ class Nano:
     def __init__(self, root, library, capacity=32768, *, visual=None):
         if torch.cuda.get_device_capability() != (12, 0):
             raise ValueError("Nano requires SM120")
+        from profile_nano import math_mode
+
+        self.math = math_mode(library)
+        self.fast_head = None
+        self.short_graphs = {}
+        self.verifiers = {}
         self.strata = str(library) in ("strata", "strata-humming")
         wide = self.strata or str(library) == "wide"
         limit = 1048576 if wide else 409600
@@ -450,6 +462,10 @@ class Nano:
                         self.embed.new_empty(capacity, d, dtype=torch.uint8)
                         for d in (528, 132)
                     )
+        if self.math:
+            from nano_speed import prepare_model
+
+            prepare_model(self)
         self.work = self.embed.new_empty(16896)
         self.position = 0
         self.verifier = None
@@ -466,6 +482,13 @@ class Nano:
         if any(type(i) is not int or not 0 <= i < self.embed.size(0) for i in ids):
             raise ValueError("Invalid token ID")
         self.active = len(ids)
+        if self.short_graphs and need_logits and self.visual is None and self.trace is None:
+            end = self.position + self.active
+            if end <= 2048:
+                width = max(128, 1 << (end - 1).bit_length())
+                graph = self.short_graphs.get((self.active, width))
+                if graph is not None and self.staging is graph.slots:
+                    return graph.step(self, ids)
         if (
             self.decoder is not None
             and (self.visual is None or self.position > self.visual.positions[-1])
@@ -477,12 +500,12 @@ class Nano:
             return self.decoder.step(self, ids)
         if (
             self.verifier is not None
-            and self.active == 4
+            and (self.active == 4 or self.active in self.verifiers)
             and need_logits
             and self.staging is self.verifier.slots
             and self.trace is None
         ):
-            return self.verifier.step(self, ids)
+            return self.verifiers.get(self.active, self.verifier).step(self, ids)
         # Keep the row-wise arithmetic schedule identical across verify windows.
         # Only consumed rows may touch history, recurrent state or sparse caches.
         tokens = torch.tensor(
@@ -500,11 +523,10 @@ class Nano:
         rows = hidden
         if frontier_only and self.active > 4:
             rows = hidden[4 * ((self.active - 1) // 4) :]
-        logits = (
-            linear_rows(rows, self.out, logits=True, ops=self.ops)
-            if need_logits
-            else None
-        )
+        logits = None
+        if need_logits:
+            logits = (self.fast_head(rows) if self.fast_head is not None else
+                      linear_rows(rows, self.out, logits=True, ops=self.ops))
         self.hidden = hidden[: self.active]
         self.position += len(ids)
         return logits[: self.active] if need_logits else None

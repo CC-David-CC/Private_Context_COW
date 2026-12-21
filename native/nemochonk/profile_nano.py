@@ -14,7 +14,21 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def identities(root, library, capacity):
+def math_mode(library):
+    mode = os.environ.get("PCC_NANO_MATH")
+    if mode is None:
+        if "PCC_NANO_MIN_TOP1" in os.environ:
+            raise ValueError("PCC_NANO_MIN_TOP1 requires PCC_NANO_MATH")
+        return None
+    if mode not in ("exact", "fast95", "fast90"):
+        raise ValueError("PCC_NANO_MATH requires exact, fast95 or fast90")
+    if str(library) != "strata-humming" or "PCC_NANO_RECONSTRUCTION" not in os.environ:
+        raise ValueError("Nano math profiles require reconstruction and strata-humming")
+    return mode
+
+
+def identities(root, library, capacity, *, qualifying=False):
+    mode = math_mode(library)
     import triton
 
     folder = Path(__file__).parent
@@ -97,8 +111,17 @@ def identities(root, library, capacity):
         for name in ("reconstruction.py", "pack_reconstruction.py"):
             contract["files"][name] = digest(folder / name)
 
+    if mode:
+        contract["math"] = mode
+        for name in ("nano_speed.py", "nano_head.py"):
+            contract["files"][name] = digest(folder / name)
     release = {name: contract["files"][name] for name in release_names}
-    return fingerprint(release), fingerprint(contract)
+    numerical = fingerprint(contract)
+    if mode and not qualifying:
+        from nano_qualification import require_qualification
+
+        require_qualification(mode, numerical)
+    return fingerprint(release), numerical
 
 
 def execution_id(root, library, capacity):

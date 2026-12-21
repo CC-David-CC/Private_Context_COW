@@ -11,6 +11,7 @@ from weights import Release
 class Draft:
     def __init__(self, model, root):
         self.target = model
+        self.accelerator = None
         if model.strata:
             from strata_release import StrataRelease
 
@@ -56,11 +57,18 @@ class Draft:
             from nano_graph import DecodeGraphs
 
             model.verifier = DecodeGraphs(model, self.slots)
+            if model.math:
+                from nano_speed import prepare_draft
+
+                prepare_draft(model, self)
 
     def predict(self, ids, hidden, *, cache_only=False, constraint=None):
         if self.position + len(ids) > self.target.capacity or len(ids) != len(hidden):
             raise ValueError("MTP history misaligned")
         self.active = len(ids)
+        if (self.accelerator is not None and not cache_only and constraint is None
+                and self.active == 1 and self.target.visual is None and self.trace is None):
+            return self.accelerator.step(self, ids[0], hidden)
         padding = max(0, 4 - self.active)
         tokens = torch.tensor(ids + [0] * padding, device=hidden.device)
         hidden = F.pad(hidden, (0, 0, 0, padding))
