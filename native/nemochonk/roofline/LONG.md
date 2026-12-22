@@ -64,3 +64,7 @@ For each length, the benchmark first forces acceptance of one, two, three and fo
 [Exact qualification and reproduction](QUALIFICATION.md#extending-lookup-to-long-text) · [Runtime code](../nano_lookup_long.py) · [Paired measurements](paired302.json) · [Offline report](long_report.py)
 
 The option is `PCC_NANO_OUTPUT_LAYOUT=lookup12-long`. It requires its own local qualification and store. The original model files and INT8 draft companion are unchanged. No automatic migration or service configuration change occurs.
+
+## Next experiment
+
+[Keeping expanded attention keys](INDEX.md) cut the time for one isolated ranking operation by about 43% at 400,000 positions and cost time at short lengths. The generation results above use the original ranking code.
