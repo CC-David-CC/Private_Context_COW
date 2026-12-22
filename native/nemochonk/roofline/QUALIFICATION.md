@@ -146,6 +146,33 @@ python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
 
 Use MTP and a new store with the matching receipt. Unset `PCC_NANO_OUTPUT_LAYOUT` and restore the previous code, configuration, receipt and store together to roll back. The `planes12` and `lookup12` receipts have distinct identities. For CPU regression tests use a clean shell without candidate settings.
 
+## Extending lookup to long text
+
+`PCC_NANO_OUTPUT_LAYOUT=lookup12-long` reuses the same projections in the segmented [long text graphs](LONG.md). It requires Exact with the short INT8 draft and MTP. Keep the original short layout available with its own store. The new graph code and option participate in a separate execution fingerprint.
+
+Use the same `FILE`, `PCC_NANO_RECONSTRUCTION`, trusted reference ID and baseline outputs as above. Generate the reference `$OUT/pcc.json` first. Use an isolated GPU, a fresh directory and the same pinned dependencies. Check for a successful exit at each step.
+
+```bash
+set -euo pipefail
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE" PCC_NANO_OUTPUT_LAYOUT=lookup12-long
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/long" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/long.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/long" "$OUT/long.log"
+export PCC_NANO_QUALIFICATION="$OUT/long/qualification.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-long.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-long.json"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/long" >"$OUT/math-long.json"
+python -Bu qualify_long_lookup.py "$MODEL" "$OUT/paired.json"
+python -B roofline/long_report.py "$OUT/paired.json"
+python -B roofline/long_report.py "$OUT/paired.json" --svg >"$OUT/paired.svg"
+```
+
+The paired experiment temporarily selects between two sets of CUDA graphs on an exclusive scratch model. Never attach this test to a serving process. Use a new store for the extended layout. For rollback, restore the previous source, environment, qualification record and store together.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.

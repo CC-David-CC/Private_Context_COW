@@ -1,5 +1,12 @@
 # PCC interface change record
 
+## Long text graphs with direct exponent lookup
+
+`PCC_NANO_OUTPUT_LAYOUT=lookup12-long` adds the packed recurrent and
+vocabulary projections to ordinary and speculative long text decoding.
+Sparse attention still uses the live prefix. The existing short layout
+keeps its own identity. See [setup and rollback](../native/nemochonk/roofline/QUALIFICATION.md#extending-lookup-to-long-text).
+
 ## Direct exponent lookup for Exact
 
 `PCC_NANO_OUTPUT_LAYOUT=lookup12` adds direct exponent lookup for

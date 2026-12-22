@@ -1,5 +1,7 @@
 # Why a four-byte table made smaller weights faster
 
+**Follow-up** — [Long text graphs](LONG.md) extend the same tables to sequences crossing 2,048 tokens. The measurements below preserve the earlier short-only comparison.
+
 **PCC generated 185.01 tokens/s with assistance and 112.78 tokens/s without it.** [Full-model chart and panel](#full-model-comparison) · [Qualification](QUALIFICATION.md#direct-exponent-lookup)
 
 A BF16 weight has a sign, seven fraction bits and eight exponent bits. Keep the sign and fraction in one byte. Many weights use the same small set of exponents. We use four bits to select an exponent and recover all eight of its original bits before multiplication.
