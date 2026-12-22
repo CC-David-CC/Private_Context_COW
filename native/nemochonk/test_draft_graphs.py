@@ -3,16 +3,17 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-import qualify_draft_graphs as dg
+import nano_draft_graphs as dg
+from qualify_draft_fp8 import orders as schedule
 
 
 def test_balanced_orders():
     arms = ("a", "b", "c", "d")
-    orders = dg.orders(arms)
+    orders = schedule(arms)
     for column in zip(*orders, strict=True):
         assert all(column.count(name) == 2 for name in arms)
     with pytest.raises(ValueError):
-        dg.orders(("a",) * 4)
+        schedule(("a",) * 4)
 
 
 def test_live_input_guard(monkeypatch):
@@ -46,9 +47,9 @@ def test_live_input_guard(monkeypatch):
     runtime.active = 1
     assert torch.equal(wrapper.sparse(x, runtime), x + 1)
     assert replays == [True]
-    with pytest.raises(AssertionError, match="input changed"):
+    with pytest.raises(ValueError, match="input changed"):
         wrapper.projections(x.clone(), "attention.wq")
-    with pytest.raises(AssertionError, match="output shape"):
+    with pytest.raises(ValueError, match="output shape"):
         wrapper.projections(x, "attention.wo")
     z = torch.randn(4, 4096)
     wrapper.projections(z, "attention.wo")
@@ -77,3 +78,22 @@ def test_capture_order_and_cleanup(monkeypatch):
         assert draft.block.packed == {"test": True}
         raise RuntimeError("interrupt")
     assert nano_shortlist.DraftGraphs is original
+
+
+@pytest.mark.parametrize(("flag", "scales"), [("0", True), ("", True), ("1", False)])
+def test_graph_option_guard(monkeypatch, flag, scales):
+    from profile_nano import math_mode
+
+    for k, v in {
+        "MATH": "exact",
+        "DRAFT_HEAD": "int8-64k",
+        "OUTPUT_LAYOUT": "lookup12-index",
+        "DRAFT_GRAPH": flag,
+    }.items():
+        monkeypatch.setenv("PCC_NANO_" + k, v)
+    if scales:
+        monkeypatch.setenv("PCC_NANO_DRAFT_SCALES", "/example")
+    else:
+        monkeypatch.delenv("PCC_NANO_DRAFT_SCALES", raising=False)
+    with pytest.raises(ValueError, match="DRAFT_GRAPH"):
+        math_mode("strata-humming")

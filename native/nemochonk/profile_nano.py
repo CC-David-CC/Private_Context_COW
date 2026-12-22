@@ -30,7 +30,15 @@ def install_draft(draft):
         from nano_index import install_windows
     else:
         raise ValueError("unsupported packed layout")
-    install_windows(draft)
+    if "PCC_NANO_DRAFT_GRAPH" in os.environ:
+        from nano_draft_graphs import attach, prepare
+
+        # Finish all auxiliary captures before creating the target lookup windows.
+        prepare(draft)
+        install_windows(draft)
+        attach(draft)
+    else:
+        install_windows(draft)
 
 
 def digest(path):
@@ -52,6 +60,11 @@ def math_mode(library):
         )
     if "PCC_NANO_DRAFT_SCALES" in os.environ and layout != "lookup12-index":
         raise ValueError("PCC_NANO_DRAFT_SCALES requires lookup12-index")
+    if "PCC_NANO_DRAFT_GRAPH" in os.environ and (
+        os.environ["PCC_NANO_DRAFT_GRAPH"] != "1"
+        or "PCC_NANO_DRAFT_SCALES" not in os.environ
+    ):
+        raise ValueError("PCC_NANO_DRAFT_GRAPH requires 1 and draft scales")
     supported = head in ("int8", "int8-64k")
     if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and not supported:
         raise ValueError(
@@ -166,6 +179,11 @@ def identities(root, library, capacity, *, qualifying=False):
             contract["draft_projections"] = "scaled-fp8-v1"
             contract["files"]["nano_draft_fp8.py"] = digest(
                 folder / "nano_draft_fp8.py"
+            )
+        if "PCC_NANO_DRAFT_GRAPH" in os.environ:
+            contract["draft_graph"] = "live-attention-v1"
+            contract["files"]["nano_draft_graphs.py"] = digest(
+                folder / "nano_draft_graphs.py"
             )
         if "PCC_NANO_OUTPUT_LAYOUT" in os.environ:
             contract["output_layout"] = os.environ["PCC_NANO_OUTPUT_LAYOUT"]

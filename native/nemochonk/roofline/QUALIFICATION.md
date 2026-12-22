@@ -25,7 +25,7 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
 cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
@@ -214,7 +214,7 @@ umask 077
 export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
 export PCC_NANO_OUTPUT_LAYOUT=lookup12-index PCC_NANO_INT8_RECONSTRUCTION="$FILE"
 export PCC_NANO_DRAFT_SCALES="$MODEL"
-unset PCC_NANO_QUALIFICATION
+unset PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_GRAPH
 python -Bu qualify_agreement.py "$MODEL" "$OUT/draft-fp8" \
     --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
     >"$OUT/draft-fp8.log" 2>&1
@@ -238,6 +238,29 @@ python -B roofline/draft_report.py "$OUT/draft-graphs.json" --graphs --svg >"$OU
 Capture both controls during draft construction, before the target lookup graphs. Adding a control after model initialization caused a failed replay in two trials. [Measurements, limits and capture order](DRAFT-FP8.md).
 
 For rollback, unset `PCC_NANO_DRAFT_SCALES` and select the previous executable, matching qualification and original store. Existing expanded-index checkpoints retain their own identity. Keep token traces and the original PCC replay private.
+
+### Replaying the live draft projections
+
+Run the compact prerequisite checks first. Select `PCC_NANO_DRAFT_GRAPH=1` for the FP8 graph variant. It binds the additional source file and mode into a distinct execution identity. It uses the same model and scales, keeps rank selection live, and skips projection replay for cache-only writes and nonaccelerated inputs. Draft graph preparation must complete before the target graph bank is built. The benchmark scripts above build their own controls and require this option to be unset.
+
+```bash
+set -euo pipefail
+umask 077
+export PCC_NANO_DRAFT_GRAPH=1
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/draft-graph" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/draft-graph.log" 2>&1
+grep -E 'draft graph calls|additional long draft calls|^PASS' "$OUT/draft-graph.log"
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/draft-graph" "$OUT/draft-graph.log"
+export PCC_NANO_QUALIFICATION="$OUT/draft-graph/qualification.json"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/draft-graph" >"$OUT/math-draft-graph.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-draft-graph.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-draft-graph.json"
+```
+
+Use a fresh store for this profile. For rollback, unset `PCC_NANO_DRAFT_GRAPH` and restore the matching source, settings, qualification and store. Unset `PCC_NANO_DRAFT_SCALES` as well to return to the original BF16 draft. Leave both variables unset for other comparisons.
 
 ## Selecting a profile
 
@@ -264,7 +287,7 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"

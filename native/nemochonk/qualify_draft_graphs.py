@@ -3,79 +3,18 @@
 import argparse
 import os
 import tempfile
-from copy import copy
 from pathlib import Path
 
 import torch
 from mistral_common.tokens.tokenizers.mistral import MistralTokenizer
 
 from continuation import Session
-from nano_speed import capture
+from nano_draft_graphs import build_replays, captured
 from qualify_draft_fp8 import capture_controls, compare, components, orders, save
 from qualify_long_lookup import suffix
 from qualify_pcc_resume import open_model
 from qualify_reconstruction import prompt
 from qualify_roofline import PANEL, check, guard
-
-NAMES = ("attention.wk", "attention.wv", "attention.indexer.wk", "attention.wq")
-
-
-class Replays:
-    """Only the accelerated single-row draft owns this input buffer."""
-
-    def __init__(self, source, x):
-        self.dense = source.linear
-        self.x = x
-        self.before, self.input_projections = capture(
-            lambda: {k: self.dense(self.x, k) for k in NAMES}
-        )
-        self.scratch = x.new_zeros(4, 4096)
-        self.after, self.output = capture(
-            lambda: self.dense(self.scratch, "attention.wo")
-        )
-        self.calls = 0
-
-    def __call__(self, x, name):
-        if name in self.input_projections:
-            check(x is self.x, "graph input changed")
-            return self.input_projections[name]
-        if name == "attention.wo":
-            check(
-                x.shape == self.scratch.shape and x.dtype == self.scratch.dtype,
-                "graph output shape",
-            )
-            self.scratch.copy_(x)
-            self.after.replay()
-            self.calls += 1
-            return self.output
-        return self.dense(x, name)
-
-
-def build_replays(source, graph):
-    graph.project = Replays(source, graph.parts[2])
-
-
-class Around:
-    def __init__(self, original, graph):
-        self.original = original
-        self.driver = copy(original)
-        self.driver.block = copy(original.block)
-        self.projections = graph.project
-        self.driver.block.linear = self.projections
-
-    def sparse(self, x, runtime, *, cache_only=False):
-        if cache_only or x is not self.projections.x or runtime.active != 1:
-            return self.original.sparse(x, runtime, cache_only=cache_only)
-        self.projections.before.replay()
-        return self.driver.sparse(x, runtime)
-
-
-def captured(pair):
-    original, graph = pair
-    layer = copy(original)
-    wrapper = Around(layer.sparse.__self__, graph)
-    layer.sparse = wrapper.sparse
-    return (layer, graph), wrapper.projections
 
 
 @torch.inference_mode()

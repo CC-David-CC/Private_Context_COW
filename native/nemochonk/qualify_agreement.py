@@ -213,8 +213,16 @@ def main():
         panel = [prompt(tok, text) for text in PANEL]
         timings = run_panel(model, draft, profile, panel, observe, 5)
         (args.out / "timing.json").write_text(json.dumps(timings))
+        captured = getattr(draft.accelerator, "project", None)
+        if "PCC_NANO_DRAFT_GRAPH" in os.environ:
+            check(captured is not None and captured.calls > 0, "no draft graph replays")
+            print("draft graph calls", captured.calls, flush=True)
         if args.long:
+            prior = captured.calls if captured else 0
             long_context(model, draft, profile, panel[-1], observe)
+            if captured:
+                check(captured.calls > prior, "missing long draft replays")
+                print("additional long draft calls", captured.calls - prior, flush=True)
     print("PASS", mode, flush=True)
 
 

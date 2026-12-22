@@ -1,8 +1,28 @@
 # Compact draft projections in NemoChonk
 
+**The fastest tested combination used scaled FP8 projections and CUDA graph replay.** On the six-prompt panel it delivered **187.65 verified tokens/s**, up 0.74% from the previous 186.26. Packing the four matrices without the extra graphs slowed generation to 185.14 tokens/s. The [paired graph test](#separating-storage-from-launch-overhead) confirmed the direction of the improvement in all 40 trials through 131K.
+
+## Selectable graph profile
+
+| Six-prompt panel | Assisted tokens/s | Target-only tokens/s | Tokens per verification window | Minimum sampled free GiB |
+|---|---:|---:|---:|---:|
+| [Prior BF16 draft](math308.json) | 186.26 | 113.73 | 1.9828 | 21.494 |
+| [Scaled FP8](math320.json) | 185.14 | 113.71 | 1.9828 | 21.449 |
+| [Scaled FP8 with graphs](math329.json) | 187.65 | 113.77 | 1.9828 | 21.446 |
+
+Each row is a separate qualification. After one warmup, each of five timed trials generated 192 tokens per prompt. Each trial pools tokens and elapsed decode time across the six prompts. The table gives the median of those five rates. The FP8 graph trial rates ranged from 187.64 to 188.01 tokens/s. The rate of draft acceptance was unchanged. The repeated measurements use one device and a fixed prompt set.
+
+The selectable graph profile matched 5,760 of 5,760 reference token positions, all four rollback lengths and the long-context score and state checks. The qualification harness recorded 6,264 replays before the long sweep and 48 more during that sweep. It reached 400,000 occupied positions. This last check measures correctness. We did not time the graph variant against the dense control at 400K. The cancellation and checkpoint replay matched the independent PCC reference with identical input boundaries.
+
+The graph option requires its own qualification and store. The previous profiles remain available. No service defaults changed.
+
+[Graph implementation](../nano_draft_graphs.py) · [Setup, verification and rollback](QUALIFICATION.md#replaying-the-live-draft-projections)
+
+## Weight storage in isolation
+
 **Packing only the two feed-forward matrices was slightly faster at every tested length.** It won 40 of 48 pairs and raised pooled throughput from 176.22 to 176.52 verified tokens/s (+0.17%). Packing only the two attention matrices lost all 48 pairs. Packing all four won twice, with 175.39 tokens/s pooled (−0.47%). The [rotating microbenchmark](LAYOUTS.md) saved 35.8% of the projection time. Those savings did not carry through to end-to-end generation with the same four matrices.
 
-## Paired results
+## Paired storage results
 
 ![Paired effects of changing the draft weight storage](compare327.svg)
 
@@ -31,9 +51,9 @@ The draft's query and attention output projections run against the live prefix. 
 
 The warmup checks individual draft proposals and hidden states. Every trial checks generated token IDs, window counts, final scores, target hidden states and canonical target and draft state against the dense control. The synthetic prompt at each length continues the same numbered list. These repetitions measure timing variation on that sequence. They cannot establish performance on unrelated conversations.
 
-## Qualification and PCC restore
+## PCC restore with compact weights alone
 
-The [six-prompt qualification](math320.json) produced 185.14 assisted tokens/s and 113.71 target-only tokens/s. The [previous panel](math308.json) produced 186.26 and 113.73 respectively. These were separate runs. The paired measurements below use the same process and weigh each prefix separately.
+The 50K restore measurements in this section use scaled FP8 without the additional projection graphs.
 
 All 5,760 reference positions matched across 36 prompts. All four rollback boundaries matched. The full qualification reached 400,000 tokens and passed the reference score and state checks. The PCC cancellation, replay and restore digests matched the previously saved reference for each feed schedule. The reference itself can produce different answers when the same input is split across two calls. Keep prompt boundaries fixed for any comparison.
 

@@ -49,6 +49,10 @@ def capture_controls(extra=None):
     Private benchmark only. The shortlist installer owns this constructor
     during initialization. Restore its binding even if capture fails.
     """
+    check(
+        "PCC_NANO_DRAFT_GRAPH" not in os.environ,
+        "control needs plain draft initialization",
+    )
     import nano_shortlist
 
     def paired(draft):

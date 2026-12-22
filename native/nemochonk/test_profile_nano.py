@@ -131,6 +131,13 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                     stub.setenv("PCC_NANO_DRAFT_SCALES", str(root))
                     compact = strata_id("a" * 64, profile="strata-humming")
                     assert seen.pop() == (mode, compact) and compact != indexed
+                    stub.setenv("PCC_NANO_DRAFT_GRAPH", "1")
+                    replayed = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, replayed) and replayed not in {
+                        compact,
+                        indexed,
+                    }
+                    stub.delenv("PCC_NANO_DRAFT_GRAPH")
                     for invalid in ("", ".", str(root.parent)):
                         stub.setenv("PCC_NANO_DRAFT_SCALES", invalid)
                         with pytest.raises(

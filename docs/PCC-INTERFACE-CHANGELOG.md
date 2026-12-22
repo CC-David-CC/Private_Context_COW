@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## CUDA graph replay for the compact draft
+
+Set `PCC_NANO_DRAFT_GRAPH=1` only with the compact draft profile below.
+The runtime can capture and replay fixed-size matrix products around
+position-dependent attention. The graph profile requires a separate
+qualification and store. Defaults remain unchanged.
+[Setup and rollback](../native/nemochonk/roofline/QUALIFICATION.md#replaying-the-live-draft-projections).
+
 ## Reconstructing four draft projections
 
 `PCC_NANO_DRAFT_SCALES` enables an opt-in experiment with the draft's
