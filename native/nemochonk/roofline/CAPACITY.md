@@ -72,6 +72,20 @@ The three-card prefill reached **805,376 tokens in 4,272.116 seconds** (188.5 to
 
 This establishes continued prefill beyond 800K, an 800K serving configuration and short end-to-end generation. **Long-context generation, retrieval and resume remain unverified on the P4s.** The 4090 measurements cannot substitute for that evidence.
 
+## Live comparison at the 800K serving setting
+
+Each route exposed one model slot and passed three synthetic image checks through the authenticated Responses API. The tests asked for the color of one image, the ordered colors of two images and the second color in a follow-up. These exercise image input.
+
+For a short throughput comparison, request a 400-word explanation of a Python priority queue with examples, low reasoning effort, streaming enabled and an intentional 256-token generation limit. Send the identical prompt three times per route in fresh threads. Each request consumed exactly 256 generation tokens. The API reported the expected length stop. This counts reasoning as well as visible text. Input processing, cache effects, transport and server overhead are included. Qwen reported 41 cached input tokens on its second and third calls. No individual output rate here is a guarantee for longer prompts.
+
+| Model and hardware | Wall seconds per request | Median API tokens/s | Native 4K retrieval tokens/s |
+|---|---|---:|---:|
+| Nano 95B Exact, RTX PRO 6000 Blackwell | 1.678, 2.458, 2.202 | 116.2 | 174.6 |
+| Qwen4 35B UD-Q4_K_XL, RTX 4090 | 2.738, 3.312, 2.105 | 93.5 | 162.4 |
+| Qwen4 35B UD-Q4_K_XL, three Tesla P4s | 16.332, 12.693, 11.765 | 20.2 | 14.1 |
+
+The last column times generation only on the separate native 4,096-token registry control. Its replies are short, 36 generated tokens on Nano and 21 on Qwen. The P4 control ran in the larger workspace before the switch. Compare within a column. The two tasks and their output lengths differ.
+
 ## Reproducing the NemoChonk run
 
 Use the [qualification prerequisites](QUALIFICATION.md#run-the-checks), the original reconstruction checkout, the original reference extension in `BASE` and a newly built candidate extension, the [device-window setup](QUALIFICATION.md#device-windows) and a verified INT8 draft companion in `FILE`. Make the matching structured output and branching modules available to both interpreters. Run from the candidate's `native/nemochonk`. Set `BASE` to a disposable private copy of the reference Nano directory. Overlay the capacity harness and adapter there. Keep the reference arithmetic and its source files intact. Budget extra temporary space for the checkpoints and an empty scratch directory for each attempt. These commands run no listening service.
