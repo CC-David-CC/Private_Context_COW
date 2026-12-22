@@ -1,0 +1,14 @@
+--- nano_planes.py
++++ lookup_planes.py
+@@ -12 +12 @@
+-from roofline.bf16_planes import encode
++from roofline.lut_planes import encode
+@@ -58,5 +58,3 @@
+-        mask = code == 15
+-        at = tl.load(offsets + group).to(tl.int32)
+-        rank = tl.cumsum(mask.to(tl.int32), axis=1)
+-        extra = tl.load(exceptions + at[:, None] + rank - 1, mask, 0).to(tl.int32)
+-        exponent = tl.where(mask, extra, code + base)
++        lut = tl.load(offsets + group)
++        extra = ((lut[:, None] >> ((code & 3) * 8)) & 255).to(tl.int32)
++        exponent = tl.where(code >= 12, extra, code + base)
