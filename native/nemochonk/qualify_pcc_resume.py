@@ -39,7 +39,21 @@ def challenge(api, ids, delta):
         s.feed(delta, defer=True)
     outputs, windows = predict(s, COUNT)
     check(len(outputs) > 1, "insufficient generation")
-    return outputs, tensor_digest(s.logits), windows
+    expected = tensor_digest(s.logits)
+    if getattr(api.backend.draft, "pipeline", None) is not None:
+        from nano_device import Session as DeviceSession
+
+        # The original scheduler independently specifies tokens and scores.
+        # Window count is policy-specific. Verify it against an uncached
+        # standalone execution using the selected policy on the same inputs.
+        current = DeviceSession(s.model, s.draft, s.profile)
+        current.feed(ids, defer=True)
+        if delta:
+            current.feed(delta, defer=True)
+        actual, windows = predict(current, COUNT)
+        check(actual == outputs, "device-window sequence")
+        check(tensor_digest(current.logits) == expected, "device-window logits")
+    return outputs, expected, windows
 
 
 def request(api, kind, sid, ids, delta, reference):
@@ -59,6 +73,8 @@ def request(api, kind, sid, ids, delta, reference):
 
     api._restore_observer = restored
     before = api.backend.work_counters()
+    pipeline = getattr(getattr(api.backend, "draft", None), "pipeline", None)
+    prior = pipeline.windows if pipeline is not None else 0
     start = stamp()
     if kind == "fresh":
         sid, reused = api.create_with_reuse(ids)
@@ -69,6 +85,8 @@ def request(api, kind, sid, ids, delta, reference):
     )
     finish = stamp()
     after = api.backend.work_counters()
+    if pipeline is not None:
+        check(pipeline.windows > prior, "PCC did not use the device pipeline")
     loaded = kind == "file"
     check(len(loads) == int(loaded), "unexpected durable restore count")
     check(result["tokens"] == received == reference[0], "different generated tokens")

@@ -8,9 +8,9 @@ from pathlib import Path
 import torch
 from mistral_common.tokens.tokenizers.mistral import MistralTokenizer
 
-from continuation import Session
 from mtp import Draft
 from nano import Nano
+from nano_device import Session
 from nano_qualification import MODES, passes
 from profile_nano import execution_id, identities
 from qualify_reconstruction import prompt
@@ -132,6 +132,13 @@ def main():
             counts.append([hits, len(original["ids"])])
             if mode == "exact":
                 check(result == original, f"exact logits differ on prompt {i}")
+        if getattr(draft, "pipeline", None) is not None:
+            from qualify_reconstruction import predict
+
+            streamed = Session(model, draft, profile)
+            streamed.feed(ids, defer=True)
+            tokens, _ = predict(streamed, len(result["ids"]))
+            check(tokens == result["ids"], f"device stream differs on prompt {i}")
         print("prompt", i, len(result["ids"]), counts[-1:] or "", guard(), flush=True)
     report = {
         "mode": mode,
@@ -177,6 +184,20 @@ def main():
                 check(answers.setdefault(label, value) == value, "draft changed answer")
 
         check(all(list(check_boundaries(model, draft, batch[0]))), "rollback mismatch")
+        if getattr(draft, "pipeline", None) is not None:
+            from types import SimpleNamespace
+
+            def device_verify(trial):
+                gpu_ids = torch.tensor(trial, device=model.embed.device)
+                accepted, pending, _ = draft.pipeline.verify(model, draft, gpu_ids)
+                check(accepted == trial[: len(accepted)], "device rollback IDs")
+                return len(accepted), pending
+
+            driver = SimpleNamespace(verify=device_verify)
+            print("checking device rollback boundaries", flush=True)
+            check(
+                all(list(check_boundaries(model, driver, batch[0]))), "device rollback"
+            )
         replay(
             model,
             draft,
@@ -192,6 +213,18 @@ def main():
         s.abort()
         check(s.generate(25, defer=True) == sequence and snapshot == state(s), "abort")
         observe("interruption", snapshot)
+        if getattr(draft, "pipeline", None) is not None:
+            s.abort()
+            check(
+                predict(s, 25)[0] == sequence and state(s) == snapshot,
+                "device stream changed final state",
+            )
+            s.abort()
+            check(
+                predict(s, 25)[0] == sequence and state(s) == snapshot,
+                "device stream cancellation replay",
+            )
+            print("device replay and 36 streamed prompts passed", flush=True)
         extras(model, draft, profile, tok, args.root, args.out, observe)
         if mode == "exact":
             for i, ids in enumerate(batch):
@@ -218,8 +251,27 @@ def main():
             check(captured is not None and captured.calls > 0, "no draft graph replays")
             print("draft graph calls", captured.calls, flush=True)
         if args.long:
+            if getattr(draft, "pipeline", None) is not None:
+                from qualify_device import transfer
+
+                transfer(model, draft, profile, tok, args.out / "transfer.json")
             prior = captured.calls if captured else 0
+            pipeline = getattr(draft, "pipeline", None)
+            before = pipeline.windows if pipeline else 0
             long_context(model, draft, profile, panel[-1], observe)
+            if "PCC_NANO_DEVICE_WINDOW" in os.environ:
+                check(
+                    before > 0 and pipeline.windows > before and pipeline.repairs > 0,
+                    "device path not exercised",
+                )
+                print(
+                    "device windows",
+                    before,
+                    pipeline.windows - before,
+                    "repairs",
+                    pipeline.repairs,
+                    flush=True,
+                )
             if captured:
                 check(captured.calls > prior, "missing long draft replays")
                 print("additional long draft calls", captured.calls - prior, flush=True)

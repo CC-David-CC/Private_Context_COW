@@ -11,9 +11,9 @@ from pathlib import Path
 import torch
 from mistral_common.tokens.tokenizers.mistral import MistralTokenizer
 
-from continuation import Session
 from mtp import Draft
 from nano import Nano
+from nano_device import Session
 from profile_nano import execution_id, identities
 from qualify_reconstruction import PROMPTS, forced, predict, prompt, replay, stamp
 from test_mtp import check_boundaries
@@ -72,7 +72,10 @@ def long_context(model, draft, profile, ids, record):
             n += size
             print("prefill", n, round(stamp() - start, 2), guard(), flush=True)
         count = 16 if stop == 399984 else 5
-        answer = s.generate(count, defer=True)
+        if getattr(draft, "pipeline", None) is not None:
+            answer, _ = predict(s, count)
+        else:
+            answer = s.generate(count, defer=True)
         n += len(answer)
         check(s.model.position == n, "position")
         record(f"long-{stop}", [answer, state(s)])
