@@ -2,7 +2,7 @@
 
 **For short, unassisted text decode, the ideal Exact rate is about 180 tokens/s if every active weight comes from memory once.** The measured target rate is about 108. The calculation gives a bandwidth budget. Cache reuse can beat the one-read assumption, while extra reads, activation traffic, arithmetic, routing, synchronization and latency consume time it omits.
 
-[Recalculate the inventory](nano_budget.py) · [Measured rates](math267.json) · [Qualification](QUALIFICATION.md) · [Eight-bit comparison](EIGHT_BIT.md)
+[Recalculate the inventory](nano_budget.py) · [First measurements](math267.json) · [Packed measurements](math284.json) · [Qualification](QUALIFICATION.md) · [Eight-bit comparison](EIGHT_BIT.md)
 
 | Target | Active weight GB | Ideal tokens/s at 1,500 GB/s | Measured tokens/s without proposals | Measured tokens/s with proposals |
 |---|---:|---:|---:|---:|
@@ -11,6 +11,7 @@
 | Exact | 8.327 | 180.1 | 108.19 | 160.01 |
 | Exact with packaged INT8 draft | 8.327 | 180.1 | 108.11 | 172.26 |
 | Exact with 65,536-row draft | 8.327 | 180.1 | 108.18 | 178.86 |
+| Exact with shorter draft and packed BF16 output | 7.950 | 188.7 | 109.51 | 180.55 |
 | Fast95 | 7.523 | 199.4 | 114.39 | 178.63 |
 | Fast90 | 5.713 | 262.5 | 132.02 | 196.95 |
 
@@ -27,7 +28,7 @@ Rates are per second on one RTX PRO 6000 Blackwell. Divide decimal GB/s by GB pe
 | FP32 routers | 0.176 | 0.176 | 0.176 |
 | Other projections, norms, convolution and readout | 0.622 | 0.622 | 0.622 |
 
-[The smaller INT8 draft](SHORTLIST.md) changes the proposal traffic only. The original experts are already packed. All three targets retain that representation. Each selected INT8 projection uses one float scale per output row. The Exact draft may read an additional 0.806 GB for each complete proposal projection. That is separate from target-only traffic. At 500 unassisted tokens/s the assumed bandwidth permits just 3 GB per token.
+[The smaller INT8 draft](SHORTLIST.md) changes the proposal traffic only. The optional [packed BF16 output](PLANES.md) replaces 1,610,612,736 bytes of dense reads with 1,233,305,912 bytes for eligible short verification windows in the estimate. The full dense copy stays available. The original experts are already packed. All three targets retain that representation. Each selected INT8 projection uses one float scale per output row. The Exact draft may read an additional 0.806 GB for each complete proposal projection. That is separate from target-only traffic. At 500 unassisted tokens/s the assumed bandwidth permits just 3 GB per token.
 
 Run the following in the tested environment from `native/nemochonk`. The first two commands are CPU-only and need the original checkpoint. The GPU screen requires an exclusive device and no loaded model.
 
@@ -61,7 +62,38 @@ The [CPU experiment](bf16_planes.py) keeps sign and fraction in one byte per wei
 
 All 2,617,245,696 inspected BF16 words decoded bit for bit. The 23.43% saving would lower Exact's modeled target inventory to 7.101 GB with an ideal rate of 211.2 tokens/s if fused decoding were free. Weight reconstruction alone gives no assurance that a different matrix multiplication will reproduce the same floating-point reductions.
 
+## Applying the same decoder to smaller projections
+
+The [recurrent screen](recur286.json) concatenates the four matrices per layer in the same order as the runtime. This changes the strip boundaries slightly. Its actual packed size was 2,774,859,249 bytes. Every weight was checked. Across 32 layers and eight batches of four synthetic inputs, all 18,874,368 BF16 output words matched per setting.
+
+| Output tile and warps | Median µs per matrix |
+|---|---:|
+| Original dense | 73.091 |
+| 32 and 2 | 95.737 |
+| 64 and 4 | 98.342 |
+| 32 and 4 | 74.928 |
+
+Each of eight timings covers eight replays through all 32 layers. Two warmups were discarded. The harness alternates order and uses the original prototype's output stride. The best packed time was 2.5% **slower** than dense. This is why the first [packed implementation](PLANES.md) applies only to the vocabulary. Run `python -B qualify_qkvg_planes.py "$MODEL" "$OUT/recurrent.json"` to [repeat the test](../qualify_qkvg_planes.py).
+
+## How many bits should identify the exponent?
+
+The [selector inventory](exponent288.json) counts the same 2,617,245,696 weights with one to seven selector bits. It keeps the original sign and fraction. For each strip it chooses the most frequent contiguous range of 2^b − 1 exponents and reserves the last code for exceptions. Each exception needs one extra byte. The estimated sizes include one byte for the strip base and four offset bytes per group of 128 weights.
+
+| Selector bits | Total bytes | Exception values |
+|---:|---:|---:|
+| 1 | 4,849,731,058 | 1,823,539,858 |
+| 2 | 4,075,111,142 | 721,764,230 |
+| 3 | 3,753,023,247 | 72,520,623 |
+| 4 | 4,008,164,977 | 506,641 |
+| 5 | 4,334,814,071 | 23 |
+| 6 | 4,661,969,760 | 0 |
+| 7 | 4,989,125,472 | 0 |
+
+Three bits gave the smallest estimate, 28.3% below the original 5.234 GB. It saves a further 255 MB compared with four bits but needs about 143 times as many exception values. Only the four-bit selector has an end-to-end GPU result here. Run `python -B roofline/exponent_budget.py "$MODEL" "$OUT/selectors.json"` to [repeat the count](exponent_budget.py).
+
 ## GPU test of the compressed output matrix
+
+**Follow-up** — [Matching the original addition order](PLANES.md) recovered exact scores on the projection test. The first attempt below remains excluded. The [scale experiment](SCALES.md) covers the other compact matrices.
 
 [Timings and score differences](pack276.json) · [Fused kernel and test](../qualify_bf16_planes.py)
 

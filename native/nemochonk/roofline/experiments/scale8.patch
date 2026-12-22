@@ -1,0 +1,7 @@
+--- reconstruction.py
++++ scale8.py
+@@ -96,0 +97 @@
++        s = (s.to(tl.int32) << 23).to(tl.float32, bitcast=True)
+@@ -132 +133 @@
+-            or self.codes.dtype != torch.uint8 or self.scales.dtype != torch.float32
++            or self.codes.dtype != torch.uint8 or self.scales.dtype != torch.uint8
