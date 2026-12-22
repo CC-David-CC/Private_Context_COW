@@ -6,6 +6,7 @@ import statistics
 import sys
 from pathlib import Path
 
+ATTENTION = ("control", "short", "long", "both")
 WINDOWS = ("current", "device", "reuse", "repair")
 STRICT = ("0.55", "0.70", "0.85", "0.95")
 SPLIT = ("0.55", "0.45/0.55", "0.55/0.40", "0.55/0.70")
@@ -42,7 +43,7 @@ def summarize(data, arms):
                 wall += m["seconds"]
                 wins += int(m["seconds"] < ref["seconds"])
                 total += m["windows"]
-                if arms == WINDOWS and m["windows"] != ref["windows"]:
+                if arms in (WINDOWS, ATTENTION) and m["windows"] != ref["windows"]:
                     raise ValueError("verification schedule mismatch")
             times.append(1152 / wall)
             counts.add(total)
@@ -55,6 +56,22 @@ def summarize(data, arms):
             "windows": counts.pop(),
         }
     return report
+
+
+def attention(data):
+    """Separate the five short prompts from the single long prompt."""
+    out = summarize(data, ATTENTION)
+    for arm, result in out.items():
+        for label, long in (("short_tps", False), ("long_tps", True)):
+            rows = [
+                m
+                for m in data["samples"]
+                if m["arm"] == arm and (m["prompt"] == 5) == long
+            ]
+            result[label] = round(
+                sum(m["n"] for m in rows) / sum(m["seconds"] for m in rows), 3
+            )
+    return out
 
 
 def transfer(data):
@@ -85,6 +102,11 @@ def transfer(data):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--attention":
+        print(
+            json.dumps(attention(json.loads(Path(sys.argv[2]).read_text())), indent=2)
+        )
+        sys.exit(0)
     _, first, second, third, fourth, *validation = sys.argv
     for file, treatments in (
         (first, WINDOWS),

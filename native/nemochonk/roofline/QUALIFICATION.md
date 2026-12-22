@@ -335,3 +335,14 @@ python -B roofline/resume_report.py "$OUT/window-resume.json"
 ```
 
 This is an opt-in worker configuration. Select MTP and a new empty store. The numerical identity binds the device-window source when enabled. PCC also hashes the backend adapter for its checkpoint execution ID. Keep pre-update stores on their original executable even when the new option is disabled. To roll back, restore the previous executable, environment, receipt and matching store together. Never overwrite or relabel a checkpoint.
+
+### Isolated attention comparison
+
+After the device-window qualification, keep its environment, including `PCC_NANO_DEVICE_WINDOW=1`. Run the four-way [attention experiment](../qualify_attention_replay.py) in another fresh process on the idle GPU. The harness captures both additional graph sets during initialization and alternates which ones it replays. It checks the actual path used on each prompt and the verification count, compares output tokens every time and compares final state on the warmup. Only the experimental driver loads these extensions.
+
+```bash
+python -Bu qualify_device.py "$MODEL" "$OUT/attention.json" --attention
+python -B roofline/device_report.py --attention "$OUT/attention.json"
+```
+
+The control profile field identifies the installed numerical configuration. This timing comparison cannot generate a qualification receipt or enable the experimental graphs for serving.

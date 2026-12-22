@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from roofline.device_report import WINDOWS, summarize
+from roofline.device_report import ATTENTION, WINDOWS, attention, summarize
 
 
 def data():
@@ -66,3 +66,17 @@ def test_transfer_needs_paired_outputs():
     rows[0]["n"] -= 1
     with pytest.raises(ValueError):
         transfer({"samples": rows})
+
+
+def test_attention_requires_same_schedule_and_separates_prompt_lengths():
+    d = data()
+    for m in d["samples"]:
+        m["arm"] = ATTENTION[WINDOWS.index(m["arm"])]
+        m["seconds"] = 2.0 if m["prompt"] == 5 else 1.0
+    result = attention(d)["both"]
+    assert result["short_tps"] == 192
+    assert result["long_tps"] == 96
+    assert result["median_tps"] == round(1152 / 7, 3)
+    d["samples"][1]["windows"] += 1
+    with pytest.raises(ValueError, match="schedule"):
+        attention(d)

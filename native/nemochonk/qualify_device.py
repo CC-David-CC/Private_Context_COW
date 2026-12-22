@@ -24,7 +24,10 @@ def main():
     p.add_argument("--depth", action="store_true")
     p.add_argument("--strict", action="store_true")
     p.add_argument("--split", action="store_true")
+    p.add_argument("--attention", action="store_true")
     args = p.parse_args()
+    if args.attention and args.depth:
+        p.error("--attention is a separate comparison")
     if args.split and (not args.depth or args.strict):
         p.error("--split requires --depth without --strict")
     if args.strict and not args.depth:
@@ -36,8 +39,13 @@ def main():
     profile = identities(args.root, "strata-humming", 400000, qualifying=True)[1]
     model = Nano(args.root, "strata-humming", 400000)
     draft = Draft(model, args.root)
-    install_draft(draft)
-    if args.depth:
+    if args.attention:
+        from qualify_attention_replay import Comparison
+
+        comparison = Comparison(draft, install_draft)
+    else:
+        install_draft(draft)
+    if args.depth or args.attention:
         pipe = draft.pipeline
     else:
         pipe = Pipeline(draft)
@@ -52,6 +60,8 @@ def main():
         treatments = ("0.55", "0.70", "0.85", "0.95")
     if args.split:
         treatments = ("0.55", "0.45/0.55", "0.55/0.40", "0.55/0.70")
+    if args.attention:
+        treatments = ("control", "short", "long", "both")
     schedule = orders(treatments)
     for rep in range(5):
         for i, ids in enumerate(bank):
@@ -67,12 +77,26 @@ def main():
                     else:
                         bits = arm.split("/")
                         pipe.cutoff = (float(bits[0]), float(bits[-1]))
+                if args.attention:
+                    comparison.select(arm)
+                    pipe.repair_graph = True
+                    short, long = comparison.counts()
                 before = pipe.windows
                 s = Session(model, draft, profile)
                 s.feed(ids, defer=True)
                 start = stamp()
                 answer, windows = predict(s, 192)
                 elapsed = stamp() - start
+                if args.attention:
+                    a, b = comparison.counts()
+                    check(
+                        (a > short) == (len(ids) < 2048 and arm in ("short", "both")),
+                        "short path",
+                    )
+                    check(
+                        (b > long) == (len(ids) > 2048 and arm in ("long", "both")),
+                        "long path",
+                    )
                 check(len(answer) == 192, "short benchmark")
                 check((pipe.windows > before) == (arm != "current"), "path")
                 result = (

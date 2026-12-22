@@ -98,6 +98,21 @@ Each row gives medians for three requests. Both resident and file restores proce
 
 **Preserve prompt boundaries when comparing outputs.** A separate replay found that the reference itself can give different results when fed 28 tokens at once versus 27 followed by one. For each input schedule the candidate matched the reference. The study does not establish independence from input chunking.
 
+## Where more CUDA graphs stopped helping
+
+**Keep the existing graphs.** A separate [four-way screen](device343.json) tested two additional captures. For short prompts we replayed the full draft attention step with a live position. For longer prompts we replayed the target attention projections while leaving index ranking dynamic. All four conditions used the same confidence rule and the same loaded model. The experimental code stays in the [offline benchmark](../qualify_attention_replay.py).
+
+| Graphs replayed | Six-prompt median tokens/s | Short pooled tokens/s | Long pooled tokens/s | Faster pairs out of 24 |
+|---|---:|---:|---:|---:|
+| Existing graphs | 199.359 | 205.294 | 174.286 | Reference |
+| Extra draft graph below 2,048 positions | 199.360 | 205.287 | 174.257 | 10 |
+| Extra target projections for longer inputs | 199.238 | 205.297 | 173.656 | 11 |
+| Both additions | 199.239 | 205.290 | 173.694 | 11 |
+
+The five short prompts began at 26–147 tokens. Just one prompt began at 3,612 tokens. The short and long rates pool generated tokens and time within each group across four repeats. Each six-prompt trial used 543 verification windows. All 96 timed outputs matched, as did warmup state. The short graph won eight of the 20 short pairs. The extra target projections slowed all four repeats of the longer prompt, including when both additions were active. This test cannot predict the effect at 50K or 400K.
+
+The short graph's 0.001 tokens/s difference in rounded panel medians was much smaller than variation between trials. Neither addition earned a place in the qualified profile. [Reproduce the comparison](QUALIFICATION.md#isolated-attention-comparison).
+
 ## Measurement design
 
 Each screen used one loaded model, one warmup round, four timed rounds and four conditions. Each round generated 192 tokens on each of the six [fixed prompts](../qualify_roofline.py). The harness rotated the order within each prompt and checked every answer. During warmup it also compared the final logits, hidden row, recurrent state and live target and draft caches. The score for a round divides 1,152 by the sum of synchronized decode seconds. The tables show the median across rounds. Compare rows within a screen. A repeated control connects adjacent screens.
