@@ -212,7 +212,7 @@ Tensor unpack_index(const Tensor& x) {
 
 // X and W are row-major. Compute the transposed result in cuBLAS storage.
 // Keep partial sums in FP32, including algorithms that split the inner axis.
-Tensor dense(const Tensor& x, const Tensor& weight, bool logits) {
+Tensor multiply(const Tensor& x, const Tensor& weight, bool logits, cublasHandle_t handle) {
     const bool fp32 = x.scalar_type() == at::kFloat;
     const auto type = fp32 ? at::kFloat : at::kBFloat16;
     require(x, type, 2);
@@ -222,7 +222,6 @@ Tensor dense(const Tensor& x, const Tensor& weight, bool logits) {
                 "invalid Nano dense projection extent");
     const auto dtype = fp32 ? CUDA_R_32F : CUDA_R_16BF;
     auto result = at::empty({m, n}, x.options().dtype(logits ? at::kFloat : type));
-    auto handle = at::cuda::getCurrentCUDABlasHandle();
     cublasMath_t prior;
     TORCH_CHECK(cublasGetMathMode(handle, &prior) == CUBLAS_STATUS_SUCCESS, "Nano cuBLAS math mode");
     const auto math = fp32 ? CUBLAS_DEFAULT_MATH : CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION;
@@ -239,6 +238,43 @@ Tensor dense(const Tensor& x, const Tensor& weight, bool logits) {
     TORCH_CHECK(status == CUBLAS_STATUS_SUCCESS, "Nano dense GEMM failed: ", int(status));
     return result;
 }
+
+Tensor dense(const Tensor& x, const Tensor& weight, bool logits) {
+    return multiply(x, weight, logits, at::cuda::getCurrentCUDABlasHandle());
+}
+
+// A captured split-K reduction retains the workspace address through replay.
+// A handle from the framework may release that workspace before the graph dies.
+// Each exclusive Nano owner serializes its graph replays, so all its shapes
+// can share one allocation. Keep eager work on the original framework handle.
+class GraphDense {
+    Tensor scratch;
+    cublasHandle_t handle = nullptr;
+public:
+    GraphDense() {
+        const auto bytes = at::cuda::getChosenWorkspaceSize();
+        scratch = at::empty({static_cast<int64_t>(bytes)},
+                            at::TensorOptions().device(at::kCUDA).dtype(at::kByte));
+        TORCH_CHECK(cublasCreate(&handle) == CUBLAS_STATUS_SUCCESS, "Nano graph cuBLAS handle");
+    }
+    GraphDense(const GraphDense&) = delete;
+    GraphDense& operator=(const GraphDense&) = delete;
+    ~GraphDense() { if (handle) cublasDestroy(handle); }
+
+    Tensor project(const Tensor& x, const Tensor& weight, bool logits) {
+        auto stream = c10::cuda::getCurrentCUDAStream();
+        cudaStreamCaptureStatus status;
+        C10_CUDA_CHECK(cudaStreamIsCapturing(stream, &status));
+        if (status == cudaStreamCaptureStatusNone) return dense(x, weight, logits);
+        TORCH_CHECK(status == cudaStreamCaptureStatusActive &&
+                    scratch.get_device() == c10::cuda::current_device(), "invalid Nano capture");
+        // Changing streams resets the handle's workspace, so bind in this order.
+        TORCH_CHECK(cublasSetStream(handle, stream) == CUBLAS_STATUS_SUCCESS &&
+                    cublasSetWorkspace(handle, scratch.mutable_data_ptr(), scratch.nbytes()) ==
+                        CUBLAS_STATUS_SUCCESS, "Nano graph cuBLAS workspace");
+        return multiply(x, weight, logits, handle);
+    }
+};
 
 int blas_version() {
     int version = 0;
@@ -369,6 +405,9 @@ Tensor wide_write(const Tensor& s, const Tensor& update, const Tensor& write, co
 } // namespace
 
 void bind_nano_ops(pybind11::module_& module) {
+    pybind11::class_<GraphDense>(module, "GraphDense")
+        .def(pybind11::init<>())
+        .def("__call__", &GraphDense::project);
     module.def("dense", &dense);
     module.def("blas_version", &blas_version);
     module.def("round_query", &round_query);

@@ -20,4 +20,5 @@ if [[ ${1:-} == --test ]]; then
     "$cuda/bin/nvcc" -std=c++20 -arch=sm_120 -I../../include strata_ranges_test.cpp \
         "$core"/{device.cu,checkpoint_weights.cpp,conversation_memory.cpp} -o "$tmp/ranges_test"
     "$tmp/ranges_test" "$tmp"
+    "$python_bin" -B qualify_blas.py
 fi

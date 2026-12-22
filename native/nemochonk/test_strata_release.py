@@ -4,7 +4,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from strata_release import plan, ranges
+from strata_release import WorkspaceOps, plan, ranges
+
+
+def test_independent_blas_owners():
+    module = SimpleNamespace(GraphDense=object, route=object(), dense=object())
+    target, draft = WorkspaceOps(module), WorkspaceOps(module)
+    assert target.dense is not draft.dense
+    assert target.dense is not module.dense
+    assert target.route is draft.route is module.route
+    with pytest.raises(AttributeError):
+        _ = target.missing
 
 
 def test_expert_order_and_scale_units():

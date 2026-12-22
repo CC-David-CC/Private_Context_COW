@@ -67,6 +67,17 @@ def plan(rows):
     return "\n".join(lines) + "\n"
 
 
+class WorkspaceOps:
+    """Graph scratch is local to a target or draft and outlives loader exit."""
+
+    def __init__(self, module):
+        self._module = module
+        self.dense = module.GraphDense()
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
 class StrataRelease:
     def __init__(self, root, *, part="target", reconstruct=False):
         import _nano_strata
@@ -121,7 +132,7 @@ class StrataRelease:
         )
 
         self.arena_bytes = self.owner.arena_bytes
-        self.ops = _nano_strata
+        self.ops = WorkspaceOps(_nano_strata) if part != "vision" else _nano_strata
 
     def __enter__(self):
         return self
