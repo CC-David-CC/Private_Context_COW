@@ -12,7 +12,13 @@ ARMS = ("dense", "attention", "ffn", "both")
 PREFIXES = (2046, 4096, 32768, 131072, 262144, 399968)
 
 
-def analyze(doc):
+GRAPH_ARMS = ("dense", "compact", "dense_graph", "compact_graph")
+GRAPH_PREFIXES = (2046, 4096, 32768, 50000, 131072)
+
+
+def analyze(doc, *, graphs=False):
+    arms = GRAPH_ARMS if graphs else ARMS
+    prefixes = GRAPH_PREFIXES if graphs else PREFIXES
     if (
         not re.fullmatch("[0-9a-f]{64}", doc["profile"])
         or type(doc["bytes"]) is not int
@@ -20,11 +26,11 @@ def analyze(doc):
     ):
         raise ValueError("execution profile or payload")
     orders = doc["orders"]
-    if len(orders) != 8 or any(sorted(r) != sorted(ARMS) for r in orders):
+    if len(orders) != 8 or any(sorted(r) != sorted(arms) for r in orders):
         raise ValueError("missing paired arm")
-    if any(col.count(a) != 2 for col in zip(*orders, strict=True) for a in ARMS):
+    if any(col.count(a) != 2 for col in zip(*orders, strict=True) for a in arms):
         raise ValueError("unbalanced order")
-    if tuple(r["prefix"] for r in doc["samples"]) != PREFIXES:
+    if tuple(r["prefix"] for r in doc["samples"]) != prefixes:
         raise ValueError("incomplete prefix sweep")
     results = {}
     for r in doc["samples"]:
@@ -40,7 +46,7 @@ def analyze(doc):
         ):
             raise ValueError("invalid work or headroom")
         seconds = r["seconds"]
-        if set(seconds) != set(ARMS) or any(
+        if set(seconds) != set(arms) or any(
             len(ts) != len(orders)
             or not all(
                 type(t) in (int, float) and t > 0 and math.isfinite(t) for t in ts
@@ -49,7 +55,7 @@ def analyze(doc):
         ):
             raise ValueError("missing or invalid timings")
         results[r["prefix"]] = {}
-        for key in ARMS:
+        for key in arms:
             pairs = [
                 100 * (a / b - 1)
                 for a, b in zip(seconds["dense"], seconds[key], strict=True)
@@ -63,16 +69,26 @@ def analyze(doc):
     return results
 
 
-def table(rows):
-    yield "| Prefix | Dense | Attention | FFN | Both | Both vs dense | Wins |"
+def table(rows, *, graphs=False):
+    arms = GRAPH_ARMS if graphs else ARMS
+    if graphs:
+        yield "| Prefix | BF16 | FP8 | BF16 graph | FP8 graph | FP8 graph vs BF16 | Wins |"
+    else:
+        yield "| Prefix | Dense | Attention | FFN | Both | Both vs dense | Wins |"
     yield "|---:|---:|---:|---:|---:|---:|---:|"
     for n, row in rows.items():
-        rates = " | ".join(f"{row[k]['rate']:.2f}" for k in ARMS)
-        both = row["both"]
+        rates = " | ".join(f"{row[k]['rate']:.2f}" for k in arms)
+        both = row[arms[-1]]
         yield f"| {n:,} | {rates} | {both['median_pct']:+.2f}% | {both['wins']}/8 |"
 
 
-def figure(rows):
+def figure(rows, *, graphs=False):
+    arms = GRAPH_ARMS if graphs else ARMS
+    labels = (
+        ("FP8", "BF16 with graphs", "FP8 with graphs")
+        if graphs
+        else ("Attention only", "Feed-forward only", "Both")
+    )
     svg = ET.Element(
         "svg", xmlns="http://www.w3.org/2000/svg", viewBox="0 0 1130 580", role="img"
     )
@@ -118,14 +134,10 @@ def figure(rows):
         if i % 2 == 0:
             draw("rect", x=15, y=y - 27, width=1100, height=54, rx=5, fill="#eaf0f5")
         label(28, y + 5, f"{n:,}", 17, bold=True)
-    peak = max(abs(v) for row in rows.values() for a in ARMS for v in row[a]["pairs"])
+    peak = max(abs(v) for row in rows.values() for a in arms for v in row[a]["pairs"])
     extent = max(1, math.ceil(peak))
     for j, (k, title, c) in enumerate(
-        [
-            ("attention", "Attention only", "#245f9b"),
-            ("ffn", "Feed-forward only", "#7c4296"),
-            ("both", "Both", "#087965"),
-        ]
+        zip(arms[1:], labels, ("#245f9b", "#7c4296", "#087965"), strict=True)
     ):
         center = 268 + 319 * j
         label(center + 26, 121, title, 18, c, "middle", True)
@@ -170,6 +182,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("data", type=Path)
     p.add_argument("--svg", action="store_true")
+    p.add_argument("--graphs", action="store_true")
     a = p.parse_args()
-    rows = analyze(json.loads(a.data.read_text()))
-    print(figure(rows) if a.svg else "\n".join(table(rows)))
+    rows = analyze(json.loads(a.data.read_text()), graphs=a.graphs)
+    print(
+        figure(rows, graphs=a.graphs)
+        if a.svg
+        else "\n".join(table(rows, graphs=a.graphs))
+    )

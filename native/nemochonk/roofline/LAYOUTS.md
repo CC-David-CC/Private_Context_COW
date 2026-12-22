@@ -59,6 +59,8 @@ A separate dense multiplication with BF16 inputs and FP32 output took **2.558 µ
 
 ### Which change should go into the next Exact trial?
 
+[Full-model measurements of all four draft projections](DRAFT-FP8.md) are available, including a separate attention and FFN comparison.
+
 Start with the four large draft projections. The [draft screen](../qualify_draft_storage.py) measured the query and output projections plus both shared expert matrices. The table reports microseconds **per set of four**. The rotating case uses four independent allocations of the same trained values to put pressure on the cache. Neither case measures the full decoder.
 
 | Storage | MiB per set | Repeated set µs | Rotating sets µs |

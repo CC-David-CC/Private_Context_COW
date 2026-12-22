@@ -228,7 +228,14 @@ python -Bu qualify_draft_fp8.py "$MODEL" "$OUT/pairs.json" --resume "$OUT/resume
 python -B roofline/draft_report.py "$OUT/pairs.json"
 python -B roofline/draft_report.py "$OUT/pairs.json" --svg >"$OUT/pairs.svg"
 python -B roofline/resume_report.py "$OUT/resume-draft-fp8.json"
+
+# Separate private process. Test capture overhead against both weight layouts.
+python -Bu qualify_draft_graphs.py "$MODEL" "$OUT/draft-graphs.json"
+python -B roofline/draft_report.py "$OUT/draft-graphs.json" --graphs
+python -B roofline/draft_report.py "$OUT/draft-graphs.json" --graphs --svg >"$OUT/draft-graphs.svg"
 ```
+
+Capture both controls during draft construction, before the target lookup graphs. Adding a control after model initialization caused a failed replay in two trials. [Measurements, limits and capture order](DRAFT-FP8.md).
 
 For rollback, unset `PCC_NANO_DRAFT_SCALES` and select the previous executable, matching qualification and original store. Existing expanded-index checkpoints retain their own identity. Keep token traces and the original PCC replay private.
 

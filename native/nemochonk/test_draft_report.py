@@ -73,3 +73,21 @@ def test_incompatible_work(k, v):
     doc["samples"][2][k] = v
     with pytest.raises(ValueError):
         analyze(doc)
+
+
+def test_graph_rows_do_not_mix():
+    from roofline.draft_report import GRAPH_ARMS, GRAPH_PREFIXES
+
+    doc = data()
+    with pytest.raises(ValueError):
+        analyze(doc, graphs=True)
+    doc["orders"] = [GRAPH_ARMS[i:] + GRAPH_ARMS[:i] for i in range(4)] * 2
+    doc["samples"].pop()
+    for n, row in zip(GRAPH_PREFIXES, doc["samples"], strict=True):
+        row["prefix"] = n
+        row["seconds"] = dict(zip(GRAPH_ARMS, row["seconds"].values(), strict=True))
+    result = analyze(doc, graphs=True)
+    assert "FP8 graph" in next(table(result, graphs=True))
+    assert "BF16 with graphs" in figure(result, graphs=True)
+    with pytest.raises(ValueError):
+        analyze(doc)
