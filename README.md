@@ -64,6 +64,14 @@ and without MTP.
 
 ---
 
+## ASCII School 30.48M research checkpoint
+
+The [SSS pause and resume notes](https://github.com/CC-David-CC/sss/blob/c5ce0105d1043942800046c12364c62c8b502740/docs/residual/PAUSE-20261221.md) record the verified checkpoints on 21 December 2026. Seed 4201 reached round 2,944. Seeds 4202 and 4203 reached round 2,880. Across the last common 64 rounds, the three seeds averaged 80.52% exact answers on fresh exercises. The study remains paused with no learning ceiling established.
+
+See the [learning curves through round 2,816](https://github.com/CC-David-CC/sss/blob/c5ce0105d1043942800046c12364c62c8b502740/docs/residual/dense2816/README.md) and [lookup diagnostic](https://github.com/CC-David-CC/sss/blob/c5ce0105d1043942800046c12364c62c8b502740/docs/residual/PATH-RANK.md). Before advancing the comparison, bring the two remaining seeds to round 2,944 and check the tool-pair regression on seed 4203.
+
+## Training and recovery guides
+
 [Recover an original completed training job](docs/NATIVE-COMPLETION-RECOVERY.md): the owner harness supports a person or authorized agent, including a smaller model, using typed inspection, explicit adoption and original-round reconciliation. A tiny synthetic model has now passed one native CPU update, reload, deliberate service stop, restart, and exact recovery through BW. This qualifies the recovery mechanics only; MiniCPM/Wen quality is not measured. See the [sanitized qualification receipt](validation/native-completion-recovery-20261026/README.md).
 
 [The durable learning loop: ELI5, master's, PhD, and applied guide](https://github.com/CC-David-CC/sss/blob/feat/minicpm-baseline-20261024/docs/LEARNING-MACHINERY.md) explains ownership, recovery, paired learning/forgetting, expanding assessments, commands, and current qualification limits. The new machinery checks are separate from the fixed 68-update comparison.
