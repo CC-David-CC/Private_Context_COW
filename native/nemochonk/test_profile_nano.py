@@ -128,6 +128,15 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                     stub.setenv("PCC_NANO_OUTPUT_LAYOUT", "lookup12-index")
                     indexed = strata_id("a" * 64, profile="strata-humming")
                     assert seen.pop() == (mode, indexed)
+                    stub.setenv("PCC_NANO_DRAFT_SCALES", str(root))
+                    compact = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, compact) and compact != indexed
+                    for invalid in ("", ".", str(root.parent)):
+                        stub.setenv("PCC_NANO_DRAFT_SCALES", invalid)
+                        with pytest.raises(
+                            ValueError, match="absolute model directory"
+                        ):
+                            strata_id("a" * 64, profile="strata-humming")
                     assert indexed not in {
                         extended,
                         lookup,

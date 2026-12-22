@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Reconstructing four draft projections
+
+`PCC_NANO_DRAFT_SCALES` enables an opt-in experiment with the draft's
+original FP32 scales and FP8 codes for four decode projections. It requires
+the same absolute model directory, Exact verification, the INT8 64K draft
+and the expanded index layout. It has its own execution identity, validation
+receipt and store. [Setup and rollback](../native/nemochonk/roofline/QUALIFICATION.md#compact-draft-projections).
+
 ## Derived attention index keys
 
 `PCC_NANO_OUTPUT_LAYOUT=lookup12-index` adds an optional long-context

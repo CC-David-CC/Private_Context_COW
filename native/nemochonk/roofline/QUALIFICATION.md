@@ -25,7 +25,7 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES
 cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
@@ -202,6 +202,36 @@ python -B roofline/resume_report.py "$OUT/resume-index.json"
 
 The comparison temporarily swaps the long graph sparse blocks on its own model. Never run this harness on a serving instance. Selecting the original profile again requires its original receipt and store. Prior profile fingerprints remain separate. Expanded scratch is omitted from checkpoints.
 
+## Compact draft projections
+
+The optional `PCC_NANO_DRAFT_SCALES` setting points to the same absolute directory as `MODEL`. Use a read-only, pinned release. The four draft matrices reuse their original FP32 scales. The installer checks that the decoded BF16 values match the live draft bit for bit, tiles the codes and scales, then captures the draft graph. No extra checkpoint download is required. The target, INT8 proposal head, KV representation and wire format are unchanged. The new execution identity requires a new receipt and store.
+
+Run the [expanded index prerequisites](#expanded-index-keys) first and retain the independent reference from [the PCC replay](#replaying-a-split-prompt-and-testing-alternative-proposals). The following commands run in a disposable workspace with one exclusive GPU. Use fresh file names. The final paired benchmark intentionally switches implementation paths within a private model. It takes no live traffic.
+
+```bash
+set -euo pipefail
+umask 077
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_OUTPUT_LAYOUT=lookup12-index PCC_NANO_INT8_RECONSTRUCTION="$FILE"
+export PCC_NANO_DRAFT_SCALES="$MODEL"
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/draft-fp8" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/draft-fp8.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/draft-fp8" "$OUT/draft-fp8.log"
+export PCC_NANO_QUALIFICATION="$OUT/draft-fp8/qualification.json"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/draft-fp8" >"$OUT/math-draft-fp8.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-draft-fp8.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-draft-fp8.json"
+python -Bu qualify_draft_fp8.py "$MODEL" "$OUT/pairs.json" --resume "$OUT/resume-draft-fp8.json"
+python -B roofline/draft_report.py "$OUT/pairs.json"
+python -B roofline/draft_report.py "$OUT/pairs.json" --svg >"$OUT/pairs.svg"
+python -B roofline/resume_report.py "$OUT/resume-draft-fp8.json"
+```
+
+For rollback, unset `PCC_NANO_DRAFT_SCALES` and select the previous executable, matching qualification and original store. Existing expanded-index checkpoints retain their own identity. Keep token traces and the original PCC replay private.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
@@ -227,7 +257,7 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"

@@ -12,6 +12,10 @@ import torch
 def install_draft(draft):
     from nano_shortlist import install
 
+    if "PCC_NANO_DRAFT_SCALES" in os.environ:
+        from nano_draft_fp8 import install as pack_draft
+
+        pack_draft(draft, os.environ["PCC_NANO_DRAFT_SCALES"])
     install(draft)
     layout = os.getenv("PCC_NANO_OUTPUT_LAYOUT")
     if layout is None:
@@ -46,6 +50,8 @@ def math_mode(library):
         raise ValueError(
             "planes12, lookup12, lookup12-long or lookup12-index requires Exact with int8-64k"
         )
+    if "PCC_NANO_DRAFT_SCALES" in os.environ and layout != "lookup12-index":
+        raise ValueError("PCC_NANO_DRAFT_SCALES requires lookup12-index")
     supported = head in ("int8", "int8-64k")
     if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and not supported:
         raise ValueError(
@@ -66,6 +72,12 @@ def math_mode(library):
 
 def identities(root, library, capacity, *, qualifying=False):
     mode = math_mode(library)
+    if "PCC_NANO_DRAFT_SCALES" in os.environ:
+        source = Path(os.environ["PCC_NANO_DRAFT_SCALES"])
+        if not source.is_absolute() or source.resolve() != Path(root).resolve():
+            raise ValueError(
+                "draft scales must come from the same absolute model directory"
+            )
     import triton
 
     folder = Path(__file__).parent
@@ -150,6 +162,11 @@ def identities(root, library, capacity, *, qualifying=False):
 
     if mode:
         contract["math"] = mode
+        if "PCC_NANO_DRAFT_SCALES" in os.environ:
+            contract["draft_projections"] = "scaled-fp8-v1"
+            contract["files"]["nano_draft_fp8.py"] = digest(
+                folder / "nano_draft_fp8.py"
+            )
         if "PCC_NANO_OUTPUT_LAYOUT" in os.environ:
             contract["output_layout"] = os.environ["PCC_NANO_OUTPUT_LAYOUT"]
             packed_files = ["nano_planes.py", "roofline/bf16_planes.py"]
