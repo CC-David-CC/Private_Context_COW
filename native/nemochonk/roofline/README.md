@@ -1,6 +1,6 @@
 # NemoChonk decode study on RTX PRO 6000 Blackwell
 
-[Integrated math profiles, speed and top-token agreement](MATH.md) · [How to qualify a worker](QUALIFICATION.md)
+[Confidence-guided draft windows and paired timings](DEVICE.md) · [Integrated math profiles, speed and top-token agreement](MATH.md) · [How to qualify a worker](QUALIFICATION.md)
 
 December 21, 2026. Single greedy sequence, SM120, [reconstruction beta](../README.md#optional-nano-reconstruction-beta), cached accepted tokens and 400,000 token capacity. Tested against PCC 994fb471c8873f59a78231a32f5fbe5557a71994 in isolated processes. The experiments changed the runtime in memory. No server changes.
 

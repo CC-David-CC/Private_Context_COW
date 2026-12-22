@@ -1,5 +1,7 @@
 # Compact draft projections in NemoChonk
 
+The [next experiment](DEVICE.md) keeps these graphs and changes when to request another proposal.
+
 **The fastest tested combination used scaled FP8 projections and CUDA graph replay.** On the six-prompt panel it delivered **187.65 verified tokens/s**, up 0.74% from the previous 186.26. Packing the four matrices without the extra graphs slowed generation to 185.14 tokens/s. The [paired graph test](#separating-storage-from-launch-overhead) confirmed the direction of the improvement in all 40 trials through 131K.
 
 ## Selectable graph profile

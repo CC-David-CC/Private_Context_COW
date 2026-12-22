@@ -25,8 +25,8 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
-cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
+unset PCC_NANO_DEVICE_WINDOW PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
+cp qualify_roofline.py qualify_agreement.py nano_qualification.py nano_device.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
 grep '^PASS 66 ' "$OUT/base.log"
@@ -287,7 +287,7 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
+unset PCC_NANO_DEVICE_WINDOW PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT PCC_NANO_DRAFT_SCALES PCC_NANO_DRAFT_GRAPH
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"
@@ -301,3 +301,37 @@ cmp "$OUT/pcc.json" "$OUT/pcc-draft8.json"
 ```
 
 This extra comparison requires identical input tokens **and identical feed boundaries** between builds. The reference itself was sensitive to feeding 28 tokens in one call versus 27 followed by one. Keep the input schedule with the prefix when reproducing a request. Preserve a committed numerical checkpoint when resuming a conversation.
+
+## Device windows
+
+[Device-window measurements](DEVICE.md) use the same reconstruction, model, reference bank and INT8 file as the preceding graph profile. Start with an empty output directory for each new run. Keep the existing reference evidence and independently configured reference ID. Use a clean environment for the CPU suite. Keep at least 8 GiB of free GPU memory at the sampled checkpoints. Run isolated comparisons with the worker stopped and no other compute processes on the GPU.
+
+The four timing screens use the development constructor. They never certify a serving build. The first holds the scheduling policy fixed. The others compare confidence cutoffs. The split screen varies the decisions to try a second and a third proposal separately.
+
+```bash
+export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100 PCC_NANO_DRAFT_HEAD=int8-64k
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE" PCC_NANO_OUTPUT_LAYOUT=lookup12-index
+export PCC_NANO_DRAFT_SCALES="$MODEL" PCC_NANO_DRAFT_GRAPH=1
+unset PCC_NANO_QUALIFICATION PCC_NANO_DEVICE_WINDOW
+python -Bu qualify_device.py "$MODEL" "$OUT/windows.json"
+export PCC_NANO_DEVICE_WINDOW=1
+python -Bu qualify_device.py "$MODEL" "$OUT/depth.json" --depth
+python -Bu qualify_device.py "$MODEL" "$OUT/strict.json" --depth --strict
+python -Bu qualify_device.py "$MODEL" "$OUT/split.json" --depth --split
+python -B roofline/device_report.py "$OUT/windows.json" "$OUT/depth.json" "$OUT/strict.json" "$OUT/split.json"
+```
+
+For qualification, keep the same settings and use the trusted reference ID. The long test requires streamed answers on all 36 prompts, device rollback checks, additional transfer prompts, the 400K boundary and the original score and state checks. The second process exercises a fresh model load, cancellation, file and resident restores. Use the original PCC replay result as the independent comparison.
+
+```bash
+python -Bu qualify_agreement.py "$MODEL" "$OUT/window" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/window.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/window" "$OUT/window.log"
+export PCC_NANO_QUALIFICATION="$OUT/window/qualification.json"
+python -Bu qualify_pcc_resume.py "$MODEL" "$OUT/window-resume.json" \
+    --replay-reference "$OUT/base" "$OUT/pcc.json"
+python -B roofline/resume_report.py "$OUT/window-resume.json"
+```
+
+This is an opt-in worker configuration. Select MTP and a new empty store. The numerical identity binds the device-window source when enabled. PCC also hashes the backend adapter for its checkpoint execution ID. Keep pre-update stores on their original executable even when the new option is disabled. To roll back, restore the previous executable, environment, receipt and matching store together. Never overwrite or relabel a checkpoint.

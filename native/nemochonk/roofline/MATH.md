@@ -1,5 +1,7 @@
 # NemoChonk math profiles on RTX PRO 6000 Blackwell
 
+[Confidence-guided Exact windows](DEVICE.md) reached 199.00 verified tokens/s on the six-prompt panel and matched all 5,760 reference positions. The original profile comparison below retains its historical results.
+
 December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregate results](math262.json) · [INT8 draft](https://github.com/CC-David-CC/Private_Context_COW/commit/a53028219d38b3af3324aa930057c3e36d653dc2) · [Original profiles](https://github.com/CC-David-CC/Private_Context_COW/commit/a83811992e28b9ebc6be589ae258b3e6262c3aa2)
 
 **[Extended lookup Exact](LONG.md) reached 186.56 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 reached 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
