@@ -16,7 +16,12 @@ def install_draft(draft):
         from nano_draft_fp8 import install as pack_draft
 
         pack_draft(draft, os.environ["PCC_NANO_DRAFT_SCALES"])
-    install(draft)
+    if "PCC_NANO_DEVICE_WINDOW" in os.environ:
+        from nano_device import install_scored
+
+        scores = install_scored(draft)
+    else:
+        install(draft)
     layout = os.getenv("PCC_NANO_OUTPUT_LAYOUT")
     if layout is None:
         return
@@ -37,6 +42,10 @@ def install_draft(draft):
         prepare(draft)
         install_windows(draft)
         attach(draft)
+        if "PCC_NANO_DEVICE_WINDOW" in os.environ:
+            from nano_device import Pipeline
+
+            draft.pipeline = Pipeline(draft, scores)
     else:
         install_windows(draft)
 
@@ -65,6 +74,11 @@ def math_mode(library):
         or "PCC_NANO_DRAFT_SCALES" not in os.environ
     ):
         raise ValueError("PCC_NANO_DRAFT_GRAPH requires 1 and draft scales")
+    if "PCC_NANO_DEVICE_WINDOW" in os.environ and (
+        os.environ["PCC_NANO_DEVICE_WINDOW"] != "1"
+        or os.getenv("PCC_NANO_DRAFT_GRAPH") != "1"
+    ):
+        raise ValueError("PCC_NANO_DEVICE_WINDOW requires 1 and draft graph replay")
     supported = head in ("int8", "int8-64k")
     if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and not supported:
         raise ValueError(
@@ -185,6 +199,9 @@ def identities(root, library, capacity, *, qualifying=False):
             contract["files"]["nano_draft_graphs.py"] = digest(
                 folder / "nano_draft_graphs.py"
             )
+        if "PCC_NANO_DEVICE_WINDOW" in os.environ:
+            contract["device_window"] = "verified-text-v1"
+            contract["files"]["nano_device.py"] = digest(folder / "nano_device.py")
         if "PCC_NANO_OUTPUT_LAYOUT" in os.environ:
             contract["output_layout"] = os.environ["PCC_NANO_OUTPUT_LAYOUT"]
             packed_files = ["nano_planes.py", "roofline/bf16_planes.py"]

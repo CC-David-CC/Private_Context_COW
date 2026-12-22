@@ -88,7 +88,10 @@ class Backend:
         with self._lock:
             if self._active is not None or self.model is None:
                 raise InvalidOperation("nested or closed Nano workspace")
-            session = Session(
+            session_type = Session
+            if getattr(self.draft, "pipeline", None) is not None:
+                from nano_device import Session as session_type
+            session = session_type(
                 self.model, self.draft, self.profile["execution_profile_id"]
             )
             self._owner, self._active = threading.get_ident(), session

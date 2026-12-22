@@ -137,6 +137,10 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                         compact,
                         indexed,
                     }
+                    stub.setenv("PCC_NANO_DEVICE_WINDOW", "1")
+                    pipeline = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, pipeline) and pipeline != replayed
+                    stub.delenv("PCC_NANO_DEVICE_WINDOW")
                     stub.delenv("PCC_NANO_DRAFT_GRAPH")
                     for invalid in ("", ".", str(root.parent)):
                         stub.setenv("PCC_NANO_DRAFT_SCALES", invalid)
