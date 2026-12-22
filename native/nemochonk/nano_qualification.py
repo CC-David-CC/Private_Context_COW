@@ -37,7 +37,7 @@ def checksum(data):
     ).hexdigest()
 
 
-def validate(record, mode, profile, reference):
+def validate(record, mode, profile, reference, capacity=400000):
     require(isinstance(record, dict), "record")
     for value in (profile, reference, record.get("bank"), record.get("log")):
         require(
@@ -55,7 +55,14 @@ def validate(record, mode, profile, reference):
         and record.get("baseline") == reference,
         "execution or reference changed",
     )
-    require(record.get("checks") == checks(mode), "incomplete checks")
+    require(
+        type(capacity) is int
+        and capacity in (400000, 800000, 1048576)
+        and type(record.get("capacity", 400000)) is int
+        and record.get("capacity", 400000) == capacity,
+        "capacity",
+    )
+    require(record.get("checks") == checks(mode, capacity), "incomplete checks")
     counts = record.get("hits")
     require(
         isinstance(counts, list)
@@ -71,7 +78,7 @@ def validate(record, mode, profile, reference):
     )
 
 
-def checks(mode):
+def checks(mode, capacity=400000):
     common = [
         "rollback-1-4",
         "restore",
@@ -80,7 +87,7 @@ def checks(mode):
         "grammar",
         "image",
         "target-mtp",
-        "capacity-400000",
+        f"capacity-{capacity}",
     ]
     return common + (["full-logits", "routes", "state"] if mode == "exact" else [])
 
@@ -94,13 +101,13 @@ def meets_floor(record, minimum):
     return 100 * sum(record["hits"]) >= floor * PROMPTS * STEPS
 
 
-def require_qualification(mode, profile):
+def require_qualification(mode, profile, capacity=400000):
     path = os.getenv("PCC_NANO_QUALIFICATION")
     require(path, "missing PCC_NANO_QUALIFICATION")
     reference = os.getenv("PCC_NANO_REFERENCE_ID")
     require(reference, "missing PCC_NANO_REFERENCE_ID")
     record = json.loads(Path(path).read_text())
-    validate(record, mode, profile, reference)
+    validate(record, mode, profile, reference, capacity)
     minimum = os.getenv("PCC_NANO_MIN_TOP1", str(MODES[mode]))
     require(meets_floor(record, minimum), "operator agreement floor")
 
@@ -108,6 +115,14 @@ def require_qualification(mode, profile):
 def certify(ref, run, log, reference):
     """Recompute the denominator and hits, then verify a complete --long run."""
     mode = run["mode"]
+    capacity = run.get("capacity", 400000)
+    require(
+        type(capacity) is int
+        and capacity in (400000, 800000, 1048576)
+        and type(ref.get("capacity", 400000)) is int
+        and ref.get("capacity", 400000) == capacity,
+        "reference capacity",
+    )
     require(
         mode in MODES
         and ref["mode"] is None
@@ -154,7 +169,10 @@ def certify(ref, run, log, reference):
     require(
         "replay passed 16" in lines
         and "trial 5" in lines
-        and any(line.startswith("prefill 399984 ") for line in lines),
+        and any(line.startswith(f"prefill {capacity - 16} ") for line in lines)
+        and (
+            capacity == 400000 or f"capacity and overflow verified {capacity}" in lines
+        ),
         "full run",
     )
     record = {
@@ -163,12 +181,14 @@ def certify(ref, run, log, reference):
         "profile": run["profile"],
         "baseline": reference,
         "hits": counts,
-        "checks": checks(mode),
+        "checks": checks(mode, capacity),
         "bank": checksum(ref),
         "log": checksum(log),
     }
+    if capacity != 400000:
+        record["capacity"] = capacity
     record["checksum"] = checksum(record)
-    validate(record, mode, run["profile"], reference)
+    validate(record, mode, run["profile"], reference, capacity)
     return record
 
 

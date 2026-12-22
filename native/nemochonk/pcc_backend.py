@@ -243,8 +243,9 @@ def open_model(
     visual_prompt=None,
 ):
     """Opt-in registration scoped to this instance. No changes to default profiles."""
-    if type(capacity) is not int or not 1 <= capacity <= 409600:
-        raise InvalidOperation("Nano capacity must be between 1 and 409600 tokens")
+    limit = 1048576 if str(library) in ("wide", "strata", "strata-humming") else 409600
+    if type(capacity) is not int or not 1 <= capacity <= limit:
+        raise InvalidOperation(f"Nano capacity must be between 1 and {limit} tokens")
     if capacity > 32768 and str(library) not in (
         "triton",
         "graph",

@@ -65,13 +65,16 @@ def long_context(model, draft, profile, ids, record):
     s = Session(model, draft, profile)
     start = stamp()
     n = 0
-    for stop in (127, 255, 511, 1023, 2046, 4096, 32768, 131072, 262144, 399984):
+    final = model.capacity - 16
+    stops = (127, 255, 511, 1023, 2046, 4096, 32768, 131072, 262144)
+    stops += tuple(p for p in (399984, 524288, 786432, 1000000) if p < final)
+    for stop in (*stops, final):
         while n < stop:
             size = min(stop - n, 8192)
             s.feed((ids * (size // len(ids) + 1))[:size], defer=True)
             n += size
             print("prefill", n, round(stamp() - start, 2), guard(), flush=True)
-        count = 16 if stop == 399984 else 5
+        count = 16 if stop == final else 5
         if getattr(draft, "pipeline", None) is not None:
             answer, _ = predict(s, count)
         else:
@@ -79,13 +82,14 @@ def long_context(model, draft, profile, ids, record):
         n += len(answer)
         check(s.model.position == n, "position")
         record(f"long-{stop}", [answer, state(s)])
-    check(n == 400000, "did not fill context")
+    check(n == model.capacity, "did not fill context")
     try:
         s.generate(1, defer=True)
     except ValueError:
         pass
     else:
         raise AssertionError("capacity limit")
+    print("capacity and overflow verified", n, flush=True)
 
 
 def extras(model, draft, profile, tok, root, out, record):
@@ -197,6 +201,9 @@ def main():
     p.add_argument("--reference", type=Path)
     p.add_argument("--long", action="store_true")
     p.add_argument("--repeats", type=int, default=5)
+    p.add_argument(
+        "--capacity", type=int, choices=(400000, 800000, 1048576), default=400000
+    )
     a = p.parse_args()
     check(a.repeats >= 5, "need five trials")
     a.out.mkdir(mode=0o700)
@@ -205,11 +212,11 @@ def main():
     torch.set_float32_matmul_precision("highest")
     tok = MistralTokenizer.from_file(str(a.root / "tekken.json"))
     if os.getenv("PCC_NANO_MATH"):
-        profile = identities(a.root, "strata-humming", 400000, qualifying=True)[1]
+        profile = identities(a.root, "strata-humming", a.capacity, qualifying=True)[1]
     else:
-        profile = execution_id(a.root, "strata-humming", 400000)
+        profile = execution_id(a.root, "strata-humming", a.capacity)
     print("profile", profile, flush=True)
-    model = Nano(a.root, "strata-humming", 400000)
+    model = Nano(a.root, "strata-humming", a.capacity)
     draft = Draft(model, a.root)
     if "PCC_NANO_DRAFT_HEAD" in os.environ:
         from profile_nano import install_draft

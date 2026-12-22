@@ -83,7 +83,7 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                 stub.setattr(
                     nano_qualification,
                     "require_qualification",
-                    lambda name, profile: seen.append((name, profile)),
+                    lambda name, profile, capacity: seen.append((name, profile)),
                 )
                 identity_seen = strata_id("a" * 64, profile="strata-humming")
                 assert seen[-1] == (mode, identity_seen)

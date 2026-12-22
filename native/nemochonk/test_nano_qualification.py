@@ -131,3 +131,36 @@ def test_recompute_agreement_and_prefix():
     candidate["rows"].reverse()
     with pytest.raises(ValueError, match="prefix"):
         certify(bank, candidate, log, BASE)
+
+
+@pytest.mark.parametrize("capacity", [800000, 1048576])
+def test_capacity_specific_receipts(tmp_path, monkeypatch, capacity):
+    bank, candidate, log = inputs()
+    legacy = certify(bank, candidate, log, BASE)
+    assert "capacity" not in legacy
+    with pytest.raises(ValueError, match="capacity"):
+        validate(legacy, "exact", CANDIDATE, BASE, capacity)
+    candidate["capacity"] = capacity
+    with pytest.raises(ValueError, match="reference capacity"):
+        certify(bank, candidate, log, BASE)
+    bank["capacity"] = capacity
+    with pytest.raises(ValueError, match="full run"):
+        certify(bank, candidate, log, BASE)
+    log = log.replace("399984", str(capacity - 16))
+    with pytest.raises(ValueError, match="full run"):
+        certify(bank, candidate, log, BASE)
+    log = log.replace(
+        "PASS exact", f"capacity and overflow verified {capacity}\nPASS exact"
+    )
+    record = certify(bank, candidate, log, BASE)
+    assert f"capacity-{capacity}" in record["checks"]
+    path = tmp_path / "receipt"
+    path.write_text(json.dumps(record))
+    monkeypatch.setenv("PCC_NANO_QUALIFICATION", str(path))
+    monkeypatch.setenv("PCC_NANO_REFERENCE_ID", BASE)
+    require_qualification("exact", CANDIDATE, capacity)
+    with pytest.raises(ValueError, match="capacity"):
+        require_qualification("exact", CANDIDATE, 400000)
+    for bad in (1048577, float(capacity), 399984, None):
+        with pytest.raises(ValueError, match="capacity"):
+            certify(dict(bank, capacity=bad), dict(candidate, capacity=bad), log, BASE)

@@ -241,3 +241,19 @@ def test_capture_on_request_end_only(monkeypatch, mtp):
     expected.feed([12])
     assert expected.generate(16) == generated
     assert expected.current.dumps() == checkpoint
+
+
+@pytest.mark.parametrize(
+    ("library", "capacity"),
+    [
+        ("graph", 409601),
+        ("strata", 1048577),
+        ("wide", 1048577),
+        ("strata-humming", 1048577),
+    ],
+)
+def test_wide_capacity_limits(tmp_path, library, capacity):
+    from pcc_backend import open_model
+
+    with pytest.raises(InvalidOperation, match="capacity"):
+        open_model(tmp_path, library, tmp_path, capacity=capacity)

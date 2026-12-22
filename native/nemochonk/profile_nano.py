@@ -238,7 +238,7 @@ def identities(root, library, capacity, *, qualifying=False):
     if mode and not qualifying:
         from nano_qualification import require_qualification
 
-        require_qualification(mode, numerical)
+        require_qualification(mode, numerical, capacity)
     return fingerprint(release), numerical
 
 

@@ -189,6 +189,9 @@ def main():
         metavar=("BASE", "PCC"),
         help="Trusted base directory and PCC reference from qualify_pcc_math.py",
     )
+    parser.add_argument(
+        "--capacity", type=int, choices=(400000, 800000, 1048576), default=400000
+    )
     args = parser.parse_args()
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
@@ -203,7 +206,7 @@ def main():
             args.root,
             "strata-humming",
             scratch,
-            capacity=400000,
+            capacity=args.capacity,
             draft=True,
             serving=True,
         )

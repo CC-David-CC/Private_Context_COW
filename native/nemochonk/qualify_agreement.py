@@ -90,6 +90,9 @@ def main():
     p.add_argument("--reference", type=Path)
     p.add_argument("--state-reference", type=Path)
     p.add_argument("--long", action="store_true")
+    p.add_argument(
+        "--capacity", type=int, choices=(400000, 800000, 1048576), default=400000
+    )
     args = p.parse_args()
     mode = os.environ.get("PCC_NANO_MATH")
     check(
@@ -100,6 +103,9 @@ def main():
     args.out.mkdir(mode=0o700)
     ref = json.loads(args.reference.read_text()) if args.reference else None
     if ref is not None:
+        check(
+            ref.get("capacity", 400000) == args.capacity, "different reference capacity"
+        )
         check(args.state_reference is not None, "provide original restore evidence")
         check(
             ref["mode"] is None and len(ref["rows"]) == len(QUESTIONS), "wrong baseline"
@@ -109,10 +115,12 @@ def main():
     torch.set_float32_matmul_precision("highest")
     tok = MistralTokenizer.from_file(str(args.root / "tekken.json"))
     if mode:
-        profile = identities(args.root, "strata-humming", 400000, qualifying=True)[1]
+        profile = identities(
+            args.root, "strata-humming", args.capacity, qualifying=True
+        )[1]
     else:
-        profile = execution_id(args.root, "strata-humming", 400000)
-    model = Nano(args.root, "strata-humming", 400000)
+        profile = execution_id(args.root, "strata-humming", args.capacity)
+    model = Nano(args.root, "strata-humming", args.capacity)
     draft = Draft(model, args.root)
     if "PCC_NANO_DRAFT_HEAD" in os.environ:
         from profile_nano import install_draft
@@ -147,6 +155,8 @@ def main():
         "counts": counts,
         "baseline": ref["profile"] if ref else None,
     }
+    if args.capacity != 400000:
+        report["capacity"] = args.capacity
     (args.out / "agreement.json").write_text(json.dumps(report))
     if ref:
         hits, count = map(sum, zip(*counts, strict=True))
