@@ -1,5 +1,8 @@
 # Qualifying a Nano math profile
 
+The commands below use 400,000 positions by default. For a separate
+800,000 or 1,048,576 position Exact run use the [capacity protocol](CAPACITY.md).
+
 This is an opt-in research build for the SM120 reconstruction path. The installed reference is the [PCC reconstruction beta](../README.md#optional-nano-reconstruction-beta) at `994fb471c8873f59a78231a32f5fbe5557a71994`. Its model, tokenizer, companion, extension and environment must remain fixed for a comparison. Keep the old build and its store together. See the [measured results](MATH.md).
 
 ## Contracts

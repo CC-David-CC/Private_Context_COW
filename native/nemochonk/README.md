@@ -4,6 +4,9 @@ This opt-in component runs one greedy text sequence from the four original conso
 
 ## Measured math profiles
 
+[Native 800K and 1M qualification and limits](roofline/CAPACITY.md) covers opt-in
+capacity, prefix reuse and retrieval with a separate profile and store.
+
 See the [decode and agreement comparison](roofline/MATH.md) and
 [qualification instructions](roofline/QUALIFICATION.md) for optional
 `exact`, `fast95` and `fast90` reconstruction modes. Each mode has its

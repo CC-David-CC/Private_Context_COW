@@ -1,5 +1,28 @@
 # PCC interface change record
 
+## Nano graph workspace ownership on CUDA
+
+Rebuild the optional SM120 extension with `bash build_strata.sh --test`.
+Target and draft graph captures now bind separate, model-owned cuBLAS
+workspaces. On the test host these use 32 MiB each. One workspace still
+requires serialized execution. The loader and compiled module both affect the
+profile fingerprint. Requalify and select a fresh store when upgrading.
+See the [cache release regression](../native/nemochonk/qualify_blas.py).
+
+## Opt-in native Nano context qualification
+
+The Nano factory accepts up to 1,048,576 positions on the wide, strata and
+strata-humming backends. The earlier limit of 409,600 remains on the other
+paths, alongside their existing library-specific restrictions. The measured
+configuration uses strata-humming on SM120. Serving defaults are unchanged.
+
+The qualification scripts accept `--capacity 400000` (default),
+`--capacity 800000` or `--capacity 1048576`. A legacy agreement bank or receipt with no capacity
+field means 400,000. Each larger run needs its own reference, checks, profile and
+receipt. Use a fresh store for a changed executable or capacity. Retain the
+previous release, its matching store and its receipt for rollback.
+See the [native capacity study](../native/nemochonk/roofline/CAPACITY.md).
+
 ## CUDA graph replay for the compact draft
 
 Set `PCC_NANO_DRAFT_GRAPH=1` only with the compact draft profile below.
