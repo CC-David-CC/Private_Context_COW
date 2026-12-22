@@ -7,7 +7,7 @@ This opt-in component runs one greedy text sequence from the four original conso
 See the [decode and agreement comparison](roofline/MATH.md) and
 [qualification instructions](roofline/QUALIFICATION.md) for optional
 `exact`, `fast95` and `fast90` reconstruction modes. Each mode has its
-own execution fingerprint. The installed service is unchanged by this study.
+own execution fingerprint. The [deployment record](roofline/DEVICE.md#worker-verification) identifies the profile selected on the test host.
 
 For high-fidelity assisted decoding see [confidence-guided draft windows](roofline/DEVICE.md), [compact draft projection measurements](roofline/DRAFT-FP8.md), [expanded index keys near 400K](roofline/EXPANDED.md), [lookup for longer text](roofline/LONG.md), [direct exponent lookup and the comparison chart](roofline/LOOKUP.md), the [packed BF16 output](roofline/PLANES.md), the [smaller INT8 draft](roofline/SHORTLIST.md), the [optional INT8 proposal head](roofline/QUALIFICATION.md#prepacked-int8-draft) and [paired measurements](roofline/EIGHT_BIT.md). The target keeps the full vocabulary and original output projection.
 

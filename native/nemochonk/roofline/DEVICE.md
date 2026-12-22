@@ -113,6 +113,29 @@ The five short prompts began at 26–147 tokens. Just one prompt began at 3,612 
 
 The short graph's 0.001 tokens/s difference in rounded panel medians was much smaller than variation between trials. Neither addition earned a place in the qualified profile. [Reproduce the comparison](QUALIFICATION.md#isolated-attention-comparison).
 
+## Worker verification
+
+On December 22, 2026 UTC, the operator selected the [qualified Exact build](https://github.com/CC-David-CC/Private_Context_COW/commit/263d5146274dcf82549128fbaa3827459339fb58) as the default on one RTX PRO 6000 Blackwell worker. Other installations still opt in. The launcher validates the execution identity and qualification receipt, creates the target and draft, calls `install_draft` once and uses `nano_device.Session` on each request. Each request starts a fresh session. Persistent checkpoint recovery was tested separately in PCC.
+
+With GPU vision loaded, the launcher matched 160 reference tokens before and again after strict JSON, grammar and image-input checks. Each text pass used 81 device windows. The image exercise provided an image as input and generated text. The minimum sampled free GPU memory across those tests was 18.76 GiB.
+
+A signed streaming request with a deliberately small 120-token limit reached the limit before returning any visible text. The same prompt with a 2,048-token allowance returned the correct sum and stopped after 199 generated tokens in 75 device windows. A strict JSON request returned the correct integer in seven tokens with no device windows. Each request settled once. These were functional checks. The 199.00 tokens/s figure above comes from the six-prompt local benchmark.
+
+## Context capacity estimate
+
+The deployed limit remains **400,000 positions shared by input and output**. The checkpoint and the standalone wide runner allow up to 1,048,576. The current qualification covers 400,000. The PCC branching adapter also has a separate 409,600-position guard.
+
+Each position reserves 8 × (528 + 132) bytes for the [target](../nano.py), 512 × 2 + 132 bytes for the [draft](../mtp.py) and 9 × 128 × 4 bytes for [expanded index keys](../nano_index.py). Together they require 11,044 bytes. The recurrent states have fixed size. The table subtracts only the cache increase from a 19,311 MiB free reading after worker verification.
+
+| Combined positions | Cache GiB | Additional GiB | Estimated free GiB |
+|---:|---:|---:|---:|
+| 400,000 | 4.11 | 0.00 | 18.86 |
+| 600,000 | 6.17 | 2.06 | 16.80 |
+| 1,000,000 | 10.29 | 6.17 | 12.69 |
+| 1,048,576 | 10.79 | 6.67 | 12.19 |
+
+Peak temporary memory, allocator rounding and larger prefill workspaces require a separate full-length test. A capacity change also changes the execution identity. Requalify end-of-context output, rollback, long retrieval and restore on a fresh store before increasing a serving limit. Coordinate client, gateway and metering limits for the selected model.
+
 ## Measurement design
 
 Each screen used one loaded model, one warmup round, four timed rounds and four conditions. Each round generated 192 tokens on each of the six [fixed prompts](../qualify_roofline.py). The harness rotated the order within each prompt and checked every answer. During warmup it also compared the final logits, hidden row, recurrent state and live target and draft caches. The score for a round divides 1,152 by the sum of synchronized decode seconds. The tables show the median across rounds. Compare rows within a screen. A repeated control connects adjacent screens.
