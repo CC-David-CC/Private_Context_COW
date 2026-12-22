@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Direct exponent lookup for Exact
+
+`PCC_NANO_OUTPUT_LAYOUT=lookup12` adds direct exponent lookup for
+the output and recurrent input projections in short verification windows.
+It requires Exact, MTP, the short INT8 draft, a fresh store and
+[separate qualification](../native/nemochonk/roofline/QUALIFICATION.md#direct-exponent-lookup).
+The dense matrices and other numerical profiles remain available.
+
 ## Experimental BF16 output layout
 
 `PCC_NANO_OUTPUT_LAYOUT=planes12` requests a separate packed copy of the

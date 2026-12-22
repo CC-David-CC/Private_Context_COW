@@ -9,7 +9,7 @@ See the [decode and agreement comparison](roofline/MATH.md) and
 `exact`, `fast95` and `fast90` reconstruction modes. Each mode has its
 own execution fingerprint. The installed service is unchanged by this study.
 
-For high-fidelity assisted decoding see the [packed BF16 output](roofline/PLANES.md), the [smaller INT8 draft](roofline/SHORTLIST.md), the [optional INT8 proposal head](roofline/QUALIFICATION.md#prepacked-int8-draft) and [paired measurements](roofline/EIGHT_BIT.md). The target keeps the full vocabulary and original output projection.
+For high-fidelity assisted decoding see [direct exponent lookup and the comparison chart](roofline/LOOKUP.md), the [packed BF16 output](roofline/PLANES.md), the [smaller INT8 draft](roofline/SHORTLIST.md), the [optional INT8 proposal head](roofline/QUALIFICATION.md#prepacked-int8-draft) and [paired measurements](roofline/EIGHT_BIT.md). The target keeps the full vocabulary and original output projection.
 
 ## Choosing an execution profile
 

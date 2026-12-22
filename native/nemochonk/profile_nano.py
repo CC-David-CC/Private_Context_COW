@@ -13,10 +13,16 @@ def install_draft(draft):
     from nano_shortlist import install
 
     install(draft)
-    if "PCC_NANO_OUTPUT_LAYOUT" in os.environ:
+    layout = os.getenv("PCC_NANO_OUTPUT_LAYOUT")
+    if layout is None:
+        return
+    if layout == "planes12":
         from nano_planes import install_windows
-
-        install_windows(draft)
+    elif layout == "lookup12":
+        from nano_lookup import install_windows
+    else:
+        raise ValueError("unsupported packed layout")
+    install_windows(draft)
 
 
 def digest(path):
@@ -29,9 +35,9 @@ def math_mode(library):
     head = os.getenv("PCC_NANO_DRAFT_HEAD")
     layout = os.environ.get("PCC_NANO_OUTPUT_LAYOUT")
     if layout is not None and (
-        layout != "planes12" or head != "int8-64k" or mode != "exact"
+        layout not in ("planes12", "lookup12") or head != "int8-64k" or mode != "exact"
     ):
-        raise ValueError("planes12 requires Exact with int8-64k")
+        raise ValueError("planes12 or lookup12 requires Exact with int8-64k")
     supported = head in ("int8", "int8-64k")
     if "PCC_NANO_INT8_RECONSTRUCTION" in os.environ and not supported:
         raise ValueError(
@@ -137,8 +143,11 @@ def identities(root, library, capacity, *, qualifying=False):
     if mode:
         contract["math"] = mode
         if "PCC_NANO_OUTPUT_LAYOUT" in os.environ:
-            contract["output_layout"] = "planes12"
-            for file in ("nano_planes.py", "roofline/bf16_planes.py"):
+            contract["output_layout"] = os.environ["PCC_NANO_OUTPUT_LAYOUT"]
+            packed_files = ["nano_planes.py", "roofline/bf16_planes.py"]
+            if contract["output_layout"] == "lookup12":
+                packed_files.extend(["nano_lookup.py", "roofline/lut_planes.py"])
+            for file in packed_files:
                 contract["files"][file] = digest(folder / file)
         if "PCC_NANO_DRAFT_HEAD" in os.environ:
             contract["draft_head"] = os.environ["PCC_NANO_DRAFT_HEAD"]

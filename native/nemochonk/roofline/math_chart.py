@@ -7,9 +7,9 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 
-def chart(data):
+def chart(data, *, names=None):
     results = data["measurements"]
-    names = {
+    names = names or {
         "reference": "Reference",
         "exact": "Exact",
         "exact_draft8": "Exact + D8",

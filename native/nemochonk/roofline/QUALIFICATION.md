@@ -123,6 +123,29 @@ cmp "$OUT/pcc.json" "$OUT/pcc-planes.json"
 
 Unset `PCC_NANO_OUTPUT_LAYOUT` for every earlier experiment. Return to a previous build only with its original receipt, environment and store.
 
+## Direct exponent lookup
+
+The [lookup layout](LOOKUP.md) applies to both the output vocabulary and the 32 recurrent input projections. It creates a dedicated set of short graphs. The accelerated proposal uses the small INT8 view. Each graph still evaluates all 262,144 target scores. For long prompts, visual input and paths outside the eligible graphs, the original weights remain available. Build the graphs on a fresh workspace. Loading includes CPU packing, device allocation and exact comparisons of every reconstructed weight and sample projection. A failure invalidates the candidate.
+
+Use the same `FILE`, `PCC_NANO_RECONSTRUCTION`, trusted reference ID and baseline outputs as above. Generate `$OUT/pcc.json` using the reference procedure below first. Keep each output directory private and unique.
+
+```bash
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE" PCC_NANO_OUTPUT_LAYOUT=lookup12
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/lookup" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/lookup.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/lookup" "$OUT/lookup.log"
+export PCC_NANO_QUALIFICATION="$OUT/lookup/qualification.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-lookup.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-lookup.json"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/lookup" >"$OUT/lookup.json"
+```
+
+Use MTP and a new store with the matching receipt. Unset `PCC_NANO_OUTPUT_LAYOUT` and restore the previous code, configuration, receipt and store together to roll back. The `planes12` and `lookup12` receipts have distinct identities. For CPU regression tests use a clean shell without candidate settings.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.

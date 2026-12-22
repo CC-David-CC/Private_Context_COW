@@ -1,6 +1,8 @@
 # Preserve the arithmetic when compressing BF16
 
-**The fastest kernel that passed the output check saved 12.0% of the time for a single output projection.** It used 874.99 µs versus 994.78 µs for the original dense operation. Both values are the medians of seven CUDA graph trials on an RTX PRO 6000 Blackwell. Each trial repeated the projection ten times. A trial covers four rows of width 3,072 times all 262,144 output vectors.
+**Follow-up.** [Direct exponent lookup](LOOKUP.md) removed the prefix sum and made this approach faster on both output and recurrent projections.
+
+**The fastest kernel in the initial screen that passed the output check saved 12.0% of the time for a single output projection.** It used 874.99 µs versus 994.78 µs for the original dense operation. Both values are the medians of seven CUDA graph trials on an RTX PRO 6000 Blackwell. Each trial repeated the projection ten times. A trial covers four rows of width 3,072 times all 262,144 output vectors.
 
 ## Why storage equality was insufficient
 
@@ -37,7 +39,7 @@ The packed run gained 26.5% over the reference and 0.94% over the previous Exact
 | Prompt | Previous Exact tokens/s | Packed output tokens/s |
 |---|---:|---:|
 | Sailing | 166.36 | 168.43 |
-| Python | 159.18 | 161.15 |
+| Python | 159.17 | 161.15 |
 | JSON | 267.54 | 270.60 |
 | French | 152.82 | 154.76 |
 | Sequence | 216.40 | 218.83 |

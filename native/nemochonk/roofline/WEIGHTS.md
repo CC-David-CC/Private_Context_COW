@@ -1,6 +1,6 @@
 # How fast could a single Nano target be at 1,500 GB/s?
 
-**For short, unassisted text decode, the ideal Exact rate is about 180 tokens/s if every active weight comes from memory once.** The measured target rate is about 108. The calculation gives a bandwidth budget. Cache reuse can beat the one-read assumption, while extra reads, activation traffic, arithmetic, routing, synchronization and latency consume time it omits.
+**At 1,500 GB/s the one-read estimate for short unassisted Exact decoding rises from 180 to 211 tokens/s using [direct lookup](LOOKUP.md).** The measured target rates were about 108 and 113 respectively on the six-prompt panel. The calculation gives a bandwidth budget. Cache reuse can beat the one-read assumption, while extra reads, activation traffic, arithmetic, routing, synchronization and latency consume time it omits.
 
 [Recalculate the inventory](nano_budget.py) · [First measurements](math267.json) · [Packed measurements](math284.json) · [Qualification](QUALIFICATION.md) · [Eight-bit comparison](EIGHT_BIT.md)
 
@@ -12,6 +12,7 @@
 | Exact with packaged INT8 draft | 8.327 | 180.1 | 108.11 | 172.26 |
 | Exact with 65,536-row draft | 8.327 | 180.1 | 108.18 | 178.86 |
 | Exact with shorter draft and packed BF16 output | 7.950 | 188.7 | 109.51 | 180.55 |
+| Exact with shorter draft and direct lookup | 7.100 | 211.3 | 112.78 | 185.01 |
 | Fast95 | 7.523 | 199.4 | 114.39 | 178.63 |
 | Fast90 | 5.713 | 262.5 | 132.02 | 196.95 |
 
@@ -29,6 +30,8 @@ Rates are per second on one RTX PRO 6000 Blackwell. Divide decimal GB/s by GB pe
 | Other projections, norms, convolution and readout | 0.622 | 0.622 | 0.622 |
 
 [The smaller INT8 draft](SHORTLIST.md) changes the proposal traffic only. The optional [packed BF16 output](PLANES.md) replaces 1,610,612,736 bytes of dense reads with 1,233,305,912 bytes for eligible short verification windows in the estimate. The full dense copy stays available. The original experts are already packed. All three targets retain that representation. Each selected INT8 projection uses one float scale per output row. The Exact draft may read an additional 0.806 GB for each complete proposal projection. That is separate from target-only traffic. At 500 unassisted tokens/s the assumed bandwidth permits just 3 GB per token.
+
+The [direct lookup run](math292.json) used 2,774,532,672 bytes for the 32 recurrent projections plus 1,233,125,632 bytes for the output projection on the eligible path. Subtracting the original 5,234,491,392 bytes from the 8,327,184,252-byte Exact inventory and adding these two gives 7,100,351,164 bytes. This is a weight inventory. It excludes any proposal reads and does not measure DRAM traffic.
 
 Run the following in the tested environment from `native/nemochonk`. The first two commands are CPU-only and need the original checkpoint. The GPU screen requires an exclusive device and no loaded model.
 

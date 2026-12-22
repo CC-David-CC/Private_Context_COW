@@ -2,7 +2,7 @@
 
 December 21, 2026 · [Qualification and rollback](QUALIFICATION.md) · [Aggregate results](math262.json) · [INT8 draft](https://github.com/CC-David-CC/Private_Context_COW/commit/a53028219d38b3af3324aa930057c3e36d653dc2) · [Original profiles](https://github.com/CC-David-CC/Private_Context_COW/commit/a83811992e28b9ebc6be589ae258b3e6262c3aa2)
 
-**[Packed Exact](PLANES.md) reached 180.55 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 reached 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
+**[Lookup Exact](LOOKUP.md) reached 185.01 tokens/s with matching reference logits at identical feed boundaries. Fast90 reached 196.95 tokens/s with 96.30% top-token agreement.** Fast95 reached 178.63 tokens/s and 99.65% agreement. The comparison is against the installed [PCC reconstruction profile](https://github.com/CC-David-CC/Private_Context_COW/commit/994fb471c8873f59a78231a32f5fbe5557a71994). The 400K capacity remained available in each process.
 
 ## Original comparison before the smaller draft and packed output
 
@@ -26,9 +26,11 @@ D8 means only the accelerated draft output head uses INT8. The target evaluates 
 
 [Preserving the BF16 output calculation with fewer weight reads](PLANES.md) raised this to **180.55 tokens/s**. See the [current bandwidth estimates](WEIGHTS.md) and the [setup for this profile](QUALIFICATION.md#optional-bf16-output-layout).
 
+[Direct exponent lookup](LOOKUP.md) improved both the recurrent and output projections. It reached **185.01 tokens/s** assisted and **112.78 tokens/s** without proposals. Compare [all eight profiles](lookup292.svg) and the [latest numerical report](math292.json).
+
 ## Choosing a mode
 
-* **100% with full reference checks** requires Exact. The full D8 option led the initial comparison. The 65,536-row D8 follow-up and packed BF16 output improved on it. Both fast receipts were rejected under this policy. Exact matched stored hashes of the full logits on 5,760 positions and another 288 positions on six separate tasks. Identical finite logit vectors imply zero KL on those rows.
+* **100% with full reference checks** requires Exact. The full D8 option led the initial comparison. The 65,536-row D8 follow-up, packed BF16 output and direct lookup improved on it. Both fast receipts were rejected under this policy. Exact matched stored hashes of the full logits on 5,760 positions and another 288 positions on six separate tasks. Identical finite logit vectors imply zero KL on those rows.
 * **95% aggregate agreement** admits all three builds on this bank. Fast90 is the quickest eligible one. To require the stronger floor with this kernel set `PCC_NANO_MATH=fast90` and `PCC_NANO_MIN_TOP1=95`. Use Fast95 for fewer mismatches or faster prefill on this panel.
 * **90% aggregate agreement** has the same speed winner. There is no need to introduce additional errors to hit a threshold.
 
