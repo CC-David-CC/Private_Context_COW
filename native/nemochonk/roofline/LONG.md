@@ -65,6 +65,10 @@ For each length, the benchmark first forces acceptance of one, two, three and fo
 
 The option is `PCC_NANO_OUTPUT_LAYOUT=lookup12-long`. It requires its own local qualification and store. The original model files and INT8 draft companion are unchanged. No automatic migration or service configuration change occurs.
 
+## Resuming at 50K
+
+[The PCC resume test](RESUME.md) measured first-token waits of 196 ms from a resident snapshot, 770 ms from the checkpoint file and 6.38 seconds when creating the prefix from scratch. All three paths wrote about 158 tokens/s on the Python question.
+
 ## Next experiment
 
 [Keeping expanded attention keys](INDEX.md) cut the time for one isolated ranking operation by about 43% at 400,000 positions and cost time at short lengths. The generation results above use the original ranking code.
