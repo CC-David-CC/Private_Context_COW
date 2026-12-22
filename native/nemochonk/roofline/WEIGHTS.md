@@ -19,6 +19,8 @@
 
 Rates are per second on one RTX PRO 6000 Blackwell. Divide decimal GB/s by GB per step for the third column. The measured columns come from a six-prompt panel including one longer input. The idealized inventory counts one token at context lengths up to 2,048. It omits long-context index queries, activations, KV traffic, mutable state, allocator overhead, cache-line rounding and repeated reads. The dense estimate is a layout comparison only. Different inventory conventions can change a rounded estimate such as 9.41 GB. Speculative decoding amortizes some target reads across multiple emitted tokens and adds the draft's work. Its budget must count both.
 
+[Follow-up on remaining text matrices, expert routing and draft cache pressure](LAYOUTS.md)
+
 ## Active weight accounting
 
 | Weight group | Exact GB | Fast95 GB | Fast90 GB |

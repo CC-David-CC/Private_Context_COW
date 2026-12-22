@@ -4,6 +4,8 @@ At 399,968 tokens the new PCC graph generated the last 32 tokens at **170.57 tok
 
 ![Paired throughput at six context lengths](compare309.svg)
 
+[Next storage candidates and measured VRAM margin](LAYOUTS.md)
+
 ## Paired full-model measurements
 
 One RTX PRO 6000 Blackwell, one sequence, 400,000 positions allocated. A warmup pair precedes four timed pairs with alternating order. Both arms use the same model, packed BF16 projections, original experts, prefix, short graphs and 65,536-row INT8 proposal head. The control reinstalls the original sparse blocks. The candidate adds the expanded keys. The timers include the initial expansion on each resume and exclude prompt processing, snapshot restore and comparison overhead.

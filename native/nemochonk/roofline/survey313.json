@@ -1,0 +1,109 @@
+{
+  "experts": {
+    "draft": 1711276032,
+    "draft_active": 33423360,
+    "target": 47915728896,
+    "target_active": 935854080
+  },
+  "groups": {
+    "bridge-down": {
+      "bf16": 132120576,
+      "checked_words": 66060288,
+      "current": 132120576,
+      "lookup": 101154844,
+      "matrices": 28
+    },
+    "bridge-up": {
+      "bf16": 132120576,
+      "checked_words": 66060288,
+      "current": 132120576,
+      "lookup": 101154900,
+      "matrices": 28
+    },
+    "draft-bridge-down": {
+      "bf16": 4718592,
+      "checked_words": 2359296,
+      "current": 4718592,
+      "lookup": 3612673,
+      "matrices": 1
+    },
+    "draft-bridge-up": {
+      "bf16": 4718592,
+      "checked_words": 2359296,
+      "current": 4718592,
+      "lookup": 3612675,
+      "matrices": 1
+    },
+    "draft-index": {
+      "bf16": 811008,
+      "checked_words": 405504,
+      "current": 811008,
+      "lookup": 620930,
+      "matrices": 2
+    },
+    "draft-input": {
+      "bf16": 37748736,
+      "checked_words": 18874368,
+      "codes_and_exponents": 19464192,
+      "codes_and_scales": 21233664,
+      "current": 37748736,
+      "lookup": 28901379,
+      "matrices": 1
+    },
+    "draft-router": {
+      "bf16": 3145728,
+      "checked_words": 1572864,
+      "current": 6291456,
+      "lookup": 2408449,
+      "matrices": 1
+    },
+    "draft-scaled": {
+      "bf16": 106954752,
+      "checked_words": 42991616,
+      "codes_and_exponents": 55148544,
+      "codes_and_scales": 60162048,
+      "current": 106954752,
+      "ineligible_strips": 3,
+      "lookup": 86802446,
+      "matrices": 7
+    },
+    "index": {
+      "bf16": 6488064,
+      "checked_words": 3244032,
+      "current": 6488064,
+      "lookup": 4967440,
+      "matrices": 16
+    },
+    "recurrent-control": {
+      "bf16": 18874368,
+      "checked_words": 9437184,
+      "current": 18874368,
+      "lookup": 14450752,
+      "matrices": 64
+    },
+    "recurrent-output": {
+      "bf16": 301989888,
+      "checked_words": 149422080,
+      "current": 301989888,
+      "ineligible_strips": 1,
+      "lookup": 231948383,
+      "matrices": 32
+    },
+    "router": {
+      "bf16": 88080384,
+      "checked_words": 44040192,
+      "current": 176160768,
+      "lookup": 67436572,
+      "matrices": 28
+    },
+    "target-scaled-small": {
+      "bf16": 50331648,
+      "checked_words": 25165824,
+      "codes_and_exponents": 25952256,
+      "codes_and_scales": 28311552,
+      "current": 50331648,
+      "lookup": 38535192,
+      "matrices": 24
+    }
+  }
+}
