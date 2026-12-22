@@ -80,7 +80,7 @@ def same(reference, actual):
         )
 
 
-def boundary_test(s):
+def boundary_test(s, *, scope=arm, reference_arm="dense"):
     """Force four acceptance lengths, comparing rollback to serial execution."""
     tokens = []
     logits = s.logits
@@ -91,7 +91,7 @@ def boundary_test(s):
         logits = s.model.forward([token])[-1]
     for keep in range(1, 5):
         s.abort()
-        with arm(s.model, "dense"):
+        with scope(s.model, reference_arm):
             for token in tokens[:keep]:
                 reference = s.model.forward([token])[-1]
             expected = snapshot(live(s, reference, False))
@@ -118,14 +118,14 @@ def serial(model, first, count):
     return ids, len(ids), logits
 
 
-def measure(s, stop, mode):
+def measure(s, stop, mode, *, scope=arm, arms=ARMS):
     baseline = None
-    timings = {k: [] for k in ARMS}
+    timings = {k: [] for k in arms}
     free = guard()
     for rep in range(REPEATS + 1):
-        for key in ARMS if rep % 2 == 0 else ARMS[::-1]:
+        for key in arms if rep % 2 == 0 else arms[::-1]:
             s.abort()
-            with arm(s.model, key):
+            with scope(s.model, key):
                 check(
                     s.model.position == stop and s.draft.position == stop - 1,
                     "restore position",

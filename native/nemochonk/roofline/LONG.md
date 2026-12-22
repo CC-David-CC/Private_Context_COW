@@ -69,6 +69,8 @@ The option is `PCC_NANO_OUTPUT_LAYOUT=lookup12-long`. It requires its own local 
 
 [The PCC resume test](RESUME.md) measured first-token waits of 196 ms from a resident snapshot, 770 ms from the checkpoint file and 6.38 seconds when creating the prefix from scratch. All three paths wrote about 158 tokens/s on the Python question.
 
-## Next experiment
+## Caching index keys
+
+[The full model comparison](EXPANDED.md) reached 170.57 tokens/s with the draft and 91.57 without it near 400K. The improvement depends on prompt length.
 
 [Keeping expanded attention keys](INDEX.md) cut the time for one isolated ranking operation by about 43% at 400,000 positions and cost time at short lengths. The generation results above use the original ranking code.

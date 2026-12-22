@@ -125,6 +125,18 @@ def test_execution_binds_runtime(tmp_path, monkeypatch):
                         packed,
                         lookup,
                     }
+                    stub.setenv("PCC_NANO_OUTPUT_LAYOUT", "lookup12-index")
+                    indexed = strata_id("a" * 64, profile="strata-humming")
+                    assert seen.pop() == (mode, indexed)
+                    assert indexed not in {
+                        extended,
+                        lookup,
+                        packed,
+                        identity_seen,
+                        limited,
+                        other,
+                        bundled,
+                    }
         assert len({profile for _, profile in seen}) == 3
     assert fast != strata_id("b" * 64, profile="strata-humming")
     with pytest.raises(ValueError, match="0.1.20"):

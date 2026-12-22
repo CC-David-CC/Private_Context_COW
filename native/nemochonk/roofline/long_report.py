@@ -10,7 +10,26 @@ from xml.etree import ElementTree as ET
 PREFIXES = (2046, 4096, 32768, 131072, 262144, 399968)
 
 
-def analyze(data):
+def validate_index(data, sample):
+    if type(data["bytes"]) is not int or data["bytes"] != 9 * 400000 * 128 * 4:
+        raise ValueError("unexpected expanded storage")
+    n = sample["prefix"]
+    calls = sample["calls"]
+    rows = sample["rows_unpacked"]
+    if len(calls) != 9 or len(rows) != 9:
+        raise ValueError("index layer count")
+    for i, (count, read) in enumerate(zip(calls, rows, strict=True)):
+        if type(count) is not int or type(read) is not int:
+            raise ValueError("invalid counter")
+        if n >= 131072 and (i < 8 or sample["mode"] == "mtp"):
+            if not (count > 5 and 5 * (n - 1) <= read <= 5 * (n + 256)):
+                raise ValueError("missing reuse or repeated prefix")
+        elif count or read:
+            raise ValueError("unexpected cache work")
+
+
+def analyze(data, *, expanded=False):
+    arms = ("original", "expanded") if expanded else ("dense", "lookup")
     profile = data["profile"]
     if (
         not isinstance(profile, str)
@@ -45,14 +64,16 @@ def analyze(data):
         ):
             raise ValueError("insufficient headroom")
         times = sample["seconds"]
-        if set(times) != {"dense", "lookup"}:
+        if expanded:
+            validate_index(data, sample)
+        if set(times) != set(arms):
             raise ValueError("missing control")
         for values in times.values():
             if len(values) != 4 or not all(
                 type(t) in (int, float) and math.isfinite(t) and t > 0 for t in values
             ):
                 raise ValueError("invalid timing")
-        base, new = ([count / t for t in times[key]] for key in ("dense", "lookup"))
+        base, new = ([count / t for t in times[key]] for key in arms)
         rows[n, mode] = {
             "tokens": count,
             "windows": windows,
@@ -66,16 +87,18 @@ def analyze(data):
     return rows
 
 
-def figure(rows):
+def figure(rows, *, expanded=False):
     svg = ET.Element(
         "svg", xmlns="http://www.w3.org/2000/svg", viewBox="0 0 1100 685", role="img"
     )
     ET.SubElement(
         svg, "title"
     ).text = "NemoChonk Exact generation at six prompt lengths"
-    ET.SubElement(
-        svg, "desc"
-    ).text = "Decode throughput with and without direct lookup in long text graphs. Each pair starts from the same prefix."
+    ET.SubElement(svg, "desc").text = (
+        "Long text decode with repeated index expansion and with cached FP32 keys."
+        if expanded
+        else "Decode throughput with and without direct lookup in long text graphs. Each pair starts from the same prefix."
+    )
     ink = "#162e43"
     blue = "#7694ad"
     teal = "#037966"
@@ -107,15 +130,27 @@ def figure(rows):
         ).text = text
 
     rect(0, 0, 1100, 685, "#f8fafc")
-    label(32, 44, "NemoChonk Exact    /    Longer prompts", 28, weight=700)
+    label(
+        32,
+        44,
+        "NemoChonk Exact    /    Cache attention keys"
+        if expanded
+        else "NemoChonk Exact    /    Longer prompts",
+        28,
+        weight=700,
+    )
     label(
         32,
         76,
         "Generated tokens/s   ·   RTX PRO 6000 Blackwell   ·   median of four runs   ·   single sequence",
     )
     for x, name, color in [
-        (32, "Dense after 2,048", blue),
-        (242, "Lookup after 2,048", teal),
+        (32, "Original ranker" if expanded else "Dense after 2,048", blue),
+        (
+            242,
+            "Reuse from 131,072 positions" if expanded else "Lookup after 2,048",
+            teal,
+        ),
     ]:
         rect(x, 100, 22, 13, color)
         label(x + 30, 112, name, 16, weight=700)
@@ -150,7 +185,9 @@ def figure(rows):
     label(
         32,
         627,
-        "Both paths share sparse attention, the short graphs and the 65,536-row INT8 draft. Bars start at zero.",
+        "Both arms use extended lookup. Each trial includes the first expansion of the live keys. Bars start at zero."
+        if expanded
+        else "Both paths share sparse attention, the short graphs and the 65,536-row INT8 draft. Bars start at zero.",
         15,
     )
     label(
@@ -167,10 +204,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
     parser.add_argument("--svg", action="store_true")
+    parser.add_argument("--expanded", action="store_true")
     args = parser.parse_args()
-    records = analyze(json.loads(args.results.read_text()))
+    records = analyze(json.loads(args.results.read_text()), expanded=args.expanded)
     if args.svg:
-        print(figure(records))
+        print(figure(records, expanded=args.expanded))
     else:
         for (n, mode), r in records.items():
             print(

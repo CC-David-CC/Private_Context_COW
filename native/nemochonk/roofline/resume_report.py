@@ -1,4 +1,4 @@
-"""Validate paired PCC 50K timings and print an offline Markdown table."""
+"""Validate paired PCC timings and print an offline Markdown table."""
 
 import argparse
 import json
@@ -30,7 +30,9 @@ def table(data):
         and len(bytes.fromhex(profile)) == 32,
         "profile",
     )
-    require([c["prefix"] for c in data["cases"]] == [50000, 49974], "prefixes")
+    n = data.get("positions", 50000)
+    require(type(n) is int and n in (50000, 131072), "positions")
+    require([c["prefix"] for c in data["cases"]] == [n, n - 26], "prefixes")
     lines = [
         "| Added tokens | Start | First token, s | Decode tokens/s | Last token, s | Request complete, s | Effective tokens/s |",
         "|---:|---|---:|---:|---:|---:|---:|",
@@ -38,7 +40,7 @@ def table(data):
     for case in data["cases"]:
         rows = case["samples"]
         prefix = case["prefix"]
-        delta = 50000 - prefix
+        delta = n - prefix
         require(
             type(prefix) is int
             and type(case["state_bytes"]) is int

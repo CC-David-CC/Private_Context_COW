@@ -1,5 +1,13 @@
 # PCC interface change record
 
+## Derived attention index keys
+
+`PCC_NANO_OUTPUT_LAYOUT=lookup12-index` adds an optional long-context
+ranker to Exact with the 64K draft. Its scratch buffers are local to the
+model workspace. Only canonical state is saved. The layout has its own
+execution identity and requires a matching qualification and store.
+See [reproduction and rollback](../native/nemochonk/roofline/QUALIFICATION.md#expanded-index-keys).
+
 ## Long text graphs with direct exponent lookup
 
 `PCC_NANO_OUTPUT_LAYOUT=lookup12-long` adds the packed recurrent and

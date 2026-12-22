@@ -2,6 +2,8 @@
 
 The [long-context graphs](LONG.md) leave sparse attention unchanged. After 2,048 positions each layer ranks earlier positions to choose up to 2,048 keys. The original native scorer expands every packed row before computing the ranking. This [synthetic experiment](../qualify_index_reuse.py) measures the cost of keeping expanded FP32 keys and refreshing only the last one to four rows. No model weights are needed.
 
+**[Full-model follow-up](EXPANDED.md)** measured 6.66% faster assisted generation near 400K, a smaller gain at 262K and a slight regression at 131K.
+
 ## Time per layer
 
 One RTX PRO 6000 Blackwell, microseconds per replay, lower is faster. Both variants include ranking and causal selection. The change column measures time relative to the original scorer. Each query batch has four physical rows and one to four live positions. [Raw samples for every width](index305.json) include the middle two widths.
@@ -20,7 +22,7 @@ At 400,000 positions the alternative took about **43% less time** for this opera
 
 ## What the result covers
 
-The control calls the existing native ranker. The alternative uses the existing Torch FP32 scoring expression, native selection and one small unpack and copy on each replay. This compares both implementations as a whole. The isolated timing includes differences in score kernels and scratch management. It excludes the first expansion and any rebuild. Repeatedly reading the same matrix can favor the GPU cache. Full model throughput still needs a separate measurement.
+The control calls the existing native ranker. The alternative uses the existing Torch FP32 scoring expression, native selection and one small unpack and copy on each replay. This compares both implementations as a whole. The isolated timing includes differences in score kernels and scratch management. It excludes the first expansion and any rebuild. Repeatedly reading the same matrix can favor the GPU cache. Full model throughput is measured separately.
 
 The original 132-byte index rows stay in place. Each extra copy uses 128 FP32 values per row. At 400,000 positions that is 204,800,000 additional bytes per layer, or **1.72 GiB** for eight target layers and one draft layer, before allocators and temporary buffers.
 
@@ -28,7 +30,7 @@ The original 132-byte index rows stay in place. Each extra copy uses 128 FP32 va
 
 All 28 prefix and width combinations compare score bits and selected positions before and after a tail change. Each test also deliberately replaces 128 earlier packed rows without updating the expanded copy. This makes the scores stale in every case. Rebuilding the copy restores agreement. A matching length by itself cannot establish that the cache is valid.
 
-A runtime implementation must bind each copy to its owner and prefix, discard tentative rows after rollback, and invalidate or rebuild after reset, replacement, restore or a change of session. It also needs paired generation and state comparisons. This probe leaves all runtime profiles unchanged.
+A runtime implementation must bind each copy to its owner and prefix, discard tentative rows after rollback, and invalidate or rebuild after reset, replacement, restore or a change of session. See the linked follow-up for paired generation and state comparisons. This probe leaves all runtime profiles unchanged.
 
 ## Reproduce
 

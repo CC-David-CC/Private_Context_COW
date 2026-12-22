@@ -1,4 +1,4 @@
-"""Measure real PCC request latency at 50k with a resident or durable prefix."""
+"""Measure real PCC request latency with a resident or durable prefix."""
 
 import argparse
 import gc
@@ -73,7 +73,7 @@ def request(api, kind, sid, ids, delta, reference):
     check(len(loads) == int(loaded), "unexpected durable restore count")
     check(result["tokens"] == received == reference[0], "different generated tokens")
     saved = api.cache[result["snapshot"]]
-    check(saved.consumed == N + len(received), "incorrect position")
+    check(saved.consumed == len(ids) + len(delta) + len(received), "incorrect position")
     check(tensor_digest(saved.blob.logits) == reference[1], "frontier mismatch")
     check(len(api.backend.last_execution_receipt["chunks"]) == reference[2], "windows")
     count = after["consumed_tokens"] - before["consumed_tokens"]
@@ -163,13 +163,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--positions", type=int, choices=[N, 131072], default=N)
+    parser.add_argument(
+        "--replay-reference",
+        type=Path,
+        nargs=2,
+        metavar=("BASE", "PCC"),
+        help="Trusted base directory and PCC reference from qualify_pcc_math.py",
+    )
     args = parser.parse_args()
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.set_float32_matmul_precision("highest")
     tok = MistralTokenizer.from_file(str(args.root / "tekken.json"))
     query = prompt(tok, PANEL[1])
-    ids = suffix(prompt(tok, PANEL[-1])[100:2400], query, N)
+    ids = suffix(prompt(tok, PANEL[-1])[100:2400], query, args.positions)
     folder = args.out.resolve().parent
     check(shutil.disk_usage(folder).free > 10_000_000_000, "scratch space")
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
@@ -184,6 +192,19 @@ def main():
         try:
             profile = api.profile["execution_profile_id"]
             print("loaded", profile, guard(), flush=True)
+            if args.replay_reference:
+                from qualify_pcc_math import replay_pcc
+
+                base, pcc = args.replay_reference
+                baseline = json.loads((base / "evidence.json").read_text())["tokens-0"][
+                    :16
+                ]
+                actual = replay_pcc(api, prompt(tok, PANEL[0]), baseline)
+                check(
+                    actual == json.loads(pcc.read_text()),
+                    "PCC cancellation or schedule regressions",
+                )
+                print("PASS cancellation and restore", flush=True)
             cases = [
                 screen(api, folder, ids, []),
                 screen(api, folder, ids[: -len(query)], query),
@@ -191,7 +212,12 @@ def main():
         finally:
             api.backend.close()
     with args.out.open("x") as f:
-        json.dump({"profile": profile, "cases": cases}, f, indent=2, allow_nan=False)
+        json.dump(
+            {"profile": profile, "positions": args.positions, "cases": cases},
+            f,
+            indent=2,
+            allow_nan=False,
+        )
     print("PASS PCC resume", flush=True)
 
 

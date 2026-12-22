@@ -3,9 +3,9 @@ import pytest
 from roofline.resume_report import table
 
 
-def example():
+def example(n=50000):
     cases = []
-    for prefix in (50000, 49974):
+    for prefix in (n, n - 26):
         rows = []
         for _ in range(3):
             for kind in ("resident", "file", "fresh"):
@@ -15,9 +15,9 @@ def example():
                         "arm": kind,
                         "cached_tokens": cached,
                         "reread_tokens": prefix - cached,
-                        "appended_tokens": 50000 - prefix,
+                        "appended_tokens": n - prefix,
                         "outputs": 192,
-                        "forwards": 50000 - cached + 260,
+                        "forwards": n - cached + 260,
                         "windows": 100,
                         "first_s": 0.4,
                         "last_s": 1.95,
@@ -66,6 +66,14 @@ def test_bad_resume_observations(row, key, value):
     data["cases"][1]["samples"][row][key] = value
     with pytest.raises(ValueError):
         table(data)
+
+
+def test_long_prefix():
+    data = example(131072)
+    with pytest.raises(ValueError, match="prefixes"):
+        table(data)
+    data["positions"] = 131072
+    assert "Resident snapshot" in table(data)
 
 
 def test_missing_resume_pairs():

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 685" role="img">
+  <title>NemoChonk Exact generation at six prompt lengths</title>
+  <desc>Long text decode with repeated index expansion and with cached FP32 keys.</desc>
+  <rect x="0" y="0" width="1100" height="685" fill="#f8fafc" rx="3" />
+  <text x="32" y="44" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="28" font-weight="700">NemoChonk Exact    /    Cache attention keys</text>
+  <text x="32" y="76" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="400">Generated tokens/s   ·   RTX PRO 6000 Blackwell   ·   median of four runs   ·   single sequence</text>
+  <rect x="32" y="100" width="22" height="13" fill="#7694ad" rx="3" />
+  <text x="62" y="112" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">Original ranker</text>
+  <rect x="242" y="100" width="22" height="13" fill="#037966" rx="3" />
+  <text x="272" y="112" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">Reuse from 131,072 positions</text>
+  <text x="32" y="156" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">Prefix tokens</text>
+  <text x="186" y="156" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">Target only</text>
+  <rect x="30" y="168" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="205" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">2,046</text>
+  <rect x="186" y="175" width="131.3331783866814" height="18" fill="#7694ad" rx="3" />
+  <text x="325.3331783866814" y="190" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">108.24</text>
+  <rect x="186" y="199" width="131.33080014360732" height="18" fill="#037966" rx="3" />
+  <text x="325.33080014360735" y="214" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">108.24</text>
+  <text x="532" y="203" fill="#96382b" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">-0.0%</text>
+  <rect x="30" y="240" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="277" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">4,096</text>
+  <rect x="186" y="247" width="130.0432620368089" height="18" fill="#7694ad" rx="3" />
+  <text x="324.04326203680887" y="262" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">107.18</text>
+  <rect x="186" y="271" width="130.04500773088375" height="18" fill="#037966" rx="3" />
+  <text x="324.04500773088375" y="286" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">107.18</text>
+  <text x="532" y="275" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+0.0%</text>
+  <rect x="30" y="312" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="349" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">32,768</text>
+  <rect x="186" y="319" width="127.53630418822875" height="18" fill="#7694ad" rx="3" />
+  <text x="321.53630418822877" y="334" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">105.11</text>
+  <rect x="186" y="343" width="127.55317283416936" height="18" fill="#037966" rx="3" />
+  <text x="321.55317283416935" y="358" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">105.13</text>
+  <text x="532" y="347" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+0.0%</text>
+  <rect x="30" y="384" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="421" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">131,072</text>
+  <rect x="186" y="391" width="122.48649936910611" height="18" fill="#7694ad" rx="3" />
+  <text x="316.4864993691061" y="406" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">100.95</text>
+  <rect x="186" y="415" width="122.94549088047104" height="18" fill="#037966" rx="3" />
+  <text x="316.945490880471" y="430" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">101.33</text>
+  <text x="532" y="419" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+0.4%</text>
+  <rect x="30" y="456" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="493" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">262,144</text>
+  <rect x="186" y="463" width="113.23442337069586" height="18" fill="#7694ad" rx="3" />
+  <text x="307.2344233706959" y="478" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">93.33</text>
+  <rect x="186" y="487" width="116.50810308145057" height="18" fill="#037966" rx="3" />
+  <text x="310.5081030814506" y="502" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">96.02</text>
+  <text x="532" y="491" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+2.9%</text>
+  <rect x="30" y="528" width="1034" height="1" fill="#dbe5ed" rx="3" />
+  <text x="32" y="565" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">399,968</text>
+  <rect x="186" y="535" width="102.83457126747669" height="18" fill="#7694ad" rx="3" />
+  <text x="296.8345712674767" y="550" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">84.75</text>
+  <rect x="186" y="559" width="111.09933728488382" height="18" fill="#037966" rx="3" />
+  <text x="305.0993372848838" y="574" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">91.57</text>
+  <text x="532" y="563" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+8.0%</text>
+  <text x="639" y="156" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="700">With INT8 proposals</text>
+  <rect x="639" y="175" width="227.3068085979778" height="18" fill="#7694ad" rx="3" />
+  <text x="874.3068085979778" y="190" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">187.34</text>
+  <rect x="639" y="199" width="226.84766349247906" height="18" fill="#037966" rx="3" />
+  <text x="873.8476634924791" y="214" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">186.96</text>
+  <text x="985" y="203" fill="#96382b" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">-0.2%</text>
+  <rect x="639" y="247" width="239.65170612478272" height="18" fill="#7694ad" rx="3" />
+  <text x="886.6517061247828" y="262" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">197.52</text>
+  <rect x="639" y="271" width="239.24561529428175" height="18" fill="#037966" rx="3" />
+  <text x="886.2456152942817" y="286" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">197.18</text>
+  <text x="985" y="275" fill="#96382b" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">-0.2%</text>
+  <rect x="639" y="319" width="209.20296669793424" height="18" fill="#7694ad" rx="3" />
+  <text x="856.2029666979342" y="334" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">172.42</text>
+  <rect x="639" y="343" width="208.71699288318365" height="18" fill="#037966" rx="3" />
+  <text x="855.7169928831836" y="358" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">172.02</text>
+  <text x="985" y="347" fill="#96382b" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">-0.2%</text>
+  <rect x="639" y="391" width="245.73224641432316" height="18" fill="#7694ad" rx="3" />
+  <text x="892.7322464143232" y="406" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">202.53</text>
+  <rect x="639" y="415" width="244.6954445232827" height="18" fill="#037966" rx="3" />
+  <text x="891.6954445232827" y="430" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">201.67</text>
+  <text x="985" y="419" fill="#96382b" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">-0.4%</text>
+  <rect x="639" y="463" width="168.0848267389544" height="18" fill="#7694ad" rx="3" />
+  <text x="815.0848267389545" y="478" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">138.53</text>
+  <rect x="639" y="487" width="172.05950294532602" height="18" fill="#037966" rx="3" />
+  <text x="819.059502945326" y="502" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">141.81</text>
+  <text x="985" y="491" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+2.4%</text>
+  <rect x="639" y="535" width="194.03611071317266" height="18" fill="#7694ad" rx="3" />
+  <text x="841.0361107131727" y="550" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">159.92</text>
+  <rect x="639" y="559" width="206.95820330403245" height="18" fill="#037966" rx="3" />
+  <text x="853.9582033040324" y="574" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="700">170.57</text>
+  <text x="985" y="563" fill="#037966" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="700">+6.7%</text>
+  <text x="32" y="627" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="400">Both arms use extended lookup. Each trial includes the first expansion of the live keys. Bars start at zero.</text>
+  <text x="32" y="654" fill="#162e43" font-family="DejaVu Sans,sans-serif" font-size="15" font-weight="400">Prefix 2,046 crosses the graph boundary during generation. Timings exclude prefill, checkpoint restore and validation.</text>
+</svg>

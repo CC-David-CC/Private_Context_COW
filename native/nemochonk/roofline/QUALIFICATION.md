@@ -173,6 +173,35 @@ python -B roofline/long_report.py "$OUT/paired.json" --svg >"$OUT/paired.svg"
 
 The paired experiment temporarily selects between two sets of CUDA graphs on an exclusive scratch model. Never attach this test to a serving process. Use a new store for the extended layout. For rollback, restore the previous source, environment, qualification record and store together.
 
+## Expanded index keys
+
+`PCC_NANO_OUTPUT_LAYOUT=lookup12-index` requires Exact, MTP, the INT8 64K draft, highest FP32 matmul precision and capacity at least 131,072. It adds derived FP32 index buffers for long text. The dense visual path and wide prefill stay available. This is an opt-in research profile. [Measured results and limits](EXPANDED.md) include small regressions on shorter inputs.
+
+Follow the long text prerequisites above, including the original reference bank and PCC reference. Use a private new store, separate receipt, exclusive GPU and fresh output paths. Keep at least 10 GB of free disk for scratch and prepare the same runtime, original model and verified companions.
+
+```bash
+set -euo pipefail
+umask 077
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE" PCC_NANO_OUTPUT_LAYOUT=lookup12-index
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/index" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/index.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/index" "$OUT/index.log"
+export PCC_NANO_QUALIFICATION="$OUT/index/qualification.json"
+python -B roofline/math_report.py "$OUT/base" "$OUT/bank/agreement.json" \
+    "$OUT/exact" "$OUT/fast95" "$OUT/fast90" --draft8 "$OUT/index" >"$OUT/math-index.json"
+python -Bu qualify_expanded.py "$MODEL" "$OUT/compare.json"
+python -B roofline/long_report.py "$OUT/compare.json" --expanded
+python -B roofline/long_report.py "$OUT/compare.json" --expanded --svg >"$OUT/compare.svg"
+python -Bu qualify_pcc_resume.py "$MODEL" "$OUT/resume-index.json" \
+    --positions 131072 --replay-reference "$OUT/base" "$OUT/pcc.json"
+python -B roofline/resume_report.py "$OUT/resume-index.json"
+```
+
+The comparison temporarily swaps the long graph sparse blocks on its own model. Never run this harness on a serving instance. Selecting the original profile again requires its original receipt and store. Prior profile fingerprints remain separate. Expanded scratch is omitted from checkpoints.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
