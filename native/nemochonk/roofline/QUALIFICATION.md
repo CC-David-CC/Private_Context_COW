@@ -25,7 +25,7 @@ Use an exclusive GPU, the beta dependencies and a fresh private working director
 set -euo pipefail
 umask 077
 OUT="$(mktemp -d)"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_REFERENCE_ID PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT
 cp qualify_roofline.py qualify_agreement.py nano_qualification.py "$BASE/"
 python -Bu "$BASE/qualify_roofline.py" "$MODEL" "$OUT/base" --long >"$OUT/base.log" 2>&1
 python -Bu "$BASE/qualify_agreement.py" "$MODEL" "$OUT/bank" >"$OUT/bank.log" 2>&1
@@ -102,6 +102,27 @@ cmp "$OUT/pcc.json" "$OUT/pcc-short.json"
 
 Generate `$OUT/pcc.json` first using the reference command under [backend replay](#replaying-a-split-prompt-and-testing-alternative-proposals). Use the short profile only after the checks pass. Select a new store, retain the prior source tree and revert by restoring its environment and store together. Unset both draft variables when returning to ordinary Exact.
 
+## Optional BF16 output layout
+
+Use the [arithmetic test](PLANES.md) on an isolated SM120 host first. Packed output requires the smaller proposal vocabulary. The worker retains the dense target for larger inputs and other routes. It builds the extra representation from the existing BF16 output layer on CPU and creates private graphs on the GPU. The new layout increases resident memory and startup time. At initialization the worker checks the unpacked weight bits and a four-row projection against the local dense calculation. A failure stops the candidate. Always run full qualification too.
+
+Set `FILE` and create the reference records as described above. Use distinct stores for different numerical profiles.
+
+```bash
+export PCC_NANO_MATH=exact PCC_NANO_DRAFT_HEAD=int8-64k PCC_NANO_MIN_TOP1=100
+export PCC_NANO_INT8_RECONSTRUCTION="$FILE" PCC_NANO_OUTPUT_LAYOUT=planes12
+unset PCC_NANO_QUALIFICATION
+python -Bu qualify_agreement.py "$MODEL" "$OUT/planes" \
+    --reference "$OUT/bank/agreement.json" --state-reference "$OUT/base" --long \
+    >"$OUT/planes.log" 2>&1
+python -B nano_qualification.py "$OUT/bank/agreement.json" "$OUT/planes" "$OUT/planes.log"
+export PCC_NANO_QUALIFICATION="$OUT/planes/qualification.json"
+python -Bu qualify_pcc_math.py "$MODEL" "$OUT/base" "$OUT/pcc-planes.json"
+cmp "$OUT/pcc.json" "$OUT/pcc-planes.json"
+```
+
+Unset `PCC_NANO_OUTPUT_LAYOUT` for every earlier experiment. Return to a previous build only with its original receipt, environment and store.
+
 ## Selecting a profile
 
 Keep the trusted reference ID in operator configuration, independent of the candidate receipt. Select the receipt for the exact mode being launched. The existing PCC backend checks this pair against its computed execution fingerprint before constructing the model. The fingerprint covers the mode, weights, capacity, GPU model, driver, numerics and runtime files. A changed execution requires a new qualification. A receipt is locally trusted test evidence with a corruption check. Protect it like the executable. The low-level model constructor and isolated benchmark entry points are for development.
@@ -127,7 +148,7 @@ Run from the candidate directory with the paths used above. The replay uses the 
 
 ```bash
 cp qualify_pcc_math.py "$BASE/"
-unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION
+unset PCC_NANO_MATH PCC_NANO_MIN_TOP1 PCC_NANO_QUALIFICATION PCC_NANO_DRAFT_HEAD PCC_NANO_INT8_RECONSTRUCTION PCC_NANO_OUTPUT_LAYOUT
 python -Bu "$BASE/qualify_pcc_math.py" "$MODEL" "$OUT/base" "$OUT/pcc.json"
 export PCC_NANO_MATH=exact PCC_NANO_MIN_TOP1=100
 export PCC_NANO_QUALIFICATION="$OUT/exact/qualification.json"

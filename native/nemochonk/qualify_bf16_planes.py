@@ -5,67 +5,20 @@ import json
 from pathlib import Path
 from statistics import median
 
-import numpy as np
 import torch
-import triton
-import triton.language as tl
 
+from nano_planes import _plane_dot, pack
 from nano_speed import capture, reserve
-from roofline.bf16_planes import encode
 from weights import Release
 
 
-@triton.jit
-def _plane_dot(
-    x,
-    start,
-    low,
-    pairs,
-    offsets,
-    exceptions,
-    out,
-    inspect,
-    BN: tl.constexpr,
-    DUMP: tl.constexpr,
-):
-    # One strip is 1024 rows. Each row has 24 independent blocks of 128.
-    n = tl.program_id(0) * BN + tl.arange(0, BN)
-    rows = tl.arange(0, 16)
-    k = tl.arange(0, 128)
-    base = tl.load(start + tl.program_id(0) // (1024 // BN)).to(tl.int32)
-    acc = tl.full((16, BN), 0.0, tl.float32)
-    for i in range(24):
-        group = n * 24 + i
-        a = tl.load(
-            x + rows[:, None] * 3072 + i * 128 + k[None, :], rows[:, None] < 4, 0.0
-        )
-        idx = group[:, None] * 128 + k[None, :]
-        sf = tl.load(low + idx).to(tl.int32)
-        p = tl.load(pairs + idx // 2).to(tl.int32)
-        code = (p >> ((k[None, :] % 2) * 4)) & 15
-        mask = code == 15
-        at = tl.load(offsets + group).to(tl.int32)
-        rank = tl.cumsum(mask.to(tl.int32), axis=1)
-        extra = tl.load(exceptions + at[:, None] + rank - 1, mask, 0).to(tl.int32)
-        exponent = tl.where(mask, extra, code + base)
-        bits = ((sf & 127) | ((sf & 128) << 8) | (exponent << 7)).to(tl.uint16)
-        if DUMP:
-            tl.store(inspect + idx, bits)
-        b = bits.to(tl.bfloat16, bitcast=True)
-        acc = tl.dot(a, tl.trans(b), acc)
-    tl.store(out + rows[:, None] * 262144 + n[None, :], acc, rows[:, None] < 4)
-
-
-def pack(w):
-    planes = [[] for _ in range(5)]
-    pos = 0
-    for part in w.split(1024):
-        data = encode(part.view(torch.uint16).numpy().reshape(-1))
-        data[3][:] += pos
-        pos += data[4].size
-        for store, plane in zip(planes, data, strict=True):
-            store.append(torch.from_numpy(np.atleast_1d(plane)).cuda())
-    return tuple(torch.cat(items) for items in planes)
+def column_order():
+    order = torch.arange(3072).reshape(-1, 8, 16)
+    src = torch.empty(24, 128, dtype=torch.long)
+    src[:, ::2] = order[:, [0, 3, 4, 7]].reshape(24, 64)
+    src[:, 1::4] = order[:, [1, 5]].reshape(24, 32)
+    src[:, 3::4] = order[:, [2, 6]].reshape(24, 32)
+    return src.flatten()
 
 
 def elapsed(graph):
@@ -83,6 +36,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
+    method = p.add_mutually_exclusive_group()
+    method.add_argument("--ordered", action="store_true")
+    method.add_argument("--fragments", action="store_true")
     args = p.parse_args()
     import _nano_strata as ops
 
@@ -92,7 +48,9 @@ def main():
     reserve()
     with Release(args.root) as reader:
         weight = reader.read("output.weight")
-        packed = pack(weight)
+        order = column_order()
+        packed = pack(weight.index_select(1, order) if args.ordered else weight)
+        gpu_order = order.cuda()
         dense = weight.cuda()
     x = torch.randn(4, 3072, device="cuda", dtype=torch.bfloat16)
     ref = ops.dense(x, dense, True)
@@ -101,12 +59,20 @@ def main():
     def project(n, warps, dump=False):
         y = torch.empty_like(ref)
         _plane_dot[(len(dense) // n,)](
-            x, *packed, y, recovered, n, dump, num_warps=warps
+            x.index_select(1, gpu_order) if args.ordered else x,
+            *packed,
+            y,
+            recovered,
+            n,
+            dump,
+            2 if args.fragments else int(args.ordered),
+            num_warps=warps,
         )
         return y
 
     project(32, 2, True)
-    if not torch.equal(recovered.view(torch.int16), dense.view(torch.int16)):
+    expect = dense.index_select(1, gpu_order) if args.ordered else dense
+    if not torch.equal(recovered.view(torch.int16), expect.view(torch.int16)):
         raise ValueError("decoded weight mismatch")
     print("all BF16 output weights reproduced", flush=True)
     graphs = {"original": capture(lambda: ops.dense(x, dense, True))}
@@ -130,6 +96,23 @@ def main():
                 results[key]["us"].append(t)
     for k, row in results.items():
         print(k, median(row["us"]), row["changed_logits"], row["top1"], flush=True)
+    if args.ordered or args.fragments:
+        for _ in range(7):
+            x.normal_()
+            reference = ops.dense(x, dense, True)
+            for key, (g, y) in graphs.items():
+                g.replay()
+                extra = (
+                    (y.view(torch.int32) != reference.view(torch.int32)).sum().item()
+                )
+                results[key]["extra_mismatches"] = (
+                    results[key].get("extra_mismatches", 0) + extra
+                )
+        print(
+            "extra mismatches",
+            [v["extra_mismatches"] for v in results.values()],
+            flush=True,
+        )
     reserve()
     with args.output.open("x") as f:
         json.dump(results, f, indent=2, allow_nan=False)

@@ -1,5 +1,14 @@
 # PCC interface change record
 
+## Experimental BF16 output layout
+
+`PCC_NANO_OUTPUT_LAYOUT=planes12` requests a separate packed copy of the
+BF16 output weights for short verification windows. It requires
+`PCC_NANO_MATH=exact`, `PCC_NANO_DRAFT_HEAD=int8-64k` and MTP. Leave
+it unset to retain the previous numerical profile. Requalification
+and a fresh store are required when enabling it. See
+[the arithmetic comparison](../native/nemochonk/roofline/PLANES.md).
+
 ## Smaller Exact proposal vocabulary
 
 `PCC_NANO_DRAFT_HEAD=int8-64k` is a separate, optional Exact profile

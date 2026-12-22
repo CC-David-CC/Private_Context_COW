@@ -317,9 +317,9 @@ def open_model(
         model = Nano(root, library, capacity, visual=visual)
         proposer = Draft(model, root) if draft else None
         if "PCC_NANO_DRAFT_HEAD" in os.environ:
-            from nano_shortlist import install
+            from profile_nano import install_draft
 
-            install(proposer)
+            install_draft(proposer)
         return Backend(model, proposer, binding, pieces)
 
     registry = BackendRegistry((BackendDefinition(name, construct),))
