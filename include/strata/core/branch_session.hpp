@@ -57,7 +57,7 @@ public:
     // An indexed Qwen4 draft consumes one fewer cell than the trunk. Both
     // cache components follow the same immutable history and branch handle.
     BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract,
-                  QsaState* qwen4_draft = nullptr);
+                  QsaState* qwen4_draft = nullptr, int64_t max_image_rows = 1024);
     ~BranchSession();
     BranchSession(const BranchSession&) = delete;
     BranchSession& operator=(const BranchSession&) = delete;
@@ -113,6 +113,7 @@ private:
     enum class State { unbound, ready, writing, failed };
     SessionState& session_;
     ModelGeometry geometry_;
+    const int64_t max_image_rows_;
     std::string contract_;
     QsaState* qwen4_draft_ = nullptr;
     std::array<std::span<uint8_t>, 4> auxiliary_regions_{};

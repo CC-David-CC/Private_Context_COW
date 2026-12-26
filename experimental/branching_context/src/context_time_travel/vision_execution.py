@@ -53,14 +53,25 @@ def input_binding(history):
                 rotary_cursor=cursor)
 
 
-def validate_boundary(history, *, capacity, vocab, width):
+QWEN4_MAX_IMAGE_ROWS = 4096
+
+
+def image_row_limit(execution):
+    if execution.get('state_format') == 'qwen4-gdn-qsa-ple-mrope-v1':
+        return QWEN4_MAX_IMAGE_ROWS
+    return 1024
+
+
+def validate_boundary(history, *, capacity, vocab, execution):
+    width = execution['embedding_width']
+    max_rows = image_row_limit(execution)
     if not isinstance(history, InputHistory) or not 0 < len(history) <= capacity:
         raise InvalidOperation('Invalid mixed consumed boundary or capacity')
     spans = history.spans
     if spans[-1]['kind'] != 'text':
         raise InvalidOperation('Consumed prompt must include text after its last image')
     for span in spans:
-        if span['kind'] == 'image' and (span['width'] != width or span['rows'] > 1024):
+        if span['kind'] == 'image' and (span['width'] != width or span['rows'] > max_rows):
             raise InvalidOperation('Image span exceeds the pinned model geometry')
     if any(not 0 <= token < vocab for token in history.native_tokens):
         raise InvalidOperation('Mixed input token is outside vocabulary')

@@ -60,7 +60,7 @@ class Qwen35MixedBackend(Qwen35Backend):
   self._check(lease)
   if not isinstance(self._inputs,InputHistory):raise IntegrityError('Missing active mixed input boundary')
   prior=self._inputs;delta=InputHistory(spans);history=prior+delta;e=self.profile['execution']
-  validate_boundary(history,capacity=e['capacity'],vocab=self.vocab_size,width=e['embedding_width'])
+  validate_boundary(history,capacity=e['capacity'],vocab=self.vocab_size,execution=e)
   payloads={}
   for span in delta.spans:
    if span['kind']!='image':continue
@@ -87,7 +87,7 @@ class Qwen35MixedBackend(Qwen35Backend):
  def restore(self,lease,blob,*,history,frontier):
   self._check(lease)
   if not isinstance(history,InputHistory):raise IntegrityError('Mixed restore requires canonical InputHistory')
-  validate_boundary(history,capacity=self.profile['execution']['capacity'],vocab=self.vocab_size,width=self.profile['execution']['embedding_width'])
+  validate_boundary(history,capacity=self.profile['execution']['capacity'],vocab=self.vocab_size,execution=self.profile['execution'])
   try:
    result=super().restore(lease,blob,history=history,frontier=frontier);self._check_binding(lease,history);self._inputs=history;return result
   except BaseException:self.lib.ctt_poison(lease);self._inputs=None;raise

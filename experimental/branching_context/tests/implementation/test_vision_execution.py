@@ -7,7 +7,7 @@ import unittest
 
 from context_time_travel.input_spans import InputHistory
 from context_time_travel.execution_receipt import tokens_digest, validate_input_schedule
-from context_time_travel.vision_execution import input_binding
+from context_time_travel.vision_execution import input_binding, validate_boundary
 from context_time_travel.store import InvalidOperation
 
 
@@ -29,6 +29,17 @@ def receipt(history, *, position=0, operator='batched-prefill'):
 
 
 class VisionExecutionTests(unittest.TestCase):
+    def test_qwen4_boundary_checks_per_image_limit_and_context_separately(self):
+        qwen4 = dict(embedding_width=4, state_format='qwen4-gdn-qsa-ple-mrope-v1')
+        def history(rows):
+            return InputHistory(spans(rows=rows, grid_width=rows, grid_height=1,
+                                      embedding_bytes=20 + rows*4*4))
+        validate_boundary(history(4096), capacity=4099, vocab=8, execution=qwen4)
+        for rows, capacity, profile in ((4097, 8192, qwen4), (4096, 4098, qwen4),
+                                       (1025, 8192, dict(embedding_width=4))):
+            with self.subTest(rows=rows, capacity=capacity), self.assertRaises(InvalidOperation):
+                validate_boundary(history(rows), capacity=capacity, vocab=8, execution=profile)
+
     def test_history_has_explicit_native_projection_and_text_runs(self):
         value = InputHistory(spans())
         self.assertEqual(len(value),9)

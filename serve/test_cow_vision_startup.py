@@ -58,6 +58,27 @@ class CowVisionStartupTests(unittest.TestCase):
         self.assertIs(producer.renderer,parts['mixed_renderer'])
         self.assertIn(str(self.model),producer.encoder.files)
 
+    def test_image_rows_follow_the_selected_profile_and_explicit_lower_limit(self):
+        renderer = self.components(mixed=True)['mixed_renderer']
+        def producer(**options):
+            self.config.write_text(json.dumps(dict(self.document, **options)))
+            return cow_http.vision_preparer_from_config(
+                self.store, renderer, self.profile, self.config).encoder
+
+        self.assertEqual(producer().max_rows, 1024)
+        with self.assertRaises(ValueError):
+            producer(max_rows=1025)
+        self.profile['execution']['state_format'] = 'qwen4-gdn-qsa-ple-mrope-v1'
+        default = producer()
+        self.assertEqual(default.max_rows, 4096)
+        self.assertEqual(default.argv[default.argv.index('--max-tokens')+1], '4096')
+        self.assertEqual(default.max_output_bytes, 20 + 4096 * 4 * 4)
+        self.assertEqual(producer(max_rows=1024).max_rows, 1024)
+        self.assertNotEqual(producer(max_rows=1024).identity, default.identity)
+        for invalid in (True, 0, 4097, '1024'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                producer(max_rows=invalid)
+
     def test_config_rejects_unknown_fields_wrong_profile_and_bad_hash(self):
         parts=self.components(mixed=True)
         for change in (dict(extra=True),dict(schema=2),dict(original_bytes_limit=0),dict(model='/other')):

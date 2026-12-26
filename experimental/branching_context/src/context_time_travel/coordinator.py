@@ -642,7 +642,8 @@ class ContextCoordinator:
                 # Admission retains originals; the owning GPU worker loads or
                 # regenerates derived bytes using the same artifact files/pools.
                 artifacts=ImageArtifacts(self.store,self.pool,self.disk,encoder_profile_id=encoder_id,
-                    expected_width=width,original_bytes_limit=None)
+                    expected_width=width,original_bytes_limit=None,
+                    max_rows=max(span['rows'] for span in images))
         return self._submit(branch,ids,generation['max_steps'],operation,
             'request',expected_revision,principal,cancelled,presentation,sampling,
             generation['resume'],source_head=source,
@@ -1054,7 +1055,7 @@ class ContextCoordinator:
                     if execution.get('resume_contract')!=RESUME_CONTRACT:
                         raise InvalidOperation('Worker does not support typed image deltas')
                     validate_boundary(source_history+ids,capacity=execution['capacity']-max_steps,
-                        vocab=model.backend.vocab_size,width=execution['embedding_width'])
+                        vocab=model.backend.vocab_size,execution=execution)
             if resume:
                 with self.store.read_lease(validation_head.tip):
                     decoder=self.store.get_snapshot(validation_head.tip)['controller']
@@ -2506,7 +2507,7 @@ class ContextCoordinator:
         source=history_for_snapshot(model.store,job.head.tip)
         execution=model.profile['execution']
         validate_boundary(source+prepared.history,capacity=execution['capacity']-job.max_steps,
-            vocab=model.backend.vocab_size,width=execution['embedding_width'])
+            vocab=model.backend.vocab_size,execution=execution)
         raw=_json_bytes(prepared.receipt)
         if len(raw)>1024*1024:raise InvalidOperation('Input preparation receipt exceeds 1 MiB')
         after=model.backend.work_counters()

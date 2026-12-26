@@ -117,8 +117,9 @@ struct BranchSession::Binding {
 };
 
 BranchSession::BranchSession(SessionState& session, const ModelGeometry& geometry, std::string contract,
-                             QsaState* qwen4_draft)
-    : session_(session), geometry_(geometry), contract_(std::move(contract)), qwen4_draft_(qwen4_draft) {}
+                             QsaState* qwen4_draft, int64_t max_image_rows)
+    : session_(session), geometry_(geometry), max_image_rows_(max_image_rows),
+      contract_(std::move(contract)), qwen4_draft_(qwen4_draft) {}
 BranchSession::~BranchSession() {
     if (bindings_.empty()) return;
     if (cudaDeviceSynchronize() != cudaSuccess) std::terminate();
@@ -250,7 +251,7 @@ bool BranchSession::begin_inputs(const std::vector<int32_t>& tokens,
         auto next_images = images;
         auto all = ids_;
         all.insert(all.end(), tokens.begin(), tokens.end());
-        const auto plan = vision_layout(all, images, session_.max_cells, vocab, geometry_.n_embd, 1024);
+        const auto plan = vision_layout(all, images, session_.max_cells, vocab, geometry_.n_embd, max_image_rows_);
         if (!strata::kernels::mrope_table()) return fail(error, "image append requires vision storage");
         if (!begin(static_cast<int64_t>(ids_.size()), static_cast<int64_t>(tokens.size()), error)) return false;
         if (!install_positions(plan, error)) { state_ = State::failed; return false; }
@@ -328,7 +329,7 @@ bool BranchSession::reset(std::string& error) {
     if (strata::kernels::mrope_table()) {
         try {
             const auto identity = vision_layout({}, {}, session_.max_cells,
-                std::numeric_limits<int32_t>::max(), geometry_.n_embd, 1024);
+                std::numeric_limits<int32_t>::max(), geometry_.n_embd, max_image_rows_);
             if (!install_positions(identity, error)) return false;
         } catch (const std::exception& e) { return fail(error, e.what()); }
     }
@@ -440,7 +441,7 @@ bool BranchSession::restore(const BranchSessionImage& image, std::string& error)
         VisionLayout positions;
         if (has_table)
             positions = vision_layout(image->running.ids, next_images, session_.max_cells,
-                                      image->logits.size(), geometry_.n_embd, 1024);
+                                      image->logits.size(), geometry_.n_embd, max_image_rows_);
         if (!conversation_checkpoint_validate(image->running, session_, geometry_, error) || !sync(error)) return false;
         state_ = State::failed; // Any partial restore is private and cannot be frozen.
         if (has_table && !install_positions(positions, error)) return false;
@@ -545,7 +546,7 @@ bool BranchSession::load_inputs(const std::string& path, const std::vector<int32
         VisionLayout positions;
         if (has_table)
             positions = vision_layout(expected_ids, next_images, session_.max_cells,
-                                      frontier.size(), geometry_.n_embd, 1024);
+                                      frontier.size(), geometry_.n_embd, max_image_rows_);
         const auto expected_keys = conversation_images(next_images);
         SessionReadLimits limits;
         if (!conversation_session_read_limits(limits, session_, geometry_, nullptr, session_.max_cells, 0, error))

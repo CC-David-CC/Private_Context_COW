@@ -31,12 +31,16 @@ for line in sys.stdin:
     if line.strip()=='QUIT':break
     _,source,target=line.split()
     rows=2000 if mode=='oversized' else 6
+    nx,ny=3,2
+    if mode=='full':
+        rows=4096
+        nx=ny=64
     values=[float('nan') if mode=='nan' else i/32 for i in range(rows*4)]
-    payload=struct.pack('<5i',0x31455653,rows,3,2,4)+struct.pack('<'+'f'*len(values),*values)
+    payload=struct.pack('<5i',0x31455653,rows,nx,ny,4)+struct.pack('<'+'f'*len(values),*values)
     if mode=='truncated':payload=payload[:-1]
     if mode!='missing':Path(target).write_bytes(payload)
     if mode=='stderr-overflow':sys.stderr.write('x'*(1024**2+1));sys.stderr.flush()
-    print('ERR refused' if mode=='error' else 'OK 6 3 2 1',flush=True)
+    print('ERR refused' if mode=='error' else 'OK %d %d %d 1' % (rows,nx,ny),flush=True)
     if mode=='duplicate':print('OK 6 3 2 1',flush=True)
 if mode=='exit':sys.exit(7)
 '''
@@ -55,7 +59,7 @@ class CowNativeVisionEncoderTests(unittest.TestCase):
         self.model.write_text(mode)
         pins={str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.exe,self.projector,self.model)}
         return CowNativeVisionEncoder(executable=self.exe,projector=self.projector,model=self.model,
-            pinned_sha256=pins,width=4,max_rows=1024,threads=1,timeout=options.pop('timeout',2),**options)
+            pinned_sha256=pins,width=4,threads=1,timeout=options.pop('timeout',2),**options)
 
     def run_encoder(self,encoder,**options):
         return encoder.encode(b'trusted normalized bytes',store=self.store,pool=self.pool,disk=self.disk,gpu_id=5,**options)
@@ -66,6 +70,15 @@ class CowNativeVisionEncoderTests(unittest.TestCase):
         self.assertEqual(self.disk.metrics()['reserved_bytes'],0)
         marker=self.root/'started'
         if marker.exists():self.assertFalse(Path('/proc/'+marker.read_text()).exists())
+
+    def test_qwen4_full_output_and_smaller_explicit_limit(self):
+        result = self.run_encoder(self.encoder('full', max_rows=4096))
+        self.assertEqual(result.embedding.rows, 4096)
+        self.assertEqual(result.receipt['output_bytes'], 20 + 4096 * 4 * 4)
+        self.clean()
+        with self.assertRaises((InvalidOperation, IntegrityError)):
+            self.run_encoder(self.encoder('full', max_rows=1024))
+        self.clean()
 
     def test_complete_output_and_process_receipt(self):
         result=self.run_encoder(self.encoder())

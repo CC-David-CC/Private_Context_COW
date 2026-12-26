@@ -45,11 +45,12 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                   const std::vector<int64_t>& initial_tokens, const std::string& output,
                   int64_t decode_steps, const BranchTokenForward& direct, std::string state_contract,
                   QsaState* qwen4_draft, const std::function<uint64_t()>& draft_forward_tokens,
-                  const BranchGreedyWindow& greedy_window, size_t speculative_depth, bool recurrent_graphs, std::string state_format_suffix) {
+                  const BranchGreedyWindow& greedy_window, size_t speculative_depth, bool recurrent_graphs, std::string state_format_suffix,
+                  int64_t max_image_rows) {
     std::string error;
     // Hot handles belong to this process. File imports also check the native
     // state contract after the API validates the model and execution profile.
-    BranchSession session(state, geometry, std::move(state_contract), qwen4_draft);
+    BranchSession session(state, geometry, std::move(state_contract), qwen4_draft, max_image_rows);
     if (!session.bind(error)) { error_reply(error); return 1; }
     Verifier forward;
     // Strata requires capacity for at least two rows even when run() consumes
@@ -151,7 +152,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             std::cout << "{\"status\":\"ok\",\"consumed\":0}" << std::endl;
         } else if (command == "vision_info") {
             const auto plan = vision_layout(session.ids(), session.input_images(), state.max_cells,
-                                            vocabulary, geometry.n_embd, 1024);
+                                            vocabulary, geometry.n_embd, max_image_rows);
             std::cout << "{\"status\":\"ok\",\"vision_protocol\":\"explicit-image-rows-mrope-v3\","
                       << "\"enabled\":" << (strata::kernels::mrope_table() ? "true" : "false")
                       << ",\"consumed\":" << plan.consumed << ",\"rotary_cursor\":" << plan.rotary_cursor
@@ -169,7 +170,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
                 error_reply("load_image requires --vision, state, input metadata and frontier paths"); continue;
             }
             cow_vision::RestoreInput expected;
-            try { expected = cow_vision::restore_metadata(metadata, state.max_cells, vocabulary, geometry.n_embd); }
+            try { expected = cow_vision::restore_metadata(metadata, state.max_cells, vocabulary, geometry.n_embd, max_image_rows); }
             catch (const std::exception& e) { error_reply(e.what()); continue; }
             std::ifstream frontier(logits_path, std::ios::binary | std::ios::ate);
             const auto bytes = static_cast<std::streamsize>(vocabulary)*sizeof(float);
@@ -188,7 +189,7 @@ int branch_driver(const WeightTable& weights, const ModelGeometry& geometry, Ses
             cow_vision::Ingest prepared;
             try {
                 prepared = cow_vision::prepare(manifest, session.ids(), session.input_images(),
-                    state.max_cells, vocabulary, geometry.n_embd);
+                    state.max_cells, vocabulary, geometry.n_embd, max_image_rows);
             } catch (const std::exception& e) { error_reply(e.what()); continue; }
             const auto position = static_cast<int64_t>(session.ids().size());
             request_chunks.clear();

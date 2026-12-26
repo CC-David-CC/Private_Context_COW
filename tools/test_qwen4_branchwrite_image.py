@@ -124,7 +124,7 @@ def main():
     with closing(BranchingModel.load_backend(profile)) as backend, closing(SharedCheckpointPool(2*1024**3)) as host:
         model=BranchingModel(store_dir,backend,profile)
         disk=DiskCheckpointPool(model.store,8*1024**3)
-        artifacts=RetainedImageArtifacts(model.store,host,disk,expected_width=2048,max_rows=1024)
+        artifacts=RetainedImageArtifacts(model.store,host,disk,expected_width=2048,max_rows=4096)
         strict=model.restore_checkpoint(snapshot)
         assert strict['forward_tokens']==0
         expected=digest(model,snapshot)

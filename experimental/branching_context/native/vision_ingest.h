@@ -25,7 +25,7 @@ struct RestoreInput {
 // No embedding files or row pointers exist in this restore transport. Its
 // canonical provenance and full input digest are checked by the Python adapter.
 inline RestoreInput restore_metadata(const std::string& path, int64_t capacity,
-                                     int64_t vocab, int64_t width) {
+                                     int64_t vocab, int64_t width, int64_t max_image_rows = 1024) {
     const auto raw = read_vision_bytes(path, 32 * 1024 * 1024);
     std::istringstream input(std::string(raw.begin(), raw.end()));
     std::string version, extra;
@@ -48,13 +48,13 @@ inline RestoreInput restore_metadata(const std::string& path, int64_t capacity,
         result.placements.push_back(std::move(image));
     }
     if (input >> extra) throw std::invalid_argument("trailing vision restore metadata");
-    (void)vision_layout(result.tokens, result.placements, capacity, vocab, width, 1024);
+    (void)vision_layout(result.tokens, result.placements, capacity, vocab, width, max_image_rows);
     return result;
 }
 
 inline Ingest prepare(const std::string& path, const std::vector<int32_t>& previous,
                       const std::vector<VisionPlacement>& existing,
-                      int64_t capacity, int64_t vocab, int64_t width) {
+                      int64_t capacity, int64_t vocab, int64_t width, int64_t max_image_rows = 1024) {
     // Trusted local pipe manifest; public clients will supply immutable spans,
     // never server paths. The row/payload limits apply before device access.
     const auto raw = read_vision_bytes(path, 32 * 1024 * 1024);
@@ -87,11 +87,11 @@ inline Ingest prepare(const std::string& path, const std::vector<int32_t>& previ
     if (input >> extra) throw std::invalid_argument("trailing vision ingest metadata");
     std::vector<int32_t> all = previous;
     all.insert(all.end(), result.tokens.begin(), result.tokens.end());
-    result.layout = vision_layout(all, result.placements, capacity, vocab, width, 1024);
+    result.layout = vision_layout(all, result.placements, capacity, vocab, width, max_image_rows);
     result.embeddings.reserve(files.size());
     for (size_t i = 0; i < files.size(); ++i) {
         const auto& placement = result.placements[existing.size() + i];
-        auto image = read_vision_sve(files[i], placement.embedding_sha256, width, 1024);
+        auto image = read_vision_sve(files[i], placement.embedding_sha256, width, max_image_rows);
         if (image.rows != placement.rows || image.grid_width != placement.grid_width ||
             image.grid_height != placement.grid_height)
             throw std::invalid_argument("embedding grid differs from input span");

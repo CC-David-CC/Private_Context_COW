@@ -1,5 +1,25 @@
 # PCC interface change record
 
+## Qwen4 per-image token budget
+
+New Qwen4 mixed profiles use up to 4,096 visual tokens per image. The encoder
+can use fewer rows for a small image. The count applies separately to each
+image and shares the context with text and generation. The eight-image limit
+per native request still applies. Other model profiles keep their limits.
+
+Rebuild `strata-branch` and regenerate the Qwen4 profile with `--images`.
+Run `tools/qwen4_vision_artifacts.py` with the existing inputs for the new
+default, or pass `--max-rows 1024` for the earlier budget. The generator accepts
+64 through 4,096. Existing explicit `encoder.json` limits still apply. Keep the
+old build and store together. Use a fresh store for the changed runtime and
+encoder identities, and refresh the BranchWrite execution profile binding.
+
+A full 4,096 × 2,048 FP32 embedding uses 32 MiB plus the 20-byte SVE header.
+Allow separate space for normalization, temporary buffers and model state.
+The CPU fixtures check bounds, payloads and rotary positions. Qualify the
+encoder, GPU memory, latency and restore behavior on the target hardware
+before rollout.
+
 ## Nano graph workspace ownership on CUDA
 
 Rebuild the optional SM120 extension with `bash build_strata.sh --test`.

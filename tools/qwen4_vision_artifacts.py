@@ -28,9 +28,13 @@ def main():
     for name in ('checkpoint', 'llama_source', 'strata_vision', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--threads', type=int, default=8)
+    parser.add_argument('--max-rows', type=int, default=4096,
+                        help='Visual tokens per image, from 64 through 4096 (default 4096)')
     parser.add_argument('--use-gpu', action='store_true')
     parser.add_argument('--video-tools', type=Path, help='Pin ffmpeg and ffprobe for two-frame video inputs')
     args = parser.parse_args()
+    if not 64 <= args.max_rows <= 4096:
+        parser.error('--max-rows must be between 64 and 4096')
     snapshot, llama, encoder = (path.resolve(strict=True) for path in
         (args.checkpoint, args.llama_source, args.strata_vision))
     converter = llama / 'convert_hf_to_gguf.py'
@@ -75,7 +79,7 @@ def main():
     files = {str(path): file_sha(path) for path in inputs}
     settings=dict(schema=1, executable=str(encoder), projector=str(projector),
         encoder_model=str(vocabulary), embedding_width=model.geometry.hidden, pinned_sha256=files,
-        original_bytes_limit=64 * 1024**2, max_rows=1024, min_rows=64,
+        original_bytes_limit=64 * 1024**2, max_rows=args.max_rows, min_rows=64,
         threads=args.threads, use_gpu=args.use_gpu, flash_attn='off')
     if video_tools: settings['video_tools']=str(video_tools)
     write_json(output / 'encoder.json',settings)

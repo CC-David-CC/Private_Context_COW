@@ -175,6 +175,8 @@ struct LoopOptions {
     }
 };
 
+constexpr int64_t qwen4_max_image_rows = 4096;
+
 ModelGeometry execution_geometry(ModelGeometry g, const LoopAdapter* loop) {
     if (loop) g.n_layers += (loop->passes() - 1) * (loop->core_end() - loop->core_start());
     return g;
@@ -217,7 +219,7 @@ public:
         }
         if (vision) {
             auto* positions = static_cast<int32_t*>(buffers_.alloc(sizes_.positions));
-            const auto identity = vision_layout({}, {}, capacity, model.vocabulary(), g.n_embd, 1024);
+            const auto identity = vision_layout({}, {}, capacity, model.vocabulary(), g.n_embd, qwen4_max_image_rows);
             check(cudaMemcpy(positions, identity.positions.data(), sizes_.positions, cudaMemcpyHostToDevice));
             strata::kernels::mrope_table_set(positions);
             resources_.owns_positions = true;
@@ -1132,7 +1134,8 @@ int qwen4_branch(int argc, char** argv) {
                                  return run.forward(tokens, branch.ids().size(), frontier, error, prefill, image_rows, teach);
                              }, state_contract, draft ? &draft->qsa() : nullptr,
                              [&]() { return draft ? draft->forward_tokens() : 0; }, speculate, depth, recurrent_graphs,
-                             loop ? "-dual-coda-" + std::to_string(loop->passes()) + "-" + loop_options.coda : "");
+                             loop ? "-dual-coda-" + std::to_string(loop->passes()) + "-" + loop_options.coda : "",
+                             qwen4_max_image_rows);
     } catch (const std::exception& error) {
         std::cerr << "Qwen4 branch initialization failed: " << error.what() << '\n';
         return 1;

@@ -782,7 +782,7 @@ class StrataBackend:
             raise IntegrityError('Active mixed history is unavailable')
         history = InputHistory(prior.spans+delta.spans)
         validate_boundary(history,capacity=self.profile['execution']['capacity'],
-            vocab=self.vocab_size,width=self.profile['execution']['embedding_width'])
+            vocab=self.vocab_size,execution=self.profile['execution'])
         images = placements(delta)
         if not images:
             return self._consume(lease,delta.native_tokens,'feed')
@@ -1894,7 +1894,7 @@ class StrataBackend:
                     or (isinstance(state,StrataImage) and state.input_identity != history.digest)):
                 raise IntegrityError('Mixed restore requires a matching native image input binding')
             validate_boundary(history,capacity=self.profile['execution']['capacity'],
-                vocab=self.vocab_size,width=self.profile['execution']['embedding_width'])
+                vocab=self.vocab_size,execution=self.profile['execution'])
             if (len(frontier) != self.vocab_size or not all(map(math.isfinite,frontier))
                     or (isinstance(state,bytes) and not state)):
                 raise IntegrityError('Incomplete mixed cold state or frontier')

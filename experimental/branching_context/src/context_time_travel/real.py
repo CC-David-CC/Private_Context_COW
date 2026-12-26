@@ -423,7 +423,7 @@ class BranchingModel:
             if not isinstance(ids,InputHistory):
                 ids = InputHistory([dict(kind='text',tokens=list(ids))])
             validate_boundary(ids,capacity=self.profile['execution']['capacity'],
-                vocab=self.backend.vocab_size,width=self.profile['execution']['embedding_width'])
+                vocab=self.backend.vocab_size,execution=self.profile['execution'])
         else:
             if isinstance(ids,InputHistory):
                 raise InvalidOperation('Pinned execution profile does not support mixed input')
@@ -525,7 +525,7 @@ class BranchingModel:
             if not delta:return snapshot
             history=prior+delta
             validate_boundary(history,capacity=self.profile['execution']['capacity'],
-                vocab=self.backend.vocab_size,width=self.profile['execution']['embedding_width'])
+                vocab=self.backend.vocab_size,execution=self.profile['execution'])
             # Image rows are model input cells, never sampled text. Feeding
             # actual text retains the existing declared controller semantics.
             # Detach once per batch, including after a completed turn where
@@ -590,7 +590,7 @@ class BranchingModel:
             prompt_history = history+ids
             if mixed_delta:
                 validate_boundary(prompt_history,capacity=execution['capacity'],vocab=self.backend.vocab_size,
-                    width=execution['embedding_width'])
+                    execution=execution)
             decoder = controller._validated_state(self.controller(snapshot))
             if decoder.get('schema') == 2:
                 raise InvalidOperation('Use the explicit grammar-first request for this controller')
@@ -736,7 +736,7 @@ class BranchingModel:
             prompt_history = history + ids
             if isinstance(prompt_history,InputHistory):
                 validate_boundary(prompt_history,capacity=execution['capacity'],vocab=self.backend.vocab_size,
-                    width=execution['embedding_width'])
+                    execution=execution)
             # Parser/repetition progress counts actual text, never image pad
             # rows. Native receipts still bind every mixed input cell.
             controller_history=self._text_history(history)
@@ -1495,7 +1495,7 @@ class BranchingModel:
             history = self.history(snapshot)
             if mixed:
                 validate_boundary(history,capacity=execution['capacity'],vocab=self.backend.vocab_size,
-                                  width=execution['embedding_width'])
+                                  execution=execution)
             elif (not history or len(history) > execution['capacity']
                     or any(type(token) is not int or not 0 <= token < self.backend.vocab_size
                            for token in history)):

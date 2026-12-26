@@ -17,6 +17,7 @@ import time
 from context_time_travel.store import IntegrityError, InvalidOperation, _json_bytes, _private_directory
 from context_time_travel.vision_artifacts import _read_file
 from context_time_travel.vision_embeddings import parse_sve
+from context_time_travel.vision_execution import QWEN4_MAX_IMAGE_ROWS
 
 
 def _stamp(path):
@@ -34,7 +35,7 @@ class CowNativeVisionEncoder:
     def __init__(self,*,executable,projector,model,pinned_sha256,width,max_rows=1024,
                  threads=None,flash_attn='on',timeout=120,use_gpu=True,min_rows=None,video_tools=None):
         if (type(width) is not int or not 0<width<2**31 or type(max_rows) is not int
-                or not 0<max_rows<=1024 or flash_attn not in ('on','off','auto')
+                or not 0<max_rows<=QWEN4_MAX_IMAGE_ROWS or flash_attn not in ('on','off','auto')
                 or type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0
                 or type(use_gpu) is not bool
                 or (min_rows is not None and (type(min_rows) is not int or not 0<min_rows<=max_rows))):

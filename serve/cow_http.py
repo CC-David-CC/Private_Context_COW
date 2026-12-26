@@ -128,6 +128,11 @@ def vision_preparer_from_config(store,mixed_renderer,profile,path):
             or config['embedding_width']!=execution.get('embedding_width')):
         raise ValueError('Image producer differs from the supported mixed worker profile')
     from serve.cow_vision import CowImageNormalizer,VIDEO_PROTOCOL
+    from context_time_travel.vision_execution import image_row_limit
+    limit = image_row_limit(execution)
+    rows = config.setdefault('max_rows', limit)
+    if type(rows) is not int or not 0 < rows <= limit:
+        raise ValueError('Image row limit exceeds the selected worker profile')
     from serve.cow_vision_encoder import CowNativeVisionEncoder
     from serve.cow_vision_preparer import CowVisionPreparer
     if (config.get('video_tools') is not None)!=(execution.get('video_protocol')==VIDEO_PROTOCOL):

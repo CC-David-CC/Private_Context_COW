@@ -89,6 +89,14 @@ class VisionLayoutNativeTests(unittest.TestCase):
         self.assertEqual(actual, oracle(ids, images, capacity))
         return actual
 
+    def test_qwen4_full_image_layout_matches_the_position_oracle(self):
+        images = [placement(nx=64, ny=64)]
+        ids = [1, 2] + [PAD]*4096 + [3]
+        self.assertEqual(self.case(ids, images, 4099, max_rows=4096), oracle(ids, images, 4099))
+        self.assertIsInstance(self.case(ids, images, 4099, max_rows=1024), str)
+        larger = [placement(nx=4097, ny=1)]
+        self.assertIsInstance(self.case([1, 2]+[PAD]*4097+[3], larger, 4100, max_rows=4096), str)
+
     def test_vc007_text_empty_and_literal_pad_ids_keep_identity_positions(self):
         for ids in ([], [1, 2, 3], [PAD]*9):
             with self.subTest(ids=ids):
