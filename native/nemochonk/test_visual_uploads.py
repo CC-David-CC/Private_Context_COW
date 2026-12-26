@@ -27,6 +27,18 @@ def payload(tmp_path, value=0.0):
     return encode(path)
 
 
+def test_many_small_grids_are_bounded_by_bytes_and_context(tmp_path):
+    path = tmp_path / "many.npz"
+    tokens = np.array([1, 3] + [10, 13] * 257 + [4], dtype=np.int32)
+    pixels = np.zeros((3, 28, 28), dtype=np.float32)
+    np.savez(path, tokens=tokens, **{f"image_{i}": pixels for i in range(257)})
+    _, data = encode(path)
+    with np.load(decode(data, len(tokens))) as bundle:
+        assert len(bundle.files) == 258
+    with pytest.raises(ValueError):
+        decode(data, len(tokens) - 1)
+
+
 def test_wire_roundtrip_and_storage(tmp_path):
     ids, raw = payload(tmp_path)
     prompts = Prompts(tmp_path / "prompts", 8, 1, 0)

@@ -91,6 +91,23 @@ class CowVisionTextFlowTests(unittest.TestCase):
         self.assertEqual(replay.snapshot.result(5)['tokens'],[])
         self.assertEqual(self.models[-1].backend.stats,before)
 
+    def test_worker_advertises_effective_image_policy(self):
+        from context_time_travel.vision_policy import image_policy
+        policy=self.preparer.image_policy()
+        self.assertEqual(policy,dict(image_policy(),max_tokens_per_image=self.encoder.max_rows))
+        self.assertIsNone(policy['max_images'])
+        self.assertLess(self.encoder.max_rows,image_policy()['max_tokens_per_image'])
+
+    def test_repeated_placements_consume_the_request_budget(self):
+        from unittest.mock import patch
+        before=self.models[-1].backend.stats['forward_tokens']
+        self.messages[0]['content']*=2
+        with patch('serve.cow_vision_preparer.MAX_BODY_BYTES',1):
+            with self.assertRaisesRegex(InvalidOperation,'byte budget'):
+                self.prepare()
+        self.assertEqual(self.models[-1].backend.stats['forward_tokens'],before)
+        self.assertEqual(len(self.encoder.calls),0)
+
     def test_prepare_answer_and_workspace_keep_image_history(self):
         root=self.prepare();before=self.models[-1].backend.stats['forward_tokens']
         request=self.text.answer('main',1,'answer',2);request.durable.result(5)

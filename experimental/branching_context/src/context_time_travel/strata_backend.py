@@ -786,8 +786,6 @@ class StrataBackend:
         images = placements(delta)
         if not images:
             return self._consume(lease,delta.native_tokens,'feed')
-        if len(images)>8:
-            raise InvalidOperation('One native request supports at most eight images')
         payloads = []
         for span in delta.spans:
             if span['kind'] != 'image': continue

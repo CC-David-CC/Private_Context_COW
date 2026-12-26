@@ -26,7 +26,7 @@ def fixture_parts(fixture_path, originals):
         raise ValueError('Unknown fixture transport')
     consumed, count, images = map(int, header[1:])
     tokens = list(map(int, lines[1].split()))
-    if (consumed != 0 or not 1 <= images <= 8 or len(lines) != images+2
+    if (consumed != 0 or not 1 <= images <= count or len(lines) != images+2
             or len(tokens) != count or tokens != fixture['input_tokens'] or len(originals) != images):
         raise ValueError('Fixture token, image or manifest extent mismatch')
     expected = fixture.get('images', [dict(embedding=fixture.get('embedding'))])

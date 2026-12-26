@@ -1194,7 +1194,6 @@ class ContextCoordinator:
                     count=len(images) if count_images is None else count_images(ids)
                     if type(count) is not int or not 0<=count<=len(images) or bool(count)!=bool(images):
                         raise InvalidOperation('Invalid image placement count')
-                    if count>8:raise InvalidOperation('A request supports at most eight new images')
                 if images and (type(artifacts) is not ImageArtifacts
                         or artifacts.store.root.resolve()!=self.store.root.resolve()
                         or artifacts.ram is not self.pool or artifacts.disk is not self.disk):
@@ -1816,10 +1815,12 @@ class ContextCoordinator:
             tokenizer_fastokens=feature(False))
         if native and all(n is not None and n.get('speculative_depth', 0) > 0 for n in native):
             features['greedy_mtp']=feature(True,qualification='experimental')
-        return dict(workers=workers,features=features,limits=dict(
-            ram_cache_bytes=self.config.ram_bytes,disk_cache_bytes=self.config.disk_bytes,
-            minimum_available_ram_bytes=self.config.min_available_bytes),
-            scheduling=self.config.scheduling)
+        limits=dict(ram_cache_bytes=self.config.ram_bytes,disk_cache_bytes=self.config.disk_bytes,
+                    minimum_available_ram_bytes=self.config.min_available_bytes)
+        describe=getattr(self._input_preparer,'image_policy',None)
+        if features['images']['enabled'] and callable(describe):
+            limits['image_policy']=describe()
+        return dict(workers=workers,features=features,limits=limits,scheduling=self.config.scheduling)
 
     def export_checkpoint(self,snapshot,model_contract_id,execution_profile_id):
         """Export only an existing derived disk image; no native worker lease."""

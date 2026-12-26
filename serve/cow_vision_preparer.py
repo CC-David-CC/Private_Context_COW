@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from context_time_travel.store import IntegrityError, InvalidOperation, _json_bytes, _private_directory
 from context_time_travel.vision_artifacts import ImageArtifacts, RetainedImageArtifacts
+from context_time_travel.vision_policy import ImageBudget, MAX_BODY_BYTES, image_policy
 from .cow_vision import VIDEO_PROTOCOL, media_display, media_placements, normalize_video
 
 
@@ -54,6 +55,15 @@ class CowVisionPreparer:
         self.identity=hashlib.sha256(_json_bytes(dict(schema='cow-image-root-preparer-v1',
             implementation_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             producer=self.encoder_profile_id,renderer=renderer.renderer_id))).hexdigest()
+
+    def image_policy(self):
+        policy=image_policy()
+        # A qualified profile or deployment may narrow the shared ceilings.
+        for key,limit in [('max_image_bytes',self.normalizer.max_bytes),
+                          ('max_image_pixels',self.normalizer.max_pixels),
+                          ('max_tokens_per_image',self.encoder.max_rows)]:
+            policy[key]=min(policy[key],limit)
+        return policy
 
     def artifacts(self,pool,disk):
         return ImageArtifacts(self.store,pool,disk,encoder_profile_id=self.encoder_profile_id,
@@ -144,9 +154,14 @@ class CowVisionPreparer:
         artifacts=self.artifacts(pool,disk)
         placements=media_placements(request['messages'])
         with ExitStack() as held:
-            grants=tuple((kind,held.enter_context(artifacts.lease_uploaded(request['namespace_id'],identity)))
-                         for kind,identity in placements)
-            yield _AdmittedImages(hashlib.sha256(_json_bytes(request)).hexdigest(),artifacts,grants)
+            grants=[];size=0
+            for kind,identity in placements:
+                grant=held.enter_context(artifacts.lease_uploaded(request['namespace_id'],identity))
+                size+=4*((grant['bytes']+2)//3) if kind=='image' else grant['bytes']
+                if size>MAX_BODY_BYTES:
+                    raise InvalidOperation('Media exceed the request byte budget')
+                grants.append((kind,grant))
+            yield _AdmittedImages(hashlib.sha256(_json_bytes(request)).hexdigest(),artifacts,tuple(grants))
 
     @contextmanager
     def prepare(self,model,request,*,pool,disk,cancelled=None,admission=None,source_snapshot=None):
@@ -172,12 +187,19 @@ class CowVisionPreparer:
             raise InvalidOperation('Root preparation cannot consume an existing source')
         artifacts=admission.artifacts;images=[];encodings=[];sources=[]
         pads=self.renderer.pad_tokens()
+        budget=ImageBudget()
+        room=execution['capacity']-(len(source_history) if request['schema']==2 else 0)
+        if len(admission.grants)>room:
+            raise InvalidOperation('Media cannot fit in the remaining context')
         with ExitStack() as held:
             for kind,grant in admission.grants:
                 if cancelled is not None and cancelled():raise CancelledError('Image preparation cancelled')
                 with pool.reserve(self._normalization_budget(grant['bytes'],kind)):
                     original=artifacts._original(grant['image_id'])
                     normalized=self._normalize(original,kind,disk)
+                    if kind=='image':
+                        try:budget.add(len(original),normalized.width,normalized.height)
+                        except ValueError as error:raise InvalidOperation(str(error)) from None
                     held.enter_context(pool.reserve(len(original)+len(normalized.payload)))
                 def encode(raw):
                     result=self._encode(model,raw,kind,pool,disk,cancelled)
@@ -185,6 +207,9 @@ class CowVisionPreparer:
                     return result.embedding.payload
                 item=held.enter_context(artifacts.prepare(original=original,normalized=normalized.payload,
                     encode=encode,pad_token_id=pads[kind]))
+                room-=item.embedding.rows
+                if room<0:
+                    raise InvalidOperation('Visual rows exceed the remaining context')
                 images.append(item.span);sources.append(dict(original_sha256=item.span['original_sha256'],
                     embedding_sha256=item.embedding.sha256,rows=item.embedding.rows,source=item.source))
                 if kind=='video':sources[-1]['media_type']='video/mp4'

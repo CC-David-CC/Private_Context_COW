@@ -20,7 +20,9 @@ Use the existing `upload-image --namespace-id ID --file LOCAL_IMAGE` first, then
 `prepare --namespace-id ID --branch NAME --parts-file PARTS --operation-id OP`.
 Configure the authenticated URL/API key as usual. Local paths are read by the
 client and never sent as server file requests. Uploaded IDs are exact lowercase
-SHA256 values. Input order is preserved and at most eight images are accepted.
+SHA256 values. Input order is preserved. Each placement counts against the
+[request budgets](../../../docs/PCC-INTERFACE-CHANGELOG.md#image-admission-policy-v1),
+including a repeated reference to the same upload.
 URLs and malformed/mixed reference objects reject before preparation.
 
 2026-10-17 executed evidence: three new reference tests plus affected CLI/image

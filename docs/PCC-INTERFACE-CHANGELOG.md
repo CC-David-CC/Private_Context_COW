@@ -1,11 +1,30 @@
 # PCC interface change record
 
+## Image admission policy v1
+
+PCC owns the [shared policy](../experimental/branching_context/src/context_time_travel/vision_policy.py).
+Ship this dependency-free module with each gateway and worker adapter. On
+the mixed COW route, read `GET /cow/capabilities` and use
+`limits.image_policy` when present. A selected normalizer or encoder can
+lower the advertised byte, pixel or visual-token ceiling. An older service
+can omit this field and still enforce its own limits.
+
+`max_images: null` removes the fixed count for still images. Every placement,
+including a repeated upload ID, consumes budget. The defaults allow PNG or
+JPEG up to 16 MiB and 16 million pixels per file. A request allows 128 MiB
+of base64 payload, 128 million source pixels and 512 MiB of decoded storage
+charged as RGBA with each dimension rounded up to a multiple of 32. A
+gateway may also count the surrounding JSON toward its body cap. Namespace,
+control-message and store limits remain separate. The bounded video path
+keeps its existing limit. Rebuild native readers before enabling the new
+policy. A catalog check alone cannot verify the loaded reader.
+
 ## Qwen4 per-image token budget
 
-New Qwen4 mixed profiles use up to 4,096 visual tokens per image. The encoder
-can use fewer rows for a small image. The count applies separately to each
-image and shares the context with text and generation. The eight-image limit
-per native request still applies. Other model profiles keep their limits.
+The common ceiling is 4,096 visual tokens per image. A small image may use
+fewer. Each model constructs its own grid and separators. The actual prompt
+and requested output must fit together. Existing narrower profiles retain
+their qualified limits.
 
 Rebuild `strata-branch` and regenerate the Qwen4 profile with `--images`.
 Run `tools/qwen4_vision_artifacts.py` with the existing inputs for the new

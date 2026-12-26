@@ -16,6 +16,7 @@ import zlib
 
 from context_time_travel.input_spans import InputHistory, canonical_inputs
 from context_time_travel.store import InvalidOperation, _json_bytes
+from context_time_travel.vision_policy import MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS
 
 
 def _sha(raw):return hashlib.sha256(raw).hexdigest()
@@ -51,9 +52,9 @@ class CowImageNormalizer:
     Pillow is mandatory here even for PNG/JPEG: accepting a magic prefix alone
     cannot enforce decoded dimensions, animation or truncation limits.
     """
-    def __init__(self,*,max_bytes=16*1024**2,max_pixels=16_000_000):
-        if (type(max_bytes) is not int or not 0<max_bytes<=16*1024**2
-                or type(max_pixels) is not int or not 0<max_pixels<=16_000_000):
+    def __init__(self,*,max_bytes=MAX_IMAGE_BYTES,max_pixels=MAX_IMAGE_PIXELS):
+        if (type(max_bytes) is not int or not 0<max_bytes<=MAX_IMAGE_BYTES
+                or type(max_pixels) is not int or not 0<max_pixels<=MAX_IMAGE_PIXELS):
             raise ValueError('Invalid image byte/pixel limit')
         import PIL
         from PIL import Image
@@ -145,7 +146,7 @@ class CowVisionPromptEncoder:
     def validate(self,messages):
         if not isinstance(messages,(list,tuple)) or not messages:
             raise InvalidOperation('Mixed messages must be a nonempty list')
-        clean=[];images=0
+        clean=[];videos=0
         for message in messages:
             if (type(message) is not dict or set(message)!={'role','content'}
                     or message['role'] not in ('system','user','assistant')):
@@ -167,8 +168,10 @@ class CowVisionPromptEncoder:
                         or type(part[key]) is not str or not re.fullmatch('[0-9a-f]{64}',part[key])):
                     raise InvalidOperation('Unsupported mixed part or media identity')
                 if message['role']=='system':raise InvalidOperation('System messages cannot contain media')
-                images+=1;parts.append(dict(part))
-                if images>8:raise InvalidOperation('At most eight media placements are supported')
+                if kind=='video':
+                    videos+=1
+                    if videos>8:raise InvalidOperation('At most eight video placements are supported')
+                parts.append(dict(part))
             clean.append(dict(role=message['role'],content=parts))
         return clean
 

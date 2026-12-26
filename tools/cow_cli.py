@@ -744,30 +744,35 @@ def _image_messages(client,args,*,namespace_id=None):
         if not images:return [dict(role='user',content=args.text)]
         parts=[dict(type='image',file=path) for path in images]+[dict(type='text',text=args.text)]
         parent=Path.cwd()
-    if not isinstance(parts,list) or not 0<len(parts)<=256:
-        raise ClientError('ordered parts must be a nonempty list of at most 256 entries')
-    count=0;resolved=[]
+    if not isinstance(parts,list) or not parts:
+        raise ClientError('ordered parts must be a nonempty list')
+    resolved=[]
     # Validate the complete structure before reading or uploading any image.
     for part in parts:
         if not isinstance(part,dict):raise ClientError('invalid ordered part')
         if set(part)=={'type','text'} and part['type']=='text' and isinstance(part['text'],str):
             resolved.append(dict(part))
         elif set(part)=={'type','file'} and part['type']=='image' and isinstance(part['file'],str) and part['file']:
-            count+=1;resolved.append(dict(part))
+            resolved.append(dict(part))
         elif (set(part)=={'type','image_id'} and part['type']=='image'
                 and type(part['image_id']) is str and re.fullmatch('[0-9a-f]{64}',part['image_id'])):
             # Already-uploaded immutable bytes; possession of the digest grants
             # no authority. The server still requires this namespace's upload
             # grant, expiry and retained-original checks before model work.
-            count+=1;resolved.append(dict(part))
+            resolved.append(dict(part))
         else:raise ClientError('parts use text, local image files or uploaded image IDs; URLs are not server inputs')
-    if count>8:raise ClientError('at most eight images are supported per request')
+    # Validate all local files before uploading. Keep only their digests so
+    # the standalone CLI never accumulates the whole request in memory.
     for part in resolved:
-        if part['type']=='image' and 'file' in part:part['raw']=_image_bytes(parent/part.pop('file'))
+        if part['type']=='image' and 'file' in part:
+            part['digest']=hashlib.sha256(_image_bytes(parent/part['file'])).digest()
     for part in resolved:
-        if part['type']=='image' and 'raw' in part:
+        if part['type']=='image' and 'file' in part:
+            raw=_image_bytes(parent/part.pop('file'))
+            if hashlib.sha256(raw).digest()!=part.pop('digest'):
+                raise ClientError('local image changed during validation')
             namespace=namespace_id if namespace_id is not None else args.namespace_id
-            part['image_id']=client.upload_image(namespace,part.pop('raw'))['image_id']
+            part['image_id']=client.upload_image(namespace,raw)['image_id']
     return [dict(role='user',content=resolved)]
 
 
@@ -1347,11 +1352,11 @@ def parser():
         p=subs.add_parser(name);p.add_argument('--branch',required=True);p.add_argument('--namespace-id',required=True)
         inputs=p.add_mutually_exclusive_group(required=True)
         inputs.add_argument('--text');inputs.add_argument('--parts-file',help='ordered JSON text/local-image/uploaded-ID parts; local paths are relative to this file and IDs require this namespace upload grant')
-        p.add_argument('--image',action='append',help='local PNG/JPEG before the text; repeat up to eight times')
+        p.add_argument('--image',action='append',help='local PNG/JPEG before the text; repeat within the context and byte budgets')
         p.add_argument('--operation-id')
     p=subs.add_parser('ask');p.add_argument('--branch',required=True)
     inputs=p.add_mutually_exclusive_group(required=True);inputs.add_argument('--text');inputs.add_argument('--parts-file')
-    p.add_argument('--image',action='append',help='local PNG/JPEG before the question; repeat up to eight times')
+    p.add_argument('--image',action='append',help='local PNG/JPEG before the question; repeat within the context and byte budgets')
     p.add_argument('--seed',type=nonnegative_int,help='deterministic unsigned 64-bit generation seed')
     p.add_argument('--revision',type=nonnegative_int,
                    help='expected branch revision; refuse a stale head and send this exact revision for server CAS')
@@ -1366,7 +1371,7 @@ def parser():
     grammar_commands.append(p)
     p=subs.add_parser('append-user');p.add_argument('--branch',required=True)
     inputs=p.add_mutually_exclusive_group(required=True);inputs.add_argument('--text');inputs.add_argument('--parts-file')
-    p.add_argument('--image',action='append',help='local PNG/JPEG before the question; repeat up to eight times')
+    p.add_argument('--image',action='append',help='local PNG/JPEG before the question; repeat within the context and byte budgets')
     p.add_argument('--seed',type=nonnegative_int,help='deterministic unsigned 64-bit generation seed')
     p.add_argument('--revision',type=nonnegative_int,help='expected branch revision for server CAS')
     sampled_commands.append(p)

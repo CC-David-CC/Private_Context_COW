@@ -14,6 +14,7 @@ from context_time_travel.coordinator import ContextCoordinator
 from context_time_travel.input_spans import InputHistory
 from context_time_travel.store import InvalidOperation
 from context_time_travel.vision_artifacts import ImageArtifacts
+from context_time_travel.vision_policy import ImageBudget
 from serve.cow_adapter import CowAdapter
 from serve.cow_http import make_server
 from serve.cow_vision import CowImageNormalizer
@@ -113,10 +114,11 @@ class Turns:
 
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
-        if not isinstance(content, list) or not 1 <= len(content) <= 17:
+        if not isinstance(content, list) or not content:
             raise InvalidOperation("expected text or ordered image and text parts")
         chunks = []
         originals = []
+        budget = ImageBudget()
         for part in content:
             if not isinstance(part, dict):
                 raise InvalidOperation("invalid input part")
@@ -129,7 +131,6 @@ class Turns:
             elif (
                 set(part) == {"type", "image_id"}
                 and part["type"] == "image"
-                and len(originals) < 8
             ):
                 image_id = part["image_id"]
                 held.enter_context(
@@ -137,6 +138,10 @@ class Turns:
                 )
                 raw = self.artifacts._original(image_id)
                 normalized = self.normalizer.normalize(raw)
+                try:
+                    budget.add(len(raw), normalized.width, normalized.height)
+                except ValueError as exc:
+                    raise InvalidOperation(str(exc)) from exc
                 with Image.open(io.BytesIO(normalized.payload)) as im:
                     chunks.append(ImageChunk(image=im.copy()))
                 originals.append(raw)

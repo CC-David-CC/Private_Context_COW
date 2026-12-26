@@ -168,9 +168,17 @@ class VisionDeltaCoordinatorTests(unittest.TestCase):
         self.assertFalse((self.flow.store.root/'pool-operations/foreign-pool.json').exists())
         self.assertEqual(self.flow.models[-1].backend.stats['forward_tokens'],before)
 
-    def test_invalid_geometry_and_image_count_reject_before_intent(self):
+    def test_many_small_placements_keep_order_and_exact_work(self):
+        delta=InputHistory([span for _ in range(9) for span in self.delta.spans])
+        event=self.submit('many',delta=delta)
+        event.durable.result(5)
+        answer=event.snapshot.result(5)
+        self.assertEqual(answer['counter_deltas']['forward_tokens'],len(delta)+2)
+        self.assertEqual(self.flow.tokens.history('main'),self.prior+delta+tuple(answer['tokens']))
+
+    def test_invalid_geometry_and_oversize_history_reject_before_intent(self):
         bad=copy.deepcopy(self.delta.spans);bad[1].update(width=5,embedding_bytes=20+self.span['rows']*5*4)
-        many=[span for _ in range(9) for span in self.delta.spans]
+        many=[span for _ in range(2048//len(self.delta)+1) for span in self.delta.spans]
         before=self.flow.models[-1].backend.stats['forward_tokens']
         for name,delta in (('wrong-width',InputHistory(bad)),('too-many',InputHistory(many))):
             with self.subTest(name=name),self.assertRaises(InvalidOperation):self.submit(name,delta=delta)

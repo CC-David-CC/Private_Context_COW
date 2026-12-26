@@ -1,0 +1,47 @@
+{
+  "base": "0c87f776177348345c08faff9c840d56bd05702c",
+  "invariant": "Ordered image placements share resource limits. Deduplicating upload bytes must not waive admission or change consumed history.",
+  "backend": "Linux x86_64 CPU fixtures, Python 3.14.4, deterministic inputs, no model weights",
+  "red": "Two of 29 tests errored at the old count check, including test_many_small_placements_keep_order_and_exact_work.",
+  "checks": [
+    {
+      "command": "python -B -m unittest discover -s serve -t . -p 'test_cow_vision*.py'",
+      "passed": 150
+    },
+    {
+      "command": "python -B -m unittest tools.test_cow_cli_images tools.test_cow_cli_image_references tools.test_cow_cli_image_suffixes tools.test_cow_server_vision test_vision_delta_coordinator test_vision_execution test_vision_input_delta test_vision_native_binding test_vision_api_binding",
+      "passed": 72
+    },
+    {
+      "command": "cd experimental/branching_context && python scripts/verify.py --gate G0 --no-write --quiet",
+      "passed": 58
+    }
+  ],
+  "results": [
+    "Nine ordered mixed deltas match the explicit input history. Forward work is the new positions plus two output tokens.",
+    "Invalid geometry and capacity reject before new forwards. A repeated image over budget triggers zero encoder calls.",
+    "257 tiny placements fit the policy. A changed per-image ceiling fails the catalog check."
+  ],
+  "blocked": "G1 failed setup with CTT_PROFILE unset, 0 of 27 required cases run. G2 through G5 unassessed. No numerical, GPU residency or performance qualification from these tests.",
+  "sha256": {
+    "experimental/branching_context/native/vision_ingest.h": "d52011072302dba34e3b693b9dca8ce6fa694512147d18c1ee46db119044310c",
+    "experimental/branching_context/scripts/vision_fixture.py": "7d7898f4c56f75be90526f1deb53fe08141fa235a7c00d49b6b1d64c779b3053",
+    "experimental/branching_context/src/context_time_travel/coordinator.py": "a2cc23ad280a19e6335b5e233dcfe9b81aefcf2a6a83b9515b346197ccde5004",
+    "experimental/branching_context/src/context_time_travel/strata_backend.py": "a15e4c01d35e8dc698c934ebabfdee761bb9bd1deb5e2053c9cf648dd4e07bbe",
+    "experimental/branching_context/src/context_time_travel/vision_execution.py": "932b6f00f26f303850d2892cd8d10ed01a09513b043fa4afd939c76a743ca66b",
+    "experimental/branching_context/src/context_time_travel/vision_policy.py": "d5c4cd9244ad69d3c8686a443dcaf2c4caea50b3595e71cb63c9858c6485cb6e",
+    "experimental/branching_context/tests/implementation/test_vision_delta_coordinator.py": "f8cf792fb805d3bdfaed72db596e3a75fcaffc385fe5773943c6e4b6f9a24377",
+    "native/nemochonk/conversation.py": "7721d9daaa7b883428c92d960b66123e526665284f9d43651850215295ab1bcd",
+    "native/nemochonk/mixed_nano.py": "87b5eb8556dc3cd3284b4fe857d1da5f9a97c5c6334be21f7e84a4aaf0c33909",
+    "native/nemochonk/test_visual_uploads.py": "17291567843c6bba72838eeb249c20b6a5b8ad52272a2434187cbfe8a54dda3e",
+    "native/nemochonk/visual_wire.py": "a57d532863a3b24b30eb758c6d59603997b3254d2f7bd2f848e943c791f1a001",
+    "serve/cow_vision.py": "698c979e7f603471750a52e9c7cfbfa7e303822bc0cbf7a9a785b07848284331",
+    "serve/cow_vision_preparer.py": "3aaa645bb081643c8363f49d2471cc21296f7ab5abf56e9d424adec4380dd6dc",
+    "serve/test_cow_vision.py": "818dce30e450e6550a90c72374dc4672c924d33ec10d278024f1d30a69c9f27c",
+    "serve/test_cow_vision_policy.py": "614ed488a17252e5046f7e53110cc975db61b25b2be1032863b2946547a5c54e",
+    "serve/test_cow_vision_text_flow.py": "098f70f8370d3f45336854b9092d5e9d5f80a1c873075acf44ab4d6bb8d71be3",
+    "tools/cow_cli.py": "2db7cac2748dc1c3f33b6fbf6f0f941491364247ff01bd30a51cd4dc9e673d61",
+    "tools/qwen4_vision_artifacts.py": "795225e38b6e926ade58ab10b4290a7c4088333052d366c37794e75089013b01",
+    "tools/test_cow_cli_images.py": "365387fe01ec37586ec010d29f4b1543956822b14b4cbd0a130d77257aff2f78"
+  }
+}

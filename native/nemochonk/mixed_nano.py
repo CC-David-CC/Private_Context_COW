@@ -181,8 +181,9 @@ class MixedBackend(Backend):
     def consume_inputs(self, lease, spans, *, embeddings):
         self._check(lease)
         delta = InputHistory(spans)
-        if self.input_image_count(delta) > 8:
-            raise InvalidOperation("at most eight images per turn")
+        self.input_image_count(delta)  # validate complete row groups and separators
+        if len(delta) > lease.model.capacity - lease.model.position:
+            raise InvalidOperation("mixed input exceeds the remaining context")
         positions, rows = [], []
         start = lease.model.position
         pos = start

@@ -83,7 +83,7 @@ class CowCliImagesTests(unittest.TestCase):
     def test_invalid_parts_or_oversized_file_fail_before_upload(self):
         before=self.fixture.inventory();parts=self.folder/'bad.json'
         for value in ([dict(type='image',url='https://example.com/x')],
-                      [dict(type='image',file=str(self.image))]*9):
+                      [dict(type='image',file=str(self.image))]*9+[dict(type='image',file=str(self.folder/'missing.png'))]):
             parts.write_text(json.dumps(value))
             code,_,_=self.cli('prepare','--namespace-id',self.flow.namespace,'--branch','main','--parts-file',str(parts))
             self.assertEqual(code,2);self.assertEqual(self.fixture.inventory(),before)
@@ -91,6 +91,13 @@ class CowCliImagesTests(unittest.TestCase):
         with huge.open('wb') as stream:stream.truncate(16*1024**2+1)
         code,_,_=self.cli('upload-image','--namespace-id',self.flow.namespace,'--file',str(huge))
         self.assertEqual(code,2);self.assertEqual(self.fixture.inventory(),before)
+
+    def test_nine_placements_reach_the_same_context(self):
+        args=['--image',str(self.image)]*9
+        code,_,error=self.cli('context','--namespace-id',self.flow.namespace,'--branch','main',
+                              '--text','Diagram.',*args,'--operation-id','many-context')
+        self.assertEqual(code,0,error)
+        self.assertEqual(len(self.flow.workspace.history('main')['image_inputs']),9)
 
     def test_actual_cli_subprocess_upload(self):
         completed=subprocess.run([sys.executable,'-B','-m','tools.cow_cli','--url',self.url,

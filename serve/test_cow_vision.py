@@ -111,13 +111,20 @@ class CowVisionPromptEncoderTests(unittest.TestCase):
             with self.subTest(images=images),self.assertRaises(InvalidOperation):
                 self.renderer.encode(self.messages(),images,add_generation_prompt=True)
 
-    def test_urls_paths_unknown_parts_roles_and_excess_images_reject(self):
+    def test_urls_paths_unknown_parts_and_invalid_roles_reject(self):
         bad=[dict(type='image',image_id='/etc/passwd'),dict(type='image_url',url='https://example.test/x'),
              dict(type='video',image_id='a'*64),dict(type='text',text='ok',extra=True)]
         for part in bad:
             with self.subTest(part=part),self.assertRaises(InvalidOperation):self.renderer.validate(self.messages([part]))
         with self.assertRaises(InvalidOperation):self.renderer.validate([dict(role='tool',content='no')])
-        with self.assertRaises(InvalidOperation):self.renderer.validate(self.messages([dict(type='image',image_id='a'*64)]*9))
+
+    def test_ordered_placements_are_bounded_by_resources(self):
+        messages=self.messages([dict(type='image',image_id='a'*64)]*257)
+        self.assertEqual(self.renderer.validate(messages),messages)
+        history=self.renderer.encode(messages,[self.image()]*257,add_generation_prompt=True)
+        self.assertEqual(history.native_tokens.count(self.pad),257*6)
+        with self.assertRaises(InvalidOperation):
+            self.renderer.encode(messages,[self.image()]*256,add_generation_prompt=True)
 
     def test_no_image_text_tokens_are_unchanged(self):
         messages=[dict(role='user',content='plain <|im_end|> text')]

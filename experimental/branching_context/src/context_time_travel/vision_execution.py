@@ -4,6 +4,7 @@ import struct
 
 from .input_spans import InputHistory
 from .store import InvalidOperation
+from .vision_policy import MAX_IMAGE_TOKENS as QWEN4_MAX_IMAGE_ROWS
 
 
 VISION_PROTOCOL = 'explicit-image-rows-mrope-v3'
@@ -51,9 +52,6 @@ def input_binding(history):
     positional = hashlib.sha256(b'COW-MROPE-v1\0'+struct.pack('<QQ',len(ids),cursor)+positions)
     return dict(native_input_sha256=native.hexdigest(), position_sha256=positional.hexdigest(),
                 rotary_cursor=cursor)
-
-
-QWEN4_MAX_IMAGE_ROWS = 4096
 
 
 def image_row_limit(execution):

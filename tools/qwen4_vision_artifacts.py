@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experimental/branching_context/src'))
+from context_time_travel.vision_policy import MAX_IMAGE_TOKENS
+
 from qwen4_checkpoint import Qwen4Checkpoint
 from qwen4_profile import file_sha, write_json
 
@@ -28,13 +31,13 @@ def main():
     for name in ('checkpoint', 'llama_source', 'strata_vision', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--threads', type=int, default=8)
-    parser.add_argument('--max-rows', type=int, default=4096,
-                        help='Visual tokens per image, from 64 through 4096 (default 4096)')
+    parser.add_argument('--max-rows', type=int, default=MAX_IMAGE_TOKENS,
+                        help=f'Visual tokens per image, from 64 through {MAX_IMAGE_TOKENS} (default %(default)s)')
     parser.add_argument('--use-gpu', action='store_true')
     parser.add_argument('--video-tools', type=Path, help='Pin ffmpeg and ffprobe for two-frame video inputs')
     args = parser.parse_args()
-    if not 64 <= args.max_rows <= 4096:
-        parser.error('--max-rows must be between 64 and 4096')
+    if not 64 <= args.max_rows <= MAX_IMAGE_TOKENS:
+        parser.error(f'--max-rows must be between 64 and {MAX_IMAGE_TOKENS}')
     snapshot, llama, encoder = (path.resolve(strict=True) for path in
         (args.checkpoint, args.llama_source, args.strata_vision))
     converter = llama / 'convert_hf_to_gguf.py'

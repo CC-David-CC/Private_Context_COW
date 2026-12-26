@@ -63,7 +63,7 @@ inline Ingest prepare(const std::string& path, const std::vector<int32_t>& previ
     int64_t consumed = -1, count = -1, images = -1;
     if (!(input >> version >> consumed >> count >> images) || version != "COW_VISION_INPUT_V1" ||
         consumed != static_cast<int64_t>(previous.size()) || count <= 0 ||
-        count > capacity - consumed || images <= 0 || images > 8)
+        count > capacity - consumed || images <= 0 || images > count)
         throw std::invalid_argument("vision ingest manifest boundary or count mismatch");
     Ingest result;
     result.tokens.reserve(static_cast<size_t>(count));

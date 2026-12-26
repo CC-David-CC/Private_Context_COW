@@ -39,7 +39,7 @@ def decode(data, capacity):
     if not 12 <= len(data) <= MAX_BYTES:
         raise ValueError("invalid image payload length")
     magic, n, count = struct.unpack_from("<4sII", data)
-    if magic != b"NVP1" or not 2 <= n <= capacity or not 1 <= count <= 32:
+    if magic != b"NVP1" or not 2 <= n <= capacity or not 1 <= count <= n:
         raise ValueError("invalid image payload header")
     arrays = {"tokens": np.frombuffer(data, "<i4", n, 12)}
     pos = 12 + 4 * n

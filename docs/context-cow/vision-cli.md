@@ -479,8 +479,10 @@ frontiers matched independent references exactly. Answers stopped at two tokens
 against an eight-token limit. This is a correctness example, not a speed or
 long-context qualification. See [the client-suffix evidence](../../experimental/branching_context/evidence/VISION-SUFFIX-CLI-2026-10-17.json).
 
-- PNG/JPEG only: up to eight images, 16 MiB and 16 million decoded pixels per
-  image, with a qualified encoder cap of 1,024 rows per image.
+- Read [image policy v1](../PCC-INTERFACE-CHANGELOG.md#image-admission-policy-v1)
+  and the selected worker's `limits.image_policy`. PNG and JPEG placements
+  share the byte, pixel, memory and context budgets. The Q4 example uses
+  1,024 rows per image. New Qwen4 profiles allow up to 4,096.
 - New images in first and later questions require an existing mixed context.
   Adding the first image to a legacy text-only root is not supported yet.
 - Greedy and temperature/Min-P/Top-K/Top-P image continuation, optional named

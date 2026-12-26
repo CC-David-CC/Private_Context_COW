@@ -441,8 +441,9 @@ branch receipt on the next turn. The example assumes completed answers
 and no intervening writes. A fork has its own revision. If the answer
 ends at the token limit, use `--conversation --resume --revision N`
 without a question or images to continue it before adding new input.
-Repeat `--image` to send up to eight still PNG or JPEG images on a turn,
-each at most 16 MiB and 16 million decoded pixels. The original image
+Repeat `--image` to send still PNG or JPEG images within the shared
+[request budgets](../../docs/PCC-INTERFACE-CHANGELOG.md#image-admission-policy-v1).
+Each image can use up to 16 MiB and 16 million decoded pixels. The original image
 budget is 512 MiB per conversation store. Keep the entire store private.
 
 The client creates one canonical BOS root, then submits only new input on
