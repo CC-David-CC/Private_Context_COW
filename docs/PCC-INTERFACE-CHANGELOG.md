@@ -352,6 +352,16 @@ It adds a single-sequence greedy token worker for the existing PCC HTTP transpor
 with optional three-token verification and a 32,768-token capacity. The worker
 retains hybrid state in a profile-specific format. Existing installation defaults,
 registries and request schemas are unchanged. [Build and tests](../native/nemochonk/README.md)
+## Optional Q4 side preparation, version 1
+
+A staged serial worker can expose private `/internal/pcc-prefix` and
+`/internal/pcc-prefix/export` routes. The first accepts a signed metered
+terminal preparation. The second sends a range file for the authenticated
+order. Successful v2 meter receipts may now contain `side_proof` with
+base, shared and question lengths, a checkpoint digest, and either a
+preparation descriptor or a reference to the posted transfer. Ordinary
+orders omit this field. See [setup and verification](../native/qwen4_q4/checkpoint_sharing/README.md#metered-instruction-preparation).
+
 ## Optional Q4 worker usage receipts
 
 A metered request requires a request-bound spending authorization before model execution. The worker reports the prefix actually reused from the processor, host memory or disk, newly evaluated input, and accepted output. A local SQLite outbox retains each receipt until the authenticated gateway acknowledges it. Repeated receipt delivery uses the same execution ID. An interrupted process reports its last durable counters. A request with ambiguous counters goes to accounting review.

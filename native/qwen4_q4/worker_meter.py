@@ -353,6 +353,8 @@ class PaidMeter(Meter):
             proof = self._append_proof
             receipt["append_only"] = proof
             receipt["counters"]["accepted"] = proof["tail"] + sum(s["kept"] for s in proof["steps"])
+        if outcome in ("stop", "length") and hasattr(self, "side_proof"):
+            receipt["side_proof"] = self.side_proof
         return receipt
 
     def authorize(self, inputs, outputs):
