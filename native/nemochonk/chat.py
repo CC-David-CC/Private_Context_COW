@@ -230,13 +230,27 @@ def main():
         tools = set()
     else:
         data = json.load(sys.stdin)
-        if set(data) - {"messages", "reasoning_effort", "tools"} or any(
+        allowed = {"messages", "reasoning_effort", "tools", "continue_final_message", "add_generation_prompt"}
+        if set(data) - allowed or any(
             not isinstance(m.get("content", ""), str) for m in data["messages"]
         ):
             p.error("expected text messages, optional tools and reasoning_effort")
-        request = ChatCompletionRequest.model_validate(data)
-        ids = tokenizer.encode_chat_completion(request).tokens
-        tools = {t.function.name for t in request.tools or []}
+        continuing = data.pop("continue_final_message", False)
+        generation_prompt = data.pop("add_generation_prompt", False)
+        if type(continuing) is not bool or (continuing and generation_prompt is not False):
+            p.error("use a boolean continuation flag without a generation prompt")
+        if continuing:
+            if __package__:
+                from .assistant_prefix import encode_prefix
+            else:
+                from assistant_prefix import encode_prefix
+
+            ids, _ = encode_prefix(tokenizer, ChatCompletionRequest, data)
+            tools = set()
+        else:
+            request = ChatCompletionRequest.model_validate(data)
+            ids = tokenizer.encode_chat_completion(request).tokens
+            tools = {t.function.name for t in request.tools or []}
     if not 1 <= args.limit <= args.capacity - len(ids) or len(ids) < 2:
         p.error("invalid generation budget")
     if args.upload or args.image:

@@ -2,6 +2,30 @@
 
 This opt-in component runs one greedy text sequence from the four original consolidated Nano shards. It uses PyTorch and Triton with a choice of native CUDA or Triton Gated DeltaProduct kernels. It does not start a server or change the existing Strata or Qwen launch paths. Only compute capability 12.0 has been exercised.
 
+## Continue an assistant reply
+
+The JSON input to the direct text path in chat.py can supply the original
+question and a partial assistant response. Use the
+[Chat Completions example](../../examples/continue-reply/README.md) with
+only the messages and the two continuation flags. Select the model and new
+token limit on the command line as usual. Leave tools off. The response
+contains only the generated suffix. This does not require a previously
+saved branch or change the native revision protocol.
+
+The text encoder uses the tokenizer's assistant prefix framing. It checks
+that the template leaves the reply open, inserts the draft's plain text
+tokens and verifies every byte. This protects trailing spaces from
+normalization. A tokenizer that cannot preserve the prefix rejects the
+request.
+
+From the repository root, run the CPU test with mistral-common 1.13.1.
+
+    python3 -IB tools/check_nano_assistant_prefix.py
+
+The test uses the library's bundled Tekken v3 fixture. It checks prompt
+framing and text preservation without loading model weights. Qualifying a
+particular model still requires its own tokenizer.
+
 ## Measured math profiles
 
 [Native 800K and 1M qualification and limits](roofline/CAPACITY.md) covers opt-in
