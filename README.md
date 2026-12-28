@@ -4,6 +4,8 @@
   <img src="docs/assets/context-cow-logo.png" alt="Context COW logo: a cow above stacked context layers and branching paths" width="720">
 </p>
 
+[Unified serving guide](docs/UNIFIED-SERVING.md) · Common source, hardware profiles and local checks.
+
 ## Beta · Validated structured output
 
 [Structured generation for Qwen4 and Nano](native/structured/README.md)
