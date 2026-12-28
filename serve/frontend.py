@@ -25,6 +25,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from serve.pcc_continuation import mark_continuation
+
 import jinja2
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
@@ -508,6 +510,7 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
             kwargs = {"enable_thinking": False}
         elif k == "reasoning_effort" and "enable_thinking" not in kwargs:
             kwargs.update(effort_kwargs(v))
+    mark_continuation(messages, req)
     return _late_system_to_user(messages), tools, kwargs
 
 

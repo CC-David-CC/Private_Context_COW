@@ -54,6 +54,7 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.bat) as well as a module
+from serve import pcc_continuation  # noqa: E402
 from serve.frontend import (THINK_END, ChatTemplate, Event, OutputParser, anthropic_to_messages,  # noqa: E402
                             forced_call, images_of, literal_tags, literal_tags_for_data, mark_think_literals, openai_to_messages,
                             tool_choice_of, unmark_think_literals)
@@ -3429,7 +3430,12 @@ class Service:
         the control tokens the template writes are control tokens."""
         tags = literal_tags_for_data(self.literals, messages, tools, self.template.source)
         marked, marked_tools, changed = mark_think_literals(messages, tools, tags)
-        prompt = self.render_prompt(marked, marked_tools, kwargs)
+        if pcc_continuation.continuation_of(marked):
+            prompt = pcc_continuation.render_continuation(
+                self.render_prompt, marked, marked_tools, kwargs,
+                thinking=kwargs.get("enable_thinking", True) is not False)
+        else:
+            prompt = self.render_prompt(marked, marked_tools, kwargs)
         if not changed:
             return self.tok.encode(prompt, parse_special=True)
         prompt, plain = unmark_think_literals(prompt, tags)
@@ -3543,7 +3549,8 @@ class Service:
             write_temporary(combined, [p for p, _ in encoded])
         if req is not None and req.get("strata_prefix") is not None:
             req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images))
-        return ids, kwargs.get("enable_thinking", True) is not False, max_new
+        thinking = pcc_continuation.thinking_after(messages, kwargs.get("enable_thinking", True) is not False)
+        return ids, thinking, max_new
 
     PREFIX_END = "\u0001strata-prefix-end\u0001"          # marks where a message's shared part ends in the rendered prompt
 
@@ -5106,6 +5113,9 @@ def make_handler(svc: Service):
                     except EngineDied as e:
                         self._json(503, {"error": {"type": "server_error", "message": str(e)}})
                     return
+                if (path in ("/v1/messages", "/v1/responses", "/completion")
+                        and req.get("continue_final_message", False) is not False):
+                    raise ValueError("continue_final_message is available only on /v1/chat/completions")
                 if path in ("/v1/chat/completions", "/v1/messages", "/v1/responses"):
                     self.record = svc.begin_request(path, req)
                 if path == "/v1/responses":

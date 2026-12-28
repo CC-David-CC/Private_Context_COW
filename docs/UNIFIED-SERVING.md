@@ -12,6 +12,13 @@ needs an SM 6.1 build. The Blackwell Nano worker uses a separate backend.
 A source merge does not change a running process or qualify a hardware
 profile for different GPUs.
 
+## Continue a reply
+
+[Try a partial assistant message](../examples/continue-reply/README.md).
+The service changes prompt construction only when the request opts in.
+A separate gateway and any external launchers must also support the field.
+A newly built native executable alone cannot change a Python chat template.
+
 ## Qwen4 cache publication
 
 The pinned engine could append an image and then fail allocating its serial

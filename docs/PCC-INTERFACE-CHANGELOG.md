@@ -1,5 +1,15 @@
 # PCC interface change record
 
+## Opt-in continuation of the last assistant reply
+
+`POST /v1/chat/completions` accepts `continue_final_message: true` for an
+unfinished text reply. The returned text is the suffix only. This feature
+is separate from saved checkpoints and session resume. An ordinary call
+keeps its existing template and parser. See the
+[request, result and offline example](../examples/continue-reply/README.md).
+The compatibility reference is [Strata v0.2.37](https://github.com/Niko1221/Strata/blob/7c98495a367b22cd968bb46f0a474058dbaf377b/terminal/serve/server.py#L6539-L6562).
+PCC also protects the leading whitespace of the supplied text.
+
 ## Image admission policy v1
 
 PCC owns the [shared policy](../experimental/branching_context/src/context_time_travel/vision_policy.py).

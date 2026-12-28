@@ -6,6 +6,8 @@
 
 [Unified serving guide](docs/UNIFIED-SERVING.md) · Common source, hardware profiles and local checks.
 
+[Continue a partial assistant reply](examples/continue-reply/README.md) · Request, streamed suffix and offline check.
+
 ## Beta · Validated structured output
 
 [Structured generation for Qwen4 and Nano](native/structured/README.md)

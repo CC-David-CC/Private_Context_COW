@@ -1,0 +1,11 @@
+{
+  "model": "qwen4-llm-49-gpu",
+  "messages": [
+    {"role": "user", "content": "Count to three."},
+    {"role": "assistant", "content": "One, two, "}
+  ],
+  "continue_final_message": true,
+  "add_generation_prompt": false,
+  "max_tokens": 24,
+  "stream": false
+}
