@@ -352,6 +352,64 @@ It adds a single-sequence greedy token worker for the existing PCC HTTP transpor
 with optional three-token verification and a 32,768-token capacity. The worker
 retains hybrid state in a profile-specific format. Existing installation defaults,
 registries and request schemas are unchanged. [Build and tests](../native/nemochonk/README.md)
+## Optional Q4 worker usage receipts
+
+A metered request requires a request-bound spending authorization before model execution. The worker reports the prefix actually reused from the processor, host memory or disk, newly evaluated input, and accepted output. A local SQLite outbox retains each receipt until the authenticated gateway acknowledges it. Repeated receipt delivery uses the same execution ID. An interrupted process reports its last durable counters. A request with ambiguous counters goes to accounting review.
+
+The worker directory, slot identity and control URL are set with `PCC_METER_DIRECTORY`, `PCC_METER_SLOT`, `PCC_METER_TIER` and `PCC_METER_CONTROL_URL`. Supply private worker and dispatch credentials outside the source tree. Keep the directory private and persistent across service restarts. Run `python3 tools/test_qwen4_meter_outbox.py` to check recovery when other receipts are delayed.
+
+The optional native worker companion runs on Linux. Start `native/qwen4_q4/native_usage_service.py --socket PATH --journal DIRECTORY` under the worker's service account. Give the instrumented llama.cpp worker the same socket and journal directory through `WEBOS_USAGE_SOCKET` and `WEBOS_USAGE_DIRECTORY`. Use a private persistent journal and a per-worker credential directory. The companion identifies the native process by its boot ID, PID and start time. Restarting just the companion leaves a running model request active.
+
+If a native process dies before writing its terminal record, the signed receipt preserves its last measured counters and sets `final_counts` to `false`. A gateway receiving that flag keeps the reservation open for review. A terminal record that was already written can settle after either service restarts. The tests in `tools/test_qwen4_native_usage.py` cover both paths and the ordinary request with an empty inner cache key.
+
+The GPU worker also marks a receipt incomplete if the engine started but never reported its prompt-read boundary. An explicit cold boundary of zero reused tokens permits the worker to report fresh input normally.
+
+A disconnect while waiting for the local generation slot produces a completed accounting record with zero tokens. Run `python tools/test_qwen4_queued_receipt.py /path/to/patched/terminal` with the terminal's Python environment to exercise this queue with an occupied slot.
+
+### Output grants with a shared context window
+
+Use the worker and the terminal patch from the same revision. The requested output and input together must fit 400,000 tokens. The gateway can return a smaller `granted_outputs` allowance to fit available credit. The server enforces it before generating. A gateway without this field can authorize up to 32,768 output tokens under the original contract. A missing grant above that threshold, or an invalid value, stops the request.
+
+The grant covers the whole generation, including additional calls to the engine. A second pass can resume an intact prompt after a forced tool opening. The server checks the final count against the reduced grant and records which tokens came from the engine. A missing or inconsistent count stays unresolved for review. The three outbox allowance tests use a local payment fixture and require no GPU or account.
+
+### Append-only continuations on the paid Q4 worker
+
+A request can span several calls to the engine. The parser can open a required tool or close a reasoning section at its budget. In either case the next prompt extends the previous prompt with the entire retained segment and a server-written prefix. Only the first prompt counts as input. Generated tokens kept across those calls count once. The inserted prefix and any discarded stop use generation space and cost the user zero.
+
+The signed v2 receipt keeps `single_leg` false and can add `append_only` version 1. Each step records its kind, retained engine tokens, inserted tokens and any discarded stop. The tail records engine output in the final segment. The reported total includes every inserted token and discarded stop. The accepted counter excludes both. No text or token IDs appear in this evidence.
+
+The worker issues this evidence only after verifying segment lengths, the extended prompt and the output budget at native termination. A rewrite, a missing prompt measurement or a counter mismatch leaves the receipt for review. An interrupted process continues to use the existing checkpoint and retirement protocol. Install a gateway that understands the additional evidence before deploying the worker. For rollback, restore the worker first and let it finish sending receipts before restoring the gateway.
+
+Apply `native/qwen4_q4/terminal-tip.patch` to the supported terminal frontend and install the matching `worker_meter.py` beside `serve/server.py`. Run `python3 tools/test_qwen4_continuation.py /path/to/patched/terminal`. The local byte-tokenizer and mock engine generated 37 of the 69 tokens in the forced tool case and 12 of 87 in the budget case. Those counts are fixture-specific. The tests also run a single-pass control.
+
+### Let an active reply finish during maintenance
+
+A restart can disconnect QCodex after it has already received tokens. With the default group shutdown, systemd can stop the model engine at the same time as the front end. Configure the server's own drain interval and let the parent process shut down the engine.
+
+Before changing a systemd user unit, test its exact terminal and Python environment in a disposable service. Run the following from the repository root, with the worker environment activated.
+
+```sh
+python tools/test_qwen4_user_drain.py /path/to/terminal
+```
+
+The test uses the local mock model, stops a temporary unit in the middle of a streamed answer and checks the first answer, its single completion and the final stream marker. A second request must receive HTTP 503 with `server_draining`. It uses no account, GPU or live inference endpoint.
+
+Copy the worker's complete existing `ExecStart` line into a private drop-in, appending `--shutdown-timeout 300` exactly once. Keep all existing arguments, the engine path, profile, meter, host and port. Use the following example as a template. Replace the example command and paths before use.
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/path/to/python /path/to/terminal/serve/server.py --engine strata --config /path/to/profile.json --host 127.0.0.1 --port 18101 --offline --max-queue 0 --shutdown-timeout 300
+KillMode=mixed
+TimeoutStopSec=345
+```
+
+1. Save a private copy of the effective unit and all existing drop-ins. Check that the engine, source files and profile match the intended running process. Rehearse removing just the added drop-in and reloading the old settings.
+2. Coordinate with the gateway and viewer operators. Acquire the shared deployment locks. Verify that the target has no live requests, new arrivals, pending meter deliveries or open inference connections. Repeat the check immediately before restarting. Defer the change if work arrives.
+3. Activate one worker at a time. Run `systemctl --user daemon-reload` and check the resolved command before restarting that unit. Compare the running command, model, context length, slot, queue limit and profile with the recorded originals. Check the saved receipt for a synthetic call and verify that the other workers stayed available.
+4. For rollback, wait for the same quiet conditions and locks, remove only the new drop-in, reload the user manager and restart that single unit. Confirm the original command and profile again.
+
+The five-minute drain is a fallback for a late arrival. A longer active job still needs to finish before maintenance. Keep the public gateway and Responses service up throughout the stream. Once a client has seen output, automatic replay could duplicate a tool or a charge.
 
 ## Native Qwen4 Q4 generation on Ada
 
@@ -650,3 +708,13 @@ profile. The option has its own execution identity and uses the existing
 checkpoint codec. The measured profile uses text without MTP. Use the pinned
 execution profile for strict PCC checkpoint restoration.
 [Decode measurements](QWEN4-35B-A3B-LOADING.md#recurrent-cuda-graphs)
+
+### Optional Q4 chat disk control, version 1
+
+On an opted-in metered worker, the authorization grant may carry a private
+per-thread cache scope. Completed ordinary turns replace a rolling disk copy
+under the native eviction budget. A saved tip retains its own content key.
+The internal signed control action reports existing copies and only removes a
+matching generation of the rolling copy. It never flushes shared engine RAM.
+A restart permits a disk restore on first use. The native token prefix check
+still determines how many tokens the worker actually reuses.
