@@ -94,6 +94,30 @@ checked against Draft 2020-12. Grammar output is checked again as UTF-8
 bytes using a separate byte vocabulary. This uses the same grammar
 compiler. Valid structure cannot establish factual accuracy.
 
+## Carry a partial assistant reply through a proxy
+
+The optional [assistant continuation](../../serve/pcc_continuation.py)
+profile uses a private dispatch control to preserve intent when a proxy
+drops extension fields. It accepts text history with an optional initial
+system message, alternating user and assistant messages and an unfinished
+assistant message at the end. It cannot be combined with a grammar, tool
+call or fork instruction.
+
+On an enabled route the gateway first checks for an explicit JSON
+`continue_final_message: true` and validates the request before admission.
+Call `reply_control(request)` on the normalized messages and
+`pack(control, cache_key)` **inside** the existing signed dispatch.
+Keep the user-supplied cache key outside all reserved namespaces.
+The control binds each role and exact text, including trailing spaces.
+
+After verifying the dispatch signature, the worker calls
+`unpack(inner, request=request)` before rendering. It recovers the flags
+and original cache key and returns no grammar cursor. A changed history,
+contradictory flags or a worker that only knows the legacy grammar format
+will reject the request. The text digest by itself gives no authorization.
+Use the same accounting and token ceilings as a plain turn. The draft is
+input and the generated suffix is output.
+
 ## Restore and verification
 
 Nano keeps a tentative cursor per speculative window. Only predictions

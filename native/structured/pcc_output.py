@@ -156,13 +156,65 @@ def pack(spec, inner):
     return PREFIX + base64.urlsafe_b64encode(_encode(spec)).decode() + '.' + inner
 
 
-def unpack(inner):
+def reply_control(request):
+    """Bind the exact text history to the existing authenticated dispatch envelope.
+
+    The public client supplies ordinary Chat Completions fields. Only the
+    gateway creates this internal control. A worker must verify the outer
+    dispatch signature before passing the request into unpack().
+    """
+    if (not isinstance(request, dict)
+            or request.get('continue_final_message') is not True
+            or request.get('add_generation_prompt', False) is not False
+            or request.get('tools') or request.get('tool_choice') not in (None, 'auto', 'none')
+            or request.get('parallel_tool_calls') or request.get('strata_mcp')
+            or any(k in request for k in ('grammar', 'response_format', 'qcodex_prepare',
+                                          'strata_prefix', 'pcc_branch'))):
+        raise ValueError("Expected plain assistant continuation")
+    messages = request.get('messages')
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("Expected an unfinished text conversation")
+    history = []
+    start = 0
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict) or any(
+                v is not None and k not in ('role', 'content') for k, v in message.items()):
+            raise ValueError("Expected only text messages for assistant continuation")
+        role, text = message.get('role'), message.get('content')
+        if index == 0 and role == 'system':
+            start = 1
+        elif role != ('user' if (index-start) % 2 == 0 else 'assistant'):
+            raise ValueError("Expected alternating user and assistant messages")
+        if (not isinstance(text, str) or not text or '\x00' in text
+                or (role != 'assistant' and not text.strip())):
+            raise ValueError("Expected nonempty message text")
+        history.append([role, text])
+    if history[-1][0] != 'assistant':
+        raise ValueError("Expected an unfinished assistant reply")
+    return {'kind': 'assistant_prefix_v1', 'source': hashlib.sha256(_encode(history)).hexdigest()}
+
+
+def unpack(inner, *, request=None):
+    """Unwrap a verified internal envelope. Legacy callers cannot enable prefill."""
+    if request is not None and not isinstance(request, dict):
+        raise ValueError("Expected a chat request")
+    unsigned = request is not None and request.get('continue_final_message', False) is not False
     if not inner.startswith(PREFIX):
+        if unsigned:
+            raise ValueError("Missing assistant continuation authorization")
         return None, inner
     encoded, sep, original = inner[len(PREFIX):].partition('.')
     if not sep or len(encoded) > 22000:
         raise ValueError("Malformed constraint envelope")
     spec = _read(base64.b64decode(encoded, altchars=b'-_',validate=True))
+    if isinstance(spec, dict) and spec.get('kind') == 'assistant_prefix_v1':
+        if (request is None or original.startswith(PREFIX)
+                or spec != reply_control({'continue_final_message': True, **request})):
+            raise ValueError("Assistant continuation does not match the authorized text")
+        request.update(continue_final_message=True, add_generation_prompt=False)
+        return None, original
+    if unsigned:
+        raise ValueError("Cannot mix assistant continuation and output constraints")
     program(spec)
     return spec, original
 
